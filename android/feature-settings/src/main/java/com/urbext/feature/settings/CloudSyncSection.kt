@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +60,7 @@ import com.urbext.core.ui.UrbexCompactInputField
 import com.urbext.core.ui.UrbexDropdownField
 import com.urbext.core.ui.UrbexDropdownOption
 import com.urbext.core.ui.UrbexFilledButton
+import com.urbext.core.ui.UrbexSparkSwitch
 import com.urbext.core.ui.urbexGlow
 import com.urbext.domain.model.CloudSyncConfig
 import com.urbext.domain.model.CloudSyncProvider
@@ -659,7 +659,7 @@ private fun SyncToggleRow(
             Text(title, color = UrbexColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, color = UrbexColors.TextSecondary, fontSize = 10.sp, lineHeight = 13.sp)
         }
-        Switch(
+        UrbexSparkSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange
         )

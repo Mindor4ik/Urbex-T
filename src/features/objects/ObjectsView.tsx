@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -159,36 +159,89 @@ export default function ObjectsView({
     setCopiedCoords(false);
   }, [activeObj?.id]);
 
+  const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
+  const rowLongPressTimerRef = useRef<number | null>(null);
+  const rowLongPressTriggeredIdRef = useRef<string | null>(null);
+  const rowCopiedResetTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     return () => {
       if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
       if (copiedResetTimerRef.current !== null) window.clearTimeout(copiedResetTimerRef.current);
+      if (rowLongPressTimerRef.current !== null) window.clearTimeout(rowLongPressTimerRef.current);
+      if (rowCopiedResetTimerRef.current !== null) window.clearTimeout(rowCopiedResetTimerRef.current);
     };
   }, []);
 
-  const copyCoordinatesToClipboard = async (coordsText: string) => {
+  const writeTextToClipboard = async (text: string): Promise<boolean> => {
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(coordsText);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = coordsText;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
+        await navigator.clipboard.writeText(text);
+        return true;
       }
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(18);
-      }
-      setCopiedCoords(true);
-      if (copiedResetTimerRef.current !== null) window.clearTimeout(copiedResetTimerRef.current);
-      copiedResetTimerRef.current = window.setTimeout(() => setCopiedCoords(false), 1800);
     } catch {
-      // Ignore clipboard permission errors silently
+      // Clipboard API often rejects inside async long-press timers without transient activation; fallback below.
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const copyCoordinatesToClipboard = async (coordsText: string) => {
+    const ok = await writeTextToClipboard(coordsText);
+    if (!ok) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(18);
+    }
+    setCopiedCoords(true);
+    if (copiedResetTimerRef.current !== null) window.clearTimeout(copiedResetTimerRef.current);
+    copiedResetTimerRef.current = window.setTimeout(() => setCopiedCoords(false), 1800);
+  };
+
+  const copyRowCoordinatesToClipboard = async (rowId: string, coordsText: string) => {
+    const ok = await writeTextToClipboard(coordsText);
+    if (!ok) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(18);
+    }
+    setCopiedRowId(rowId);
+    if (rowCopiedResetTimerRef.current !== null) window.clearTimeout(rowCopiedResetTimerRef.current);
+    rowCopiedResetTimerRef.current = window.setTimeout(() => setCopiedRowId(null), 1500);
+  };
+
+  const startRowLongPress = (
+    e: PointerEvent<HTMLButtonElement>,
+    rowId: string,
+    coordsText: string
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    rowLongPressTriggeredIdRef.current = null;
+    if (rowLongPressTimerRef.current !== null) {
+      window.clearTimeout(rowLongPressTimerRef.current);
+    }
+    rowLongPressTimerRef.current = window.setTimeout(() => {
+      rowLongPressTriggeredIdRef.current = rowId;
+      void copyRowCoordinatesToClipboard(rowId, coordsText);
+    }, 460);
+  };
+
+  const clearRowLongPress = () => {
+    if (rowLongPressTimerRef.current !== null) {
+      window.clearTimeout(rowLongPressTimerRef.current);
+      rowLongPressTimerRef.current = null;
     }
   };
 
@@ -457,7 +510,11 @@ export default function ObjectsView({
                       }}
                       title="Нажмите для перехода на карту, удерживайте для копирования координат"
                       aria-label={`Координаты ${activeObj.title}: ${coordsText}. Нажмите для перехода на карту или удерживайте для копирования`}
-                      className="w-full text-left px-3.5 py-2.5 bg-[#101513] hover:bg-[#151C19] border-b border-[#252E2A] transition-colors cursor-pointer select-none space-y-1.5"
+                      className={`w-full text-left px-3.5 py-2.5 border-b transition-colors cursor-pointer select-none space-y-1.5 ${
+                        copiedCoords
+                          ? 'bg-[#132119] border-b-[#5B9D72]/60'
+                          : 'bg-[#101513] hover:bg-[#151C19] border-b-[#252E2A]'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-medium text-[#8C9992]">Координаты</span>
@@ -484,7 +541,11 @@ export default function ObjectsView({
                             {coordsText}
                           </span>
                         </div>
-                        <span className="inline-flex items-center gap-1 text-[10px] text-[#6B7771] shrink-0">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] shrink-0 transition-colors ${
+                            copiedCoords ? 'text-[#6DB386]' : 'text-[#6B7771]'
+                          }`}
+                        >
                           <Copy className="w-3 h-3" />
                           <span className="hidden sm:inline">Удержать</span>
                         </span>
@@ -874,17 +935,51 @@ export default function ObjectsView({
                         </span>
                       </button>
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => onFocusObjectOnMap?.(obj)}
-                          title="Показать на карте"
-                          className="font-mono tabular-nums text-[#98A49E] hover:text-[#6DB386] flex items-center gap-1 truncate cursor-pointer"
-                        >
-                          <MapPin className="w-3 h-3 text-[#D39239] shrink-0" />
-                          <span className="truncate">
-                            {formatCoordinates(obj.lat, obj.lon, coordFormat, maskCoordinatesOnScreen)}
-                          </span>
-                        </button>
+                        {(() => {
+                          const rowCoords = formatCoordinates(
+                            obj.lat,
+                            obj.lon,
+                            coordFormat,
+                            maskCoordinatesOnScreen
+                          );
+                          const isRowCopied = copiedRowId === obj.id;
+                          return (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startRowLongPress(e, obj.id, rowCoords)}
+                              onPointerUp={clearRowLongPress}
+                              onPointerLeave={clearRowLongPress}
+                              onPointerCancel={clearRowLongPress}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                rowLongPressTriggeredIdRef.current = obj.id;
+                                void copyRowCoordinatesToClipboard(obj.id, rowCoords);
+                              }}
+                              onClick={() => {
+                                if (rowLongPressTriggeredIdRef.current === obj.id) {
+                                  rowLongPressTriggeredIdRef.current = null;
+                                  return;
+                                }
+                                onFocusObjectOnMap?.(obj);
+                              }}
+                              title="Нажмите для перехода на карту, удерживайте для копирования"
+                              className={`font-mono tabular-nums flex items-center gap-1 truncate cursor-pointer select-none ${
+                                isRowCopied
+                                  ? 'text-[#6DB386] font-semibold'
+                                  : 'text-[#98A49E] hover:text-[#6DB386]'
+                              }`}
+                            >
+                              {isRowCopied ? (
+                                <Check className="w-3 h-3 text-[#6DB386] shrink-0" />
+                              ) : (
+                                <MapPin className="w-3 h-3 text-[#D39239] shrink-0" />
+                              )}
+                              <span className="truncate">
+                                {isRowCopied ? 'Скопировано' : rowCoords}
+                              </span>
+                            </button>
+                          );
+                        })()}
                         <span className={`${statusMeta.textClass} shrink-0 whitespace-nowrap`}>
                           {statusMeta.glyph} {statusMeta.label}
                         </span>
@@ -962,17 +1057,51 @@ export default function ObjectsView({
                         </p>
                       </button>
                       <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono tabular-nums text-[#6B7771]">
-                        <button
-                          type="button"
-                          onClick={() => onFocusObjectOnMap?.(obj)}
-                          title="Показать объект на карте"
-                          className="text-[#98A49E] hover:text-[#6DB386] flex items-center gap-1 truncate cursor-pointer"
-                        >
-                          <MapPin className="w-3 h-3 text-[#D39239] shrink-0" />
-                          <span className="truncate">
-                            {formatCoordinates(obj.lat, obj.lon, coordFormat, maskCoordinatesOnScreen)}
-                          </span>
-                        </button>
+                        {(() => {
+                          const rowCoords = formatCoordinates(
+                            obj.lat,
+                            obj.lon,
+                            coordFormat,
+                            maskCoordinatesOnScreen
+                          );
+                          const isRowCopied = copiedRowId === obj.id;
+                          return (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startRowLongPress(e, obj.id, rowCoords)}
+                              onPointerUp={clearRowLongPress}
+                              onPointerLeave={clearRowLongPress}
+                              onPointerCancel={clearRowLongPress}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                rowLongPressTriggeredIdRef.current = obj.id;
+                                void copyRowCoordinatesToClipboard(obj.id, rowCoords);
+                              }}
+                              onClick={() => {
+                                if (rowLongPressTriggeredIdRef.current === obj.id) {
+                                  rowLongPressTriggeredIdRef.current = null;
+                                  return;
+                                }
+                                onFocusObjectOnMap?.(obj);
+                              }}
+                              title="Нажмите для перехода на карту, удерживайте для копирования"
+                              className={`flex items-center gap-1 truncate cursor-pointer select-none ${
+                                isRowCopied
+                                  ? 'text-[#6DB386] font-semibold'
+                                  : 'text-[#98A49E] hover:text-[#6DB386]'
+                              }`}
+                            >
+                              {isRowCopied ? (
+                                <Check className="w-3 h-3 text-[#6DB386] shrink-0" />
+                              ) : (
+                                <MapPin className="w-3 h-3 text-[#D39239] shrink-0" />
+                              )}
+                              <span className="truncate">
+                                {isRowCopied ? 'Скопировано' : rowCoords}
+                              </span>
+                            </button>
+                          );
+                        })()}
                         <span className="shrink-0 truncate max-w-[46%]">
                           {CATEGORY_LABELS[obj.category]}
                           {obj.subtype ? ` · ${obj.subtype}` : ''}
@@ -1079,17 +1208,55 @@ export default function ObjectsView({
                       </button>
 
                       <div className="w-full pt-2 border-t border-[#252E2A] flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-                        <button
-                          type="button"
-                          onClick={() => onFocusObjectOnMap?.(obj)}
-                          title="Показать объект на карте"
-                          className="text-[#98A49E] hover:text-[#6DB386] flex items-center gap-1 truncate cursor-pointer"
-                        >
-                          <MapPin className="w-3 h-3 text-[#D39239] shrink-0" />
-                          <span className="truncate underline decoration-[#5B9D72]/40 underline-offset-2">
-                            {formatCoordinates(obj.lat, obj.lon, coordFormat, maskCoordinatesOnScreen)}
-                          </span>
-                        </button>
+                        {(() => {
+                          const rowCoords = formatCoordinates(
+                            obj.lat,
+                            obj.lon,
+                            coordFormat,
+                            maskCoordinatesOnScreen
+                          );
+                          const isRowCopied = copiedRowId === obj.id;
+                          return (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startRowLongPress(e, obj.id, rowCoords)}
+                              onPointerUp={clearRowLongPress}
+                              onPointerLeave={clearRowLongPress}
+                              onPointerCancel={clearRowLongPress}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                rowLongPressTriggeredIdRef.current = obj.id;
+                                void copyRowCoordinatesToClipboard(obj.id, rowCoords);
+                              }}
+                              onClick={() => {
+                                if (rowLongPressTriggeredIdRef.current === obj.id) {
+                                  rowLongPressTriggeredIdRef.current = null;
+                                  return;
+                                }
+                                onFocusObjectOnMap?.(obj);
+                              }}
+                              title="Нажмите для перехода на карту, удерживайте для копирования"
+                              className={`flex items-center gap-1 truncate cursor-pointer select-none ${
+                                isRowCopied
+                                  ? 'text-[#6DB386] font-semibold'
+                                  : 'text-[#98A49E] hover:text-[#6DB386]'
+                              }`}
+                            >
+                              {isRowCopied ? (
+                                <Check className="w-3 h-3 text-[#6DB386] shrink-0" />
+                              ) : (
+                                <MapPin className="w-3 h-3 text-[#D39239] shrink-0" />
+                              )}
+                              <span
+                                className={`truncate ${
+                                  isRowCopied ? '' : 'underline decoration-[#5B9D72]/40 underline-offset-2'
+                                }`}
+                              >
+                                {isRowCopied ? 'Скопировано' : rowCoords}
+                              </span>
+                            </button>
+                          );
+                        })()}
                         <span className="text-[#E6EBE8] shrink-0">
                           {formatDistance(dist)}
                         </span>

@@ -56,20 +56,26 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.VectorPainter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.urbext.core.geo.GeoUtils
 import com.urbext.core.ui.UrbexColors
 import com.urbext.core.ui.color
 import com.urbext.core.ui.drawObjectIconOnCanvas
+import com.urbext.core.ui.drawVectorPainterOnCanvas
 import com.urbext.core.ui.urbexBounceClick
 import com.urbext.core.ui.urbexGlow
 import com.urbext.core.ui.vector
@@ -443,6 +449,11 @@ internal fun MapObjectMarkersLayer(
     showLabels: Boolean,
     patternCache: ZonePatternImageCache
 ) {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val vectorPainters = ObjectIcon.entries.associateWith { icon ->
+        rememberVectorPainter(image = icon.vector())
+    }
     val markerSpecs = remember(objects, selectedObjectId, hiddenObjectId) {
         objects.mapNotNull { obj ->
             if (obj.id == hiddenObjectId) return@mapNotNull null
@@ -469,7 +480,10 @@ internal fun MapObjectMarkersLayer(
                     markerSpecs = markerSpecs,
                     showLabels = showLabels,
                     patternCache = patternCache,
-                    labelVisibilityTracker = labelVisibilityTracker
+                    labelVisibilityTracker = labelVisibilityTracker,
+                    vectorPainters = vectorPainters,
+                    density = density,
+                    layoutDirection = layoutDirection
                 )
             }
         }
@@ -1012,7 +1026,10 @@ private object MapMarkerPaintCache {
 
 private fun createObjectBadgeBitmap(
     context: Context,
-    spec: MarkerRenderSpec
+    spec: MarkerRenderSpec,
+    vectorPainters: Map<ObjectIcon, VectorPainter>,
+    densitySpec: Density,
+    layoutDirection: LayoutDirection
 ): Bitmap {
     val density = context.resources.displayMetrics.density
     val shortTitle = if (spec.title.length > 18) spec.title.take(17) + "…" else spec.title
@@ -1023,10 +1040,10 @@ private fun createObjectBadgeBitmap(
     }
     val textWidth = textPaint.measureText(shortTitle)
     val padH = 8f * density
-    val iconSize = 14f * density
+    val iconSize = 15f * density
     val iconGap = 5f * density
     val w = (padH * 2f + iconSize + iconGap + textWidth).roundToInt().coerceAtLeast((44f * density).roundToInt())
-    val h = (26f * density).roundToInt()
+    val h = (27f * density).roundToInt()
 
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -1052,14 +1069,28 @@ private fun createObjectBadgeBitmap(
     }
     canvas.drawRoundRect(rect, radius, radius, strokePaint)
 
-    drawObjectIconOnCanvas(
-        canvas = canvas,
-        icon = spec.effectiveIcon,
-        cx = padH + iconSize * 0.5f,
-        cy = h * 0.5f,
-        sizePx = iconSize,
-        colorInt = spec.status.androidColorInt()
-    )
+    val painter = vectorPainters[spec.effectiveIcon]
+    if (painter != null) {
+        drawVectorPainterOnCanvas(
+            canvas = canvas,
+            painter = painter,
+            density = densitySpec,
+            layoutDirection = layoutDirection,
+            cx = padH + iconSize * 0.5f,
+            cy = h * 0.5f,
+            sizePx = iconSize,
+            colorInt = spec.status.androidColorInt()
+        )
+    } else {
+        drawObjectIconOnCanvas(
+            canvas = canvas,
+            icon = spec.effectiveIcon,
+            cx = padH + iconSize * 0.5f,
+            cy = h * 0.5f,
+            sizePx = iconSize,
+            colorInt = spec.status.androidColorInt()
+        )
+    }
 
     val baseline = (h / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
     canvas.drawText(shortTitle, padH + iconSize + iconGap, baseline, textPaint)
@@ -1068,7 +1099,10 @@ private fun createObjectBadgeBitmap(
 
 private fun createObjectDotBitmap(
     context: Context,
-    spec: MarkerRenderSpec
+    spec: MarkerRenderSpec,
+    vectorPainters: Map<ObjectIcon, VectorPainter>,
+    densitySpec: Density,
+    layoutDirection: LayoutDirection
 ): Bitmap {
     val density = context.resources.displayMetrics.density
     val isSelected = spec.isSelected
@@ -1094,14 +1128,28 @@ private fun createObjectDotBitmap(
     }
     canvas.drawCircle(cx, cy, r, ringPaint)
 
-    drawObjectIconOnCanvas(
-        canvas = canvas,
-        icon = spec.effectiveIcon,
-        cx = cx,
-        cy = cy,
-        sizePx = sizePx * 0.50f,
-        colorInt = spec.status.androidColorInt()
-    )
+    val painter = vectorPainters[spec.effectiveIcon]
+    if (painter != null) {
+        drawVectorPainterOnCanvas(
+            canvas = canvas,
+            painter = painter,
+            density = densitySpec,
+            layoutDirection = layoutDirection,
+            cx = cx,
+            cy = cy,
+            sizePx = sizePx * 0.52f,
+            colorInt = spec.status.androidColorInt()
+        )
+    } else {
+        drawObjectIconOnCanvas(
+            canvas = canvas,
+            icon = spec.effectiveIcon,
+            cx = cx,
+            cy = cy,
+            sizePx = sizePx * 0.52f,
+            colorInt = spec.status.androidColorInt()
+        )
+    }
     return bitmap
 }
 
@@ -1719,7 +1767,10 @@ private fun updateObjectMarkersOverlay(
     markerSpecs: List<MarkerRenderSpec>,
     showLabels: Boolean,
     patternCache: ZonePatternImageCache,
-    labelVisibilityTracker: BooleanVisibilityState
+    labelVisibilityTracker: BooleanVisibilityState,
+    vectorPainters: Map<ObjectIcon, VectorPainter>,
+    density: Density,
+    layoutDirection: LayoutDirection
 ) {
     if (!style.isFullyLoaded) return
     val badgeVis = if (showLabels) Property.VISIBLE else Property.NONE
@@ -1727,19 +1778,25 @@ private fun updateObjectMarkersOverlay(
     val activeMarkerIds = HashSet<String>(markerSpecs.size * 2)
     val features = markerSpecs.map { spec ->
         val selFlag = if (spec.isSelected) 1 else 0
-        val iconId = "urbex-pin-${spec.objectId}-${spec.effectiveIcon.name}-${spec.status.name}-$selFlag-${spec.title.hashCode()}"
-        val dotIconId = "urbex-dot-${spec.objectId}-${spec.effectiveIcon.name}-${spec.status.name}-$selFlag"
+        val iconId = "urbex-pin-vp2-${spec.objectId}-${spec.effectiveIcon.name}-${spec.status.name}-$selFlag-${spec.title.hashCode()}"
+        val dotIconId = "urbex-dot-vp2-${spec.objectId}-${spec.effectiveIcon.name}-${spec.status.name}-$selFlag"
         activeMarkerIds.add(iconId)
         activeMarkerIds.add(dotIconId)
         if (!patternCache.hasMarkerImage(iconId)) {
             if (style.getImage(iconId) == null) {
-                style.addImage(iconId, createObjectBadgeBitmap(context, spec))
+                style.addImage(
+                    iconId,
+                    createObjectBadgeBitmap(context, spec, vectorPainters, density, layoutDirection)
+                )
             }
             patternCache.markMarkerImage(iconId)
         }
         if (!patternCache.hasMarkerImage(dotIconId)) {
             if (style.getImage(dotIconId) == null) {
-                style.addImage(dotIconId, createObjectDotBitmap(context, spec))
+                style.addImage(
+                    dotIconId,
+                    createObjectDotBitmap(context, spec, vectorPainters, density, layoutDirection)
+                )
             }
             patternCache.markMarkerImage(dotIconId)
         }

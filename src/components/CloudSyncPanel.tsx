@@ -334,12 +334,11 @@ export function CloudSyncPanel({
                   <Lock className="w-3 h-3 text-[#6DB386]" />
                   <span>Сквозное шифрование E2EE</span>
                 </label>
-                <input
-                  type="checkbox"
+                <SparkSwitch
+                  compact
                   checked={current.encryptBeforeUpload}
-                  onChange={(e) => update({ encryptBeforeUpload: e.target.checked })}
-                  aria-label="Шифровать базу перед загрузкой"
-                  className="accent-[#5B9D72]"
+                  onChange={(v) => update({ encryptBeforeUpload: v })}
+                  ariaLabel="Шифровать базу перед загрузкой"
                 />
               </div>
               <div className="relative">
@@ -397,24 +396,24 @@ export function CloudSyncPanel({
               onChange={(val) => update({ conflictStrategy: val })}
             />
 
-            <div className="flex flex-col justify-center gap-1.5 text-xs text-[#E6EBE8]">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={current.autoSyncOnChange}
-                  onChange={(e) => update({ autoSyncOnChange: e.target.checked })}
-                  className="accent-[#5B9D72]"
-                />
+            <div className="flex flex-col justify-center gap-2 text-xs text-[#E6EBE8]">
+              <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
                 <span>Автосинк при изменениях</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={current.wifiOnly}
-                  onChange={(e) => update({ wifiOnly: e.target.checked })}
-                  className="accent-[#5B9D72]"
+                <SparkSwitch
+                  compact
+                  checked={current.autoSyncOnChange}
+                  onChange={(v) => update({ autoSyncOnChange: v })}
+                  ariaLabel="Автосинк при изменениях"
                 />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
                 <span>Только по Wi-Fi</span>
+                <SparkSwitch
+                  compact
+                  checked={current.wifiOnly}
+                  onChange={(v) => update({ wifiOnly: v })}
+                  ariaLabel="Только по Wi-Fi"
+                />
               </label>
             </div>
           </div>

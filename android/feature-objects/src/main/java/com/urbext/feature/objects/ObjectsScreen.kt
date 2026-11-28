@@ -15,15 +15,19 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,12 +50,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,10 +74,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -118,6 +129,7 @@ import com.urbext.domain.repository.ObjectRepository
 import com.urbext.domain.repository.ProfileRepository
 import com.urbext.domain.repository.SettingsRepository
 import com.urbext.domain.repository.WorkspaceRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -678,94 +690,24 @@ fun ObjectsScreen(
                                 }
                             }
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(UrbexColors.Surface, RoundedCornerShape(12.dp))
-                                    .border(1.dp, UrbexColors.Border, RoundedCornerShape(12.dp))
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(UrbexColors.Background)
-                                            .border(1.dp, UrbexColors.Border, RoundedCornerShape(7.dp))
-                                            .urbexBounceClick(0.96f) { onFocusOnMap(obj) }
-                                            .padding(horizontal = 7.dp, vertical = 5.dp),
-                                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text("Координаты", color = UrbexColors.TextDim, fontSize = 10.sp)
-                                            Text("На карте →", color = UrbexColors.GreenBright, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Icon(Icons.Default.LocationOn, contentDescription = "Перейти к объекту на карте", tint = UrbexColors.Amber, modifier = Modifier.size(13.dp))
-                                            Text(
-                                                text = GeoUtils.formatDisplayCoordinates(obj.lat, obj.lon, settings.coordinateFormat, settings.maskCoordinatesOnScreen),
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 11.sp,
-                                                color = UrbexColors.TextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                        Text("Дистанция и азимут", color = UrbexColors.TextDim, fontSize = 10.sp)
-                                        Text(
-                                            text = "${GeoUtils.formatDistance(distM)} · $azimuth°",
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
-                                            color = UrbexColors.TextPrimary
-                                        )
-                                    }
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                        Text("Высота", color = UrbexColors.TextDim, fontSize = 10.sp)
-                                        Text(
-                                            text = "${obj.elevationM} м",
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
-                                            color = UrbexColors.TextPrimary
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                        Text("Узел автора", color = UrbexColors.TextDim, fontSize = 10.sp)
-                                        Text(
-                                            text = obj.authorNodeId,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
-                                            color = UrbexColors.TextPrimary
-                                        )
-                                    }
-                                }
-                                if (settings.editorEnabled) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(34.dp)
-                                            .urbexGlow(UrbexColors.Amber, radius = 12.dp, cornerRadius = 8.dp, alpha = 0.22f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(UrbexColors.Background, RoundedCornerShape(8.dp))
-                                            .border(1.dp, UrbexColors.Amber.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                                            .urbexBounceClick(0.96f) { onMovePointOnMap(obj) },
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(Icons.Default.OpenWith, contentDescription = null, tint = UrbexColors.Amber, modifier = Modifier.size(13.dp))
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text("Двигать точку на карте", color = UrbexColors.Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
+                            ObjectTelemetryCard(
+                                objectId = obj.id,
+                                coordsText = GeoUtils.formatDisplayCoordinates(
+                                    obj.lat,
+                                    obj.lon,
+                                    settings.coordinateFormat,
+                                    settings.maskCoordinatesOnScreen
+                                ),
+                                distanceText = GeoUtils.formatDistance(distM),
+                                azimuthDeg = azimuth,
+                                elevationM = obj.elevationM,
+                                authorNodeId = obj.authorNodeId,
+                                editorEnabled = settings.editorEnabled,
+                                hapticEnabled = settings.hapticFeedback,
+                                compact = true,
+                                onFocusOnMap = { onFocusOnMap(obj) },
+                                onMovePointOnMap = { onMovePointOnMap(obj) }
+                            )
                         }
 
                         Column(
@@ -1071,98 +1013,25 @@ fun ObjectsScreen(
                         }
                     }
 
-                    // Telemetry 2x2 Grid
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(UrbexColors.Surface, RoundedCornerShape(12.dp))
-                            .border(1.dp, UrbexColors.Border, RoundedCornerShape(12.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(UrbexColors.Background)
-                                    .border(1.dp, UrbexColors.Border, RoundedCornerShape(8.dp))
-                                    .urbexBounceClick(0.96f) { onFocusOnMap(obj) }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Координаты", color = UrbexColors.TextDim, fontSize = 11.sp)
-                                    Text("На карте →", color = UrbexColors.GreenBright, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Default.LocationOn, contentDescription = "Перейти к объекту на карте", tint = UrbexColors.Amber, modifier = Modifier.size(14.dp))
-                                    Text(
-                                        text = GeoUtils.formatDisplayCoordinates(
-                                            obj.lat,
-                                            obj.lon,
-                                            settings.coordinateFormat,
-                                            settings.maskCoordinatesOnScreen
-                                        ),
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp,
-                                        color = UrbexColors.TextPrimary
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Дистанция и азимут", color = UrbexColors.TextDim, fontSize = 11.sp)
-                                Text(
-                                    text = "${GeoUtils.formatDistance(distM)} · $azimuth°",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    color = UrbexColors.TextPrimary
-                                )
-                            }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Высота", color = UrbexColors.TextDim, fontSize = 11.sp)
-                                Text(
-                                    text = "${obj.elevationM} м",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    color = UrbexColors.TextPrimary
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Узел автора", color = UrbexColors.TextDim, fontSize = 11.sp)
-                                Text(
-                                    text = obj.authorNodeId,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    color = UrbexColors.TextPrimary
-                                )
-                            }
-                        }
-                        if (settings.editorEnabled) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(36.dp)
-                                    .urbexGlow(UrbexColors.Amber, radius = 12.dp, cornerRadius = 8.dp, alpha = 0.22f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(UrbexColors.Background, RoundedCornerShape(8.dp))
-                                    .border(1.dp, UrbexColors.Amber.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                                    .urbexBounceClick(0.96f) { onMovePointOnMap(obj) },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(Icons.Default.OpenWith, contentDescription = null, tint = UrbexColors.Amber, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Двигать точку на карте", color = UrbexColors.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
+                    // Telemetry Grid Card
+                    ObjectTelemetryCard(
+                        objectId = obj.id,
+                        coordsText = GeoUtils.formatDisplayCoordinates(
+                            obj.lat,
+                            obj.lon,
+                            settings.coordinateFormat,
+                            settings.maskCoordinatesOnScreen
+                        ),
+                        distanceText = GeoUtils.formatDistance(distM),
+                        azimuthDeg = azimuth,
+                        elevationM = obj.elevationM,
+                        authorNodeId = obj.authorNodeId,
+                        editorEnabled = settings.editorEnabled,
+                        hapticEnabled = settings.hapticFeedback,
+                        compact = false,
+                        onFocusOnMap = { onFocusOnMap(obj) },
+                        onMovePointOnMap = { onMovePointOnMap(obj) }
+                    )
 
                     // Reliability Status Selector (interactive in Editor Mode, read-only badge otherwise)
                     if (settings.editorEnabled) {
@@ -1644,24 +1513,12 @@ fun ObjectsScreen(
                                         )
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(item.title, color = UrbexColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .urbexBounceClick(0.95f) { onFocusOnMap(item) }
-                                                    .padding(vertical = 1.dp)
-                                            ) {
-                                                Icon(Icons.Default.LocationOn, contentDescription = "На карте", tint = UrbexColors.Amber, modifier = Modifier.size(11.dp))
-                                                Text(
-                                                    text = coordsLabel,
-                                                    color = UrbexColors.GreenBright,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
+                                            CopyableCoordinatesChip(
+                                                displayText = coordsLabel,
+                                                copyText = coordsLabel,
+                                                hapticEnabled = settings.hapticFeedback,
+                                                onClick = { onFocusOnMap(item) }
+                                            )
                                         }
                                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text("${item.status.glyph} ${item.status.label}", color = item.status.color(), fontSize = 10.sp)
@@ -1748,25 +1605,13 @@ fun ObjectsScreen(
                                             }
                                             Text(item.title, color = UrbexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(item.description, color = UrbexColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .urbexBounceClick(0.95f) { onFocusOnMap(item) }
-                                                    .padding(vertical = 1.dp)
-                                            ) {
-                                                Icon(Icons.Default.LocationOn, contentDescription = "На карте", tint = UrbexColors.Amber, modifier = Modifier.size(11.dp))
-                                                val itemCatSub = if (!item.subtype.isNullOrBlank()) "${item.category.label} · ${item.subtype}" else item.category.label
-                                                Text(
-                                                    text = "$coordsLabel · $itemCatSub",
-                                                    color = UrbexColors.GreenBright,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
+                                            val itemCatSub = if (!item.subtype.isNullOrBlank()) "${item.category.label} · ${item.subtype}" else item.category.label
+                                            CopyableCoordinatesChip(
+                                                displayText = "$coordsLabel · $itemCatSub",
+                                                copyText = coordsLabel,
+                                                hapticEnabled = settings.hapticFeedback,
+                                                onClick = { onFocusOnMap(item) }
+                                            )
                                         }
                                     }
                                 }
@@ -1923,25 +1768,13 @@ fun ObjectsScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clip(RoundedCornerShape(4.dp))
-                                                        .urbexBounceClick(0.95f) { onFocusOnMap(item) }
-                                                        .padding(vertical = 2.dp)
-                                                ) {
-                                                    Icon(Icons.Default.LocationOn, contentDescription = "На карте", tint = UrbexColors.Amber, modifier = Modifier.size(11.dp))
-                                                    Text(
-                                                        text = coordsLabel,
-                                                        color = UrbexColors.GreenBright,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontSize = 10.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
+                                                CopyableCoordinatesChip(
+                                                    displayText = coordsLabel,
+                                                    copyText = coordsLabel,
+                                                    hapticEnabled = settings.hapticFeedback,
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = { onFocusOnMap(item) }
+                                                )
                                                 Text(distLabel, color = UrbexColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                                             }
                                         }
@@ -2126,25 +1959,362 @@ private fun FilterChipButton(
         animationSpec = tween(140),
         label = "filterChipText"
     )
-    Text(
-        text = label,
-        color = textColor,
-        fontSize = if (compact) 11.sp else 12.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier
-            .urbexGlow(
-                color = UrbexColors.GreenBright,
-                radius = 10.dp,
-                cornerRadius = 8.dp,
-                alpha = 0.22f,
-                enabled = selected
-            )
-            .background(bgColor, RoundedCornerShape(8.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-            .urbexBounceClick(0.95f, onClick)
-            .padding(
-                horizontal = if (compact) 9.dp else 12.dp,
-                vertical = if (compact) 5.dp else 8.dp
-            )
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = if (compact) 11.sp else 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .urbexGlow(
+                    color = UrbexColors.GreenBright,
+                    radius = 10.dp,
+                    cornerRadius = 8.dp,
+                    alpha = 0.22f,
+                    enabled = selected
+                )
+                .background(bgColor, RoundedCornerShape(8.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+                .urbexBounceClick(0.95f, onClick)
+                .padding(
+                    horizontal = if (compact) 9.dp else 12.dp,
+                    vertical = if (compact) 5.dp else 8.dp
+                )
+        )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ObjectTelemetryCard(
+    objectId: String,
+    coordsText: String,
+    distanceText: String,
+    azimuthDeg: Int,
+    elevationM: Int,
+    authorNodeId: String,
+    editorEnabled: Boolean,
+    hapticEnabled: Boolean,
+    compact: Boolean,
+    onFocusOnMap: () -> Unit,
+    onMovePointOnMap: () -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
+    var copiedCoords by remember(objectId) { mutableStateOf(false) }
+
+    LaunchedEffect(copiedCoords) {
+        if (copiedCoords) {
+            delay(1800L)
+            copiedCoords = false
+        }
+    }
+
+    val cellPadH = if (compact) 11.dp else 14.dp
+    val cellPadV = if (compact) 8.dp else 10.dp
+    val labelSize = if (compact) 10.sp else 11.sp
+    val valueSize = if (compact) 12.sp else 13.sp
+    val coordsBg by animateColorAsState(
+        targetValue = if (copiedCoords) Color(0xFF132119) else Color(0xFF101513),
+        animationSpec = tween(160),
+        label = "coordsHeaderBg"
     )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(UrbexColors.Surface, RoundedCornerShape(12.dp))
+            .border(1.dp, UrbexColors.Border, RoundedCornerShape(12.dp))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(coordsBg)
+                .combinedClickable(
+                    onClick = onFocusOnMap,
+                    onLongClick = {
+                        clipboard.setText(AnnotatedString(coordsText))
+                        if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        copiedCoords = true
+                    }
+                )
+                .padding(horizontal = cellPadH, vertical = cellPadV),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Координаты",
+                    color = UrbexColors.TextSecondary,
+                    fontSize = labelSize,
+                    fontWeight = FontWeight.Medium
+                )
+                if (copiedCoords) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = "Скопировано",
+                            tint = UrbexColors.GreenBright,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "Скопировано",
+                            color = UrbexColors.GreenBright,
+                            fontSize = labelSize,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "На карте →",
+                        color = UrbexColors.GreenBright,
+                        fontSize = labelSize,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (compact) 22.dp else 24.dp)
+                            .background(Color(0xFF1C160C), RoundedCornerShape(6.dp))
+                            .border(1.dp, UrbexColors.Amber.copy(alpha = 0.35f), RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = UrbexColors.Amber,
+                            modifier = Modifier.size(if (compact) 13.dp else 14.dp)
+                        )
+                    }
+                    Text(
+                        text = coordsText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = valueSize,
+                        fontWeight = FontWeight.Medium,
+                        color = UrbexColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = "Удерживайте для копирования координат",
+                        tint = if (copiedCoords) UrbexColors.GreenBright else UrbexColors.TextDim,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "Удержать",
+                        color = if (copiedCoords) UrbexColors.GreenBright else UrbexColors.TextDim,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(thickness = 1.dp, color = UrbexColors.Border)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = cellPadH, vertical = cellPadV),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text("Дистанция", color = UrbexColors.TextDim, fontSize = labelSize)
+                Text(
+                    text = distanceText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = valueSize,
+                    fontWeight = FontWeight.Medium,
+                    color = UrbexColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(UrbexColors.Border)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = cellPadH, vertical = cellPadV),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text("Азимут", color = UrbexColors.TextDim, fontSize = labelSize)
+                Text(
+                    text = "$azimuthDeg°",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = valueSize,
+                    fontWeight = FontWeight.Medium,
+                    color = UrbexColors.Amber,
+                    maxLines = 1
+                )
+            }
+        }
+
+        HorizontalDivider(thickness = 1.dp, color = UrbexColors.Border)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = cellPadH, vertical = cellPadV),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text("Высота", color = UrbexColors.TextDim, fontSize = labelSize)
+                Text(
+                    text = "$elevationM м",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = valueSize,
+                    fontWeight = FontWeight.Medium,
+                    color = UrbexColors.TextPrimary,
+                    maxLines = 1
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(UrbexColors.Border)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = cellPadH, vertical = cellPadV),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text("Узел автора", color = UrbexColors.TextDim, fontSize = labelSize)
+                Text(
+                    text = authorNodeId,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = valueSize,
+                    fontWeight = FontWeight.Medium,
+                    color = UrbexColors.GreenBright,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (editorEnabled) {
+            HorizontalDivider(thickness = 1.dp, color = UrbexColors.Border)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF0E1311))
+                    .padding(if (compact) 8.dp else 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compact) 34.dp else 36.dp)
+                        .urbexGlow(UrbexColors.Amber, radius = 10.dp, cornerRadius = 8.dp, alpha = 0.18f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1A160E), RoundedCornerShape(8.dp))
+                        .border(1.dp, UrbexColors.Amber.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .urbexBounceClick(0.96f) { onMovePointOnMap() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Default.OpenWith,
+                        contentDescription = null,
+                        tint = UrbexColors.Amber,
+                        modifier = Modifier.size(if (compact) 13.dp else 14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Двигать точку на карте",
+                        color = UrbexColors.Amber,
+                        fontSize = if (compact) 11.sp else 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CopyableCoordinatesChip(
+    displayText: String,
+    copyText: String,
+    hapticEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
+    var copied by remember(copyText) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500L)
+            copied = false
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    clipboard.setText(AnnotatedString(copyText))
+                    if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    copied = true
+                }
+            )
+            .padding(vertical = 2.dp)
+    ) {
+        Icon(
+            imageVector = if (copied) Icons.Default.Check else Icons.Default.LocationOn,
+            contentDescription = if (copied) "Скопировано" else "На карте",
+            tint = if (copied) UrbexColors.GreenBright else UrbexColors.Amber,
+            modifier = Modifier.size(11.dp)
+        )
+        Text(
+            text = if (copied) "Скопировано: $copyText" else displayText,
+            color = UrbexColors.GreenBright,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }

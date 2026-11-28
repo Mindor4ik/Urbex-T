@@ -46,7 +46,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -661,7 +660,7 @@ fun RadioChannelsSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Только приём (TX Lock)", color = UrbexColors.TextPrimary, fontSize = 12.sp)
-                        Switch(
+                        UrbexSparkSwitch(
                             checked = draft.txInhibit,
                             onCheckedChange = { editing = draft.copy(txInhibit = it) }
                         )

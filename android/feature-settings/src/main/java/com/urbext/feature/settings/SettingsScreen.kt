@@ -56,7 +56,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,6 +91,7 @@ import com.urbext.core.ui.UrbexCompactInputField
 import com.urbext.core.ui.UrbexDropdownField
 import com.urbext.core.ui.UrbexDropdownOption
 import com.urbext.core.ui.UrbexFilledButton
+import com.urbext.core.ui.UrbexSparkSwitch
 import com.urbext.core.ui.urbexBounceClick
 import com.urbext.core.ui.urbexGlow
 import com.urbext.core.ui.urbexScaleOnPress
@@ -1747,7 +1747,7 @@ private fun SettingsToggleRow(
             Text(title, color = UrbexColors.TextPrimary, fontSize = if (compact) 12.sp else 13.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, color = UrbexColors.TextSecondary, fontSize = 11.sp, lineHeight = 14.sp)
         }
-        Switch(
+        UrbexSparkSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange
         )

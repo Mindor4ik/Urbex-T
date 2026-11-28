@@ -341,49 +341,75 @@ fun Modifier.urbexTileEnter(
     }
 }
 
-private data class SparkRaySpec(
-    val angleRad: Float,
-    val distanceFactor: Float,
+private data class BallisticEmberSpec(
+    val vxDp: Float,
+    val vyDp: Float,
+    val spawnAngleRad: Float,
+    val spawnDistDp: Float,
+    val dragRate: Float,
+    val gravityDp: Float,
+    val delayFraction: Float,
+    val lifeSpanFraction: Float,
+    val flutterAmpDp: Float,
+    val flutterFreq: Float,
     val sizeDp: Float,
-    val color: Color
+    val flickerSeed: Float
 )
 
-private data class ElectricArcSpec(
-    val angleRad: Float,
-    val lengthFactor: Float,
-    val jitterSign: Float,
-    val color: Color
+private data class RimWispSpec(
+    val startAngle: Float,
+    val endAngle: Float,
+    val radiusDp: Float,
+    val seed: Float
 )
 
-private val SparkPalette = listOf(
-    Color(0xFFFFF3B0),
-    Color(0xFFFFD166),
-    Color(0xFFFFB703),
-    Color(0xFFFB8500),
-    Color(0xFFFF6B00)
-)
-
-private val SparkRaySpecs = List(14) { idx ->
-    val baseAngle = (2.0 * PI * idx) / 14.0
-    val jitter = ((idx % 3) - 1) * 0.16
-    SparkRaySpec(
-        angleRad = (baseAngle + jitter).toFloat(),
-        distanceFactor = 0.72f + (idx % 4) * 0.22f,
-        sizeDp = 1.6f + (idx % 3) * 0.55f,
-        color = SparkPalette[idx % SparkPalette.size]
-    )
+private fun emberColorForProgress(progress: Float): Color = when {
+    progress < 0.22f -> Color(0xFFFFF9DB)
+    progress < 0.48f -> Color(0xFFFFD166)
+    progress < 0.74f -> Color(0xFFFF9F1C)
+    else -> Color(0xFFF45D01)
 }
 
-private val ElectricArcSpecs = listOf(
-    ElectricArcSpec(-2.35f, 0.95f, 1f, Color(0xFFFFF3B0)),
-    ElectricArcSpec(-0.65f, 1.05f, -1f, Color(0xFFFFB703)),
-    ElectricArcSpec(0.55f, 1.00f, 1f, Color(0xFFFFF3B0)),
-    ElectricArcSpec(2.25f, 0.90f, -1f, Color(0xFFFB8500))
+private fun buildAsymmetricEmbers(): List<BallisticEmberSpec> {
+    val primaryJet = -0.58f
+    val secondaryJet = 2.02f
+    return List(22) { idx ->
+        val angle = when {
+            idx < 10 -> primaryJet + ((idx - 4.5f) * 0.14f) + ((idx % 3) - 1) * 0.09f
+            idx < 17 -> secondaryJet + ((idx - 13f) * 0.17f) - ((idx % 2) * 0.11f)
+            else -> -1.9f + (idx - 17) * 0.78f
+        }
+        val isFast = idx % 3 != 0
+        val speed = if (isFast) 23f + (idx % 5) * 4.5f else 12f + (idx % 4) * 2.8f
+        val vx = cos(angle) * speed
+        val vy = sin(angle) * speed - (4.5f + (idx % 3) * 2.0f)
+        BallisticEmberSpec(
+            vxDp = vx,
+            vyDp = vy,
+            spawnAngleRad = angle + ((idx % 2) * 0.12f - 0.06f),
+            spawnDistDp = 2.5f + (idx % 4) * 1.1f,
+            dragRate = 2.6f + (idx % 4) * 0.45f,
+            gravityDp = 15f + (idx % 4) * 4.2f,
+            delayFraction = if (idx < 12) 0f else ((idx - 11) % 4) * 0.032f,
+            lifeSpanFraction = if (isFast) 0.56f + (idx % 4) * 0.08f else 0.72f + (idx % 3) * 0.08f,
+            flutterAmpDp = 0.65f + (idx % 3) * 0.45f,
+            flutterFreq = 16f + (idx % 5) * 3.5f,
+            sizeDp = if (isFast) 1.35f + (idx % 3) * 0.35f else 1.05f + (idx % 2) * 0.35f,
+            flickerSeed = idx * 1.73f
+        )
+    }
+}
+
+private val DefaultBallisticEmbers = buildAsymmetricEmbers()
+
+private val RimWispSpecs = listOf(
+    RimWispSpec(-0.82f, -0.18f, 9.2f, 1.3f),
+    RimWispSpec(1.65f, 2.38f, 9.8f, 4.1f)
 )
 
 /**
- * Material3 [Switch] enhanced with a crisp burst of yellow-orange electric sparks and micro arcs
- * radiating from the thumb whenever switched from OFF -> ON.
+ * Material3 [Switch] enhanced with an organic burst of asymmetric cooling embers and brief
+ * contact-rim wisps whenever switched from OFF -> ON.
  */
 @Composable
 fun UrbexSparkSwitch(
@@ -394,7 +420,7 @@ fun UrbexSparkSwitch(
 ) {
     var previousChecked by remember { mutableStateOf(checked) }
     val burstProgress = remember { Animatable(1f) }
-    val arcPath = remember { Path() }
+    val wispPath = remember { Path() }
 
     LaunchedEffect(checked) {
         val turnedOn = !previousChecked && checked
@@ -403,7 +429,7 @@ fun UrbexSparkSwitch(
             burstProgress.snapTo(0f)
             burstProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 480, easing = LinearEasing)
+                animationSpec = tween(durationMillis = 520, easing = LinearEasing)
             )
         } else if (!checked && burstProgress.value < 1f) {
             burstProgress.snapTo(1f)
@@ -415,58 +441,56 @@ fun UrbexSparkSwitch(
             drawContent()
             val t = burstProgress.value
             if (t < 0.999f) {
-                val originX = size.width * 0.71f
+                val originX = size.width * 0.72f
                 val originY = size.height * 0.5f
-                val maxTravelPx = 22.dp.toPx()
-                val arcReachPx = 17.dp.toPx()
 
-                // Brief warm amber-gold flash at thumb on activation
-                if (t < 0.38f) {
-                    val flashAlpha = (1f - t / 0.38f) * 0.58f
-                    val flashRadius = 19.dp.toPx() * (0.65f + t * 0.9f)
+                // Pinpoint contact spark flash (tight & brief, no outer yellow ring)
+                if (t < 0.16f) {
+                    val flashAlpha = (1f - t / 0.16f) * 0.70f
+                    val flashCenter = Offset(originX - 2.dp.toPx(), originY)
+                    val flashRadius = 9.dp.toPx()
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFFFFF3B0).copy(alpha = flashAlpha),
-                                Color(0xFFFF9F1C).copy(alpha = flashAlpha * 0.55f),
+                                Color(0xFFFFFCE6).copy(alpha = flashAlpha),
+                                Color(0xFFFFB320).copy(alpha = flashAlpha * 0.50f),
                                 Color.Transparent
                             ),
-                            center = Offset(originX, originY),
+                            center = flashCenter,
                             radius = flashRadius
                         ),
                         radius = flashRadius,
-                        center = Offset(originX, originY)
+                        center = flashCenter
                     )
                 }
 
-                // Jagged yellow-orange electric arcs during the first 60% of burst
-                if (t < 0.62f) {
-                    val arcAlpha = (1f - t / 0.62f).coerceIn(0f, 1f)
-                    val arcWidth = 1.6.dp.toPx()
-                    val jitterBase = 3.6.dp.toPx()
-                    for (spec in ElectricArcSpecs) {
-                        val cosA = cos(spec.angleRad)
-                        val sinA = sin(spec.angleRad)
-                        val perpX = -sinA
-                        val perpY = cosA
-                        val reach = arcReachPx * spec.lengthFactor * (0.45f + 0.55f * (t / 0.62f))
-                        val startD = 4.dp.toPx()
-                        val d1 = startD + (reach - startD) * 0.34f
-                        val d2 = startD + (reach - startD) * 0.68f
-                        val j1 = jitterBase * spec.jitterSign * (1f - t)
-                        val j2 = -jitterBase * 0.8f * spec.jitterSign * (1f - t)
-
-                        arcPath.reset()
-                        arcPath.moveTo(originX + cosA * startD, originY + sinA * startD)
-                        arcPath.lineTo(originX + cosA * d1 + perpX * j1, originY + sinA * d1 + perpY * j1)
-                        arcPath.lineTo(originX + cosA * d2 + perpX * j2, originY + sinA * d2 + perpY * j2)
-                        arcPath.lineTo(originX + cosA * reach, originY + sinA * reach)
-
+                // Short tangential micro-wisps hugging the contact rim (no radial star spokes)
+                if (t < 0.24f) {
+                    val wispAlpha = (1f - t / 0.24f) * 0.85f
+                    val wispStroke = 1.25.dp.toPx()
+                    val jitterPx = 2.0.dp.toPx()
+                    for (w in RimWispSpecs) {
+                        val baseR = w.radiusDp.dp.toPx()
+                        wispPath.reset()
+                        val segs = 4
+                        for (s in 0..segs) {
+                            val frac = s.toFloat() / segs
+                            val ang = w.startAngle + (w.endAngle - w.startAngle) * frac
+                            val jit = if (s in 1 until segs) {
+                                sin(t * 52f + w.seed + s * 2.9f) * jitterPx
+                            } else {
+                                0f
+                            }
+                            val r = baseR + jit
+                            val px = originX + cos(ang) * r
+                            val py = originY + sin(ang) * r
+                            if (s == 0) wispPath.moveTo(px, py) else wispPath.lineTo(px, py)
+                        }
                         drawPath(
-                            path = arcPath,
-                            color = spec.color.copy(alpha = arcAlpha),
+                            path = wispPath,
+                            color = Color(0xFFFFF3B0).copy(alpha = wispAlpha),
                             style = Stroke(
-                                width = arcWidth,
+                                width = wispStroke,
                                 cap = StrokeCap.Round,
                                 join = StrokeJoin.Round
                             )
@@ -474,35 +498,54 @@ fun UrbexSparkSwitch(
                     }
                 }
 
-                // Radiating yellow-orange spark streaks + bright ember tips
-                val ease = 1f - (1f - t) * (1f - t)
-                val trailLag = (ease - 0.14f).coerceAtLeast(0f)
-                val gravityY = 5.dp.toPx() * t * t
-                val sparkAlpha = (1f - t * t).coerceIn(0f, 1f)
-                for (ray in SparkRaySpecs) {
-                    val cosA = cos(ray.angleRad)
-                    val sinA = sin(ray.angleRad)
-                    val baseOffset = 4.dp.toPx()
-                    val headDist = baseOffset + maxTravelPx * ray.distanceFactor * ease
-                    val tailDist = baseOffset + maxTravelPx * ray.distanceFactor * trailLag
-                    val hx = originX + cosA * headDist
-                    val hy = originY + sinA * headDist + gravityY
-                    val tx = originX + cosA * tailDist
-                    val ty = originY + sinA * tailDist + gravityY * 0.7f
-                    val strokePx = ray.sizeDp.dp.toPx()
+                // Ballistic cooling embers with drag, gravity curve, and micro-flicker
+                for (ember in DefaultBallisticEmbers) {
+                    if (t < ember.delayFraction) continue
+                    val localT = (t - ember.delayFraction) / ember.lifeSpanFraction
+                    if (localT >= 1f) continue
+
+                    val dtTrail = (localT - 0.08f).coerceAtLeast(0f)
+                    val drag = ember.dragRate
+                    val dampHead = (1f - kotlin.math.exp(-drag * localT)) / drag
+                    val dampTail = (1f - kotlin.math.exp(-drag * dtTrail)) / drag
+
+                    val spawnX = originX + cos(ember.spawnAngleRad) * ember.spawnDistDp.dp.toPx()
+                    val spawnY = originY + sin(ember.spawnAngleRad) * ember.spawnDistDp.dp.toPx()
+                    val vxPx = ember.vxDp.dp.toPx()
+                    val vyPx = ember.vyDp.dp.toPx()
+                    val gPx = ember.gravityDp.dp.toPx()
+
+                    val speedMag = kotlin.math.hypot(vxPx, vyPx).coerceAtLeast(1f)
+                    val perpX = -vyPx / speedMag
+                    val perpY = vxPx / speedMag
+                    val flutterHead = sin(localT * ember.flutterFreq + ember.flickerSeed) * ember.flutterAmpDp.dp.toPx()
+                    val flutterTail = sin(dtTrail * ember.flutterFreq + ember.flickerSeed) * ember.flutterAmpDp.dp.toPx()
+
+                    val hx = spawnX + vxPx * dampHead + perpX * flutterHead
+                    val hy = spawnY + vyPx * dampHead + gPx * localT * localT + perpY * flutterHead
+                    val tx = spawnX + vxPx * dampTail + perpX * flutterTail
+                    val ty = spawnY + vyPx * dampTail + gPx * dtTrail * dtTrail + perpY * flutterTail
+
+                    val flicker = 0.72f + 0.28f * sin(localT * 28f + ember.flickerSeed)
+                    val alpha = ((1f - localT * localT) * flicker).coerceIn(0f, 1f)
+                    val strokePx = ember.sizeDp.dp.toPx() * (1f - localT * 0.35f)
+                    val color = emberColorForProgress(localT)
 
                     drawLine(
-                        color = ray.color.copy(alpha = sparkAlpha),
+                        color = color.copy(alpha = alpha),
                         start = Offset(tx, ty),
                         end = Offset(hx, hy),
                         strokeWidth = strokePx,
                         cap = StrokeCap.Round
                     )
-                    drawCircle(
-                        color = Color(0xFFFFF8D6).copy(alpha = sparkAlpha * 0.9f),
-                        radius = strokePx * 0.55f,
-                        center = Offset(hx, hy)
-                    )
+                    if (localT < 0.65f) {
+                        val tipColor = if (localT < 0.25f) Color.White else Color(0xFFFFE8A3)
+                        drawCircle(
+                            color = tipColor.copy(alpha = alpha),
+                            radius = strokePx * 0.45f,
+                            center = Offset(hx, hy)
+                        )
+                    }
                 }
             }
         },

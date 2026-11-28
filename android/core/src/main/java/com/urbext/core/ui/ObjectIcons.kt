@@ -76,15 +76,25 @@ import androidx.compose.material.icons.filled.Water
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorNode
+import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import com.urbext.domain.model.ObjectIcon
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -356,4 +366,50 @@ fun drawObjectIconOnCanvas(
     canvas.scale(scale, scale)
     drawCachedGroup(canvas, cached.root, fillPaint, strokePaint, colorInt, baseAlpha)
     canvas.restore()
+}
+
+/**
+ * Renders a Compose [VectorPainter] (created via [rememberVectorPainter]) directly onto an
+ * Android [Canvas] using [CanvasDrawScope] so MapLibre markers render bit-for-bit identically to
+ * Jetpack Compose `Icon(icon.vector())` in the editor and object cards.
+ */
+fun drawVectorPainterOnCanvas(
+    canvas: Canvas,
+    painter: VectorPainter,
+    density: Density,
+    layoutDirection: LayoutDirection,
+    cx: Float,
+    cy: Float,
+    sizePx: Float,
+    colorInt: Int
+) {
+    val intrinsic = painter.intrinsicSize
+    val aspect = if (intrinsic.isSpecified && intrinsic.height > 0f && intrinsic.width > 0f) {
+        intrinsic.width / intrinsic.height
+    } else {
+        1f
+    }
+    val drawW = if (aspect >= 1f) sizePx else sizePx * aspect
+    val drawH = if (aspect >= 1f) sizePx / aspect else sizePx
+    val left = cx - drawW * 0.5f
+    val top = cy - drawH * 0.5f
+    val alpha = (android.graphics.Color.alpha(colorInt) / 255f).coerceIn(0f, 1f)
+
+    val drawScope = CanvasDrawScope()
+    drawScope.draw(
+        density = density,
+        layoutDirection = layoutDirection,
+        canvas = ComposeCanvas(canvas),
+        size = Size(canvas.width.toFloat(), canvas.height.toFloat())
+    ) {
+        translate(left = left, top = top) {
+            with(painter) {
+                draw(
+                    size = Size(drawW, drawH),
+                    alpha = alpha,
+                    colorFilter = ColorFilter.tint(Color(colorInt))
+                )
+            }
+        }
+    }
 }

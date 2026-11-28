@@ -4,30 +4,44 @@ import { motion } from 'motion/react';
 interface SparkParticle {
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
   vx: number;
   vy: number;
+  drag: number;
+  gravity: number;
+  flutterAmp: number;
+  flutterFreq: number;
+  flutterPhase: number;
+  delayFrames: number;
   life: number;
   maxLife: number;
   size: number;
-  color: string;
+  flickerPhase: number;
 }
 
-interface ElectricArc {
-  angle: number;
-  length: number;
+interface ContactWisp {
+  startAngle: number;
+  endAngle: number;
+  radius: number;
   jitterSeed: number;
   life: number;
   maxLife: number;
-  color: string;
 }
 
-const SPARK_COLORS = ['#FFF3B0', '#FFD166', '#FFB703', '#FB8500', '#FF6B00'];
+function emberColor(progress: number): string {
+  if (progress < 0.22) return '#FFF9DB';
+  if (progress < 0.48) return '#FFD166';
+  if (progress < 0.74) return '#FF9F1C';
+  return '#F45D01';
+}
 
 interface SparkSwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   ariaLabel: string;
   disabled?: boolean;
+  compact?: boolean;
   className?: string;
 }
 
@@ -36,6 +50,7 @@ export function SparkSwitch({
   onChange,
   ariaLabel,
   disabled = false,
+  compact = false,
   className = '',
 }: SparkSwitchProps) {
   const prevCheckedRef = useRef(checked);
@@ -56,7 +71,7 @@ export function SparkSwitch({
       setIsSparking(true);
 
       if (prefersReduced) {
-        const timer = window.setTimeout(() => setIsSparking(false), 260);
+        const timer = window.setTimeout(() => setIsSparking(false), 240);
         return () => window.clearTimeout(timer);
       }
 
@@ -67,8 +82,8 @@ export function SparkSwitch({
       }
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const width = 104;
-      const height = 76;
+      const width = 108;
+      const height = 80;
       canvas.width = width * dpr;
       canvas.height = height * dpr;
 
@@ -78,33 +93,66 @@ export function SparkSwitch({
         return;
       }
 
-      // Origin centered over the right (ON) thumb position inside the 104x76 bleed canvas
-      const originX = width * 0.5 + 10;
+      // Origin slightly inside the contact edge of the right (ON) thumb
+      const originX = width * 0.5 + (compact ? 9 : 12);
       const originY = height * 0.5;
 
-      const particles: SparkParticle[] = Array.from({ length: 14 }, (_, idx) => {
-        const angle = (Math.PI * 2 * idx) / 14 + (Math.random() - 0.5) * 0.45;
-        const speed = 1.4 + Math.random() * 2.5;
+      // Pick 2 asymmetric jet directions + scattered stray embers so there is never a symmetric star
+      const primaryJetAngle = -0.55 + (Math.random() - 0.5) * 0.45;
+      const secondaryJetAngle = primaryJetAngle + Math.PI * (0.72 + Math.random() * 0.45);
+
+      const particles: SparkParticle[] = Array.from({ length: 22 }, (_, idx) => {
+        const roll = Math.random();
+        let angle: number;
+        if (roll < 0.48) {
+          angle = primaryJetAngle + (Math.random() - 0.5) * 0.95;
+        } else if (roll < 0.8) {
+          angle = secondaryJetAngle + (Math.random() - 0.5) * 1.05;
+        } else {
+          angle = Math.random() * Math.PI * 2;
+        }
+
+        const isFastEmber = idx % 3 !== 0;
+        const speed = isFastEmber
+          ? 2.1 + Math.random() * 2.7
+          : 0.9 + Math.random() * 1.4;
+        const spawnDist = 2 + Math.random() * 4;
+        const sx = originX + Math.cos(angle) * spawnDist + (Math.random() - 0.5) * 3;
+        const sy = originY + Math.sin(angle) * spawnDist + (Math.random() - 0.5) * 3;
+
         return {
-          x: originX + Math.cos(angle) * 4,
-          y: originY + Math.sin(angle) * 4,
+          x: sx,
+          y: sy,
+          prevX: sx,
+          prevY: sy,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 0.35,
+          vy: Math.sin(angle) * speed - 0.45 - Math.random() * 0.45,
+          drag: 0.875 + Math.random() * 0.055,
+          gravity: 0.095 + Math.random() * 0.075,
+          flutterAmp: 0.08 + Math.random() * 0.16,
+          flutterFreq: 0.45 + Math.random() * 0.5,
+          flutterPhase: Math.random() * Math.PI * 2,
+          delayFrames: idx < 12 ? 0 : Math.floor(Math.random() * 5),
           life: 0,
-          maxLife: 24 + Math.random() * 14,
-          size: 1.4 + Math.random() * 1.4,
-          color: SPARK_COLORS[idx % SPARK_COLORS.length],
+          maxLife: isFastEmber ? 18 + Math.random() * 14 : 24 + Math.random() * 16,
+          size: isFastEmber ? 1.15 + Math.random() * 0.9 : 0.95 + Math.random() * 0.8,
+          flickerPhase: Math.random() * Math.PI * 2,
         };
       });
 
-      const arcs: ElectricArc[] = Array.from({ length: 4 }, (_, idx) => ({
-        angle: -Math.PI * 0.75 + idx * (Math.PI * 0.5) + (Math.random() - 0.5) * 0.35,
-        length: 14 + Math.random() * 10,
-        jitterSeed: Math.random() * 100,
-        life: 0,
-        maxLife: 13 + Math.random() * 6,
-        color: idx % 2 === 0 ? '#FFF3B0' : '#FF9F1C',
-      }));
+      // Tiny short-lived tangential contact wisps hugging the thumb edge (never star rays)
+      const wisps: ContactWisp[] = Array.from({ length: 2 }, (_, idx) => {
+        const base = (idx === 0 ? primaryJetAngle : secondaryJetAngle) + (Math.random() - 0.5) * 0.5;
+        const dir = idx === 0 ? 1 : -1;
+        return {
+          startAngle: base,
+          endAngle: base + dir * (0.45 + Math.random() * 0.4),
+          radius: (compact ? 8.5 : 10) + Math.random() * 2.5,
+          jitterSeed: Math.random() * 50,
+          life: 0,
+          maxLife: 7 + Math.random() * 4,
+        };
+      });
 
       let frame = 0;
       const tick = () => {
@@ -113,84 +161,102 @@ export function SparkSwitch({
         ctx.scale(dpr, dpr);
         ctx.clearRect(0, 0, width, height);
 
-        // Brief warm core flash at thumb
-        if (frame <= 10) {
-          const flashAlpha = (1 - frame / 10) * 0.55;
-          const grad = ctx.createRadialGradient(originX, originY, 1, originX, originY, 18);
-          grad.addColorStop(0, `rgba(255, 243, 176, ${flashAlpha})`);
-          grad.addColorStop(0.55, `rgba(255, 166, 0, ${flashAlpha * 0.6})`);
+        // Pinpoint contact spark core (brief, small, no outer yellow ring)
+        if (frame <= 6) {
+          const flashAlpha = (1 - frame / 6) * 0.72;
+          const cx = originX - 2;
+          const cy = originY;
+          const grad = ctx.createRadialGradient(cx, cy, 0.5, cx, cy, 9.5);
+          grad.addColorStop(0, `rgba(255, 252, 230, ${flashAlpha})`);
+          grad.addColorStop(0.55, `rgba(255, 179, 32, ${flashAlpha * 0.52})`);
           grad.addColorStop(1, 'rgba(255, 107, 0, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(originX, originY, 18, 0, Math.PI * 2);
+          ctx.arc(cx, cy, 9.5, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // Jagged yellow-orange electric arcs
-        for (const arc of arcs) {
-          arc.life += 1;
-          if (arc.life <= arc.maxLife) {
-            const alpha = Math.max(0, 1 - arc.life / arc.maxLife);
+        // Tiny tangential micro-arc wisps right on the contact rim
+        for (const w of wisps) {
+          w.life += 1;
+          if (w.life <= w.maxLife) {
+            const alpha = Math.max(0, 1 - w.life / w.maxLife) * 0.85;
             ctx.save();
             ctx.globalAlpha = alpha;
-            ctx.strokeStyle = arc.color;
-            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#FFF3B0';
+            ctx.lineWidth = 1.2;
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
-            ctx.shadowColor = '#FF8800';
-            ctx.shadowBlur = 6;
+            ctx.shadowColor = '#FF9F1C';
+            ctx.shadowBlur = 4;
             ctx.beginPath();
-            const startX = originX + Math.cos(arc.angle) * 6;
-            const startY = originY + Math.sin(arc.angle) * 6;
-            ctx.moveTo(startX, startY);
-            const steps = 3;
-            for (let s = 1; s <= steps; s++) {
-              const t = s / steps;
-              const dist = 6 + arc.length * t;
-              const perpAngle = arc.angle + Math.PI * 0.5;
-              const jitter =
-                s < steps
-                  ? Math.sin(frame * 1.9 + arc.jitterSeed + s * 2.7) * 4.2
+            const segs = 4;
+            for (let s = 0; s <= segs; s++) {
+              const frac = s / segs;
+              const ang = w.startAngle + (w.endAngle - w.startAngle) * frac;
+              const radialJitter =
+                s > 0 && s < segs
+                  ? Math.sin(frame * 2.1 + w.jitterSeed + s * 3.1) * 2.1
                   : 0;
-              const px = originX + Math.cos(arc.angle) * dist + Math.cos(perpAngle) * jitter;
-              const py = originY + Math.sin(arc.angle) * dist + Math.sin(perpAngle) * jitter;
-              ctx.lineTo(px, py);
+              const r = w.radius + radialJitter;
+              const px = originX + Math.cos(ang) * r;
+              const py = originY + Math.sin(ang) * r;
+              if (s === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
             }
             ctx.stroke();
             ctx.restore();
           }
         }
 
-        // Flying glowing sparks with trailing streak
-        let anyAlive = frame <= 10;
+        // Ballistic cooling embers with aerodynamic drag, gravity arc, and micro-flicker
+        let anyAlive = frame <= 6;
         for (const p of particles) {
+          if (frame <= p.delayFrames) {
+            anyAlive = true;
+            continue;
+          }
           p.life += 1;
           if (p.life <= p.maxLife) {
             anyAlive = true;
-            const prevX = p.x;
-            const prevY = p.y;
-            p.x += p.vx;
-            p.y += p.vy;
-            p.vx *= 0.92;
-            p.vy = p.vy * 0.92 + 0.045;
-            const alpha = Math.max(0, 1 - p.life / p.maxLife);
+            p.prevX = p.x;
+            p.prevY = p.y;
+
+            const speedSq = p.vx * p.vx + p.vy * p.vy;
+            const speed = Math.sqrt(speedSq) || 0.001;
+            const perpX = -p.vy / speed;
+            const perpY = p.vx / speed;
+            const flutter =
+              Math.sin(p.life * p.flutterFreq + p.flutterPhase) * p.flutterAmp;
+
+            p.x += p.vx + perpX * flutter;
+            p.y += p.vy + perpY * flutter;
+            p.vx *= p.drag;
+            p.vy = p.vy * p.drag + p.gravity;
+
+            const progress = p.life / p.maxLife;
+            const flicker = 0.72 + 0.28 * Math.sin(p.life * 1.45 + p.flickerPhase);
+            const alpha = Math.max(0, (1 - Math.pow(progress, 1.5)) * flicker);
+            const color = emberColor(progress);
 
             ctx.save();
             ctx.globalAlpha = alpha;
-            ctx.strokeStyle = p.color;
-            ctx.lineWidth = p.size;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = p.size * (1 - progress * 0.35);
             ctx.lineCap = 'round';
-            ctx.shadowColor = '#FF8C00';
-            ctx.shadowBlur = 5;
+            ctx.shadowColor = '#FF7B00';
+            ctx.shadowBlur = 4;
             ctx.beginPath();
-            ctx.moveTo(prevX, prevY);
+            ctx.moveTo(p.prevX, p.prevY);
             ctx.lineTo(p.x, p.y);
             ctx.stroke();
 
-            ctx.fillStyle = '#FFF8D6';
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size * 0.55, 0, Math.PI * 2);
-            ctx.fill();
+            if (progress < 0.65) {
+              ctx.fillStyle = progress < 0.25 ? '#FFFFFF' : '#FFE8A3';
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, p.size * 0.45, 0, Math.PI * 2);
+              ctx.fill();
+            }
             ctx.restore();
           }
         }
@@ -217,7 +283,7 @@ export function SparkSwitch({
     } else if (!checked) {
       setIsSparking(false);
     }
-  }, [checked]);
+  }, [checked, compact]);
 
   return (
     <span
@@ -233,16 +299,16 @@ export function SparkSwitch({
         className="sr-only peer"
       />
       <span
-        className={`w-12 h-7 rounded-full border p-0.5 flex items-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#5B9D72] ${
+        className={`${compact ? 'w-10 h-6' : 'w-12 h-7'} rounded-full border p-0.5 flex items-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#5B9D72] ${
           checked
             ? 'bg-[#5B9D72] border-[#6DB386] justify-end'
             : 'bg-[#1A201E] border-[#323E39] justify-start'
-        } ${isSparking ? 'ring-2 ring-[#FFB703]/60 shadow-[0_0_12px_rgba(255,166,0,0.45)]' : ''}`}
+        }`}
       >
         <motion.span
           layout
           transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-          className={`w-5 h-5 rounded-full shadow ${
+          className={`${compact ? 'w-4 h-4' : 'w-5 h-5'} rounded-full shadow ${
             checked ? 'bg-[#0C0F0E]' : 'bg-[#98A49E]'
           }`}
         />
@@ -251,7 +317,7 @@ export function SparkSwitch({
         ref={canvasRef}
         aria-hidden="true"
         data-testid="spark-switch-canvas"
-        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[104px] h-[76px] z-20"
+        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[108px] h-[80px] z-20"
       />
     </span>
   );

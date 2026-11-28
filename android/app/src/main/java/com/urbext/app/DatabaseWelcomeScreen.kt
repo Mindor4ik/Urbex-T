@@ -69,7 +69,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -102,6 +101,7 @@ import com.urbext.core.ui.UrbexColors
 import com.urbext.core.ui.UrbexCompactInputField
 import com.urbext.core.ui.UrbexFilledButton
 import com.urbext.core.ui.UrbexOutlineButton
+import com.urbext.core.ui.UrbexSparkSwitch
 import com.urbext.core.ui.urbexBounceClick
 import com.urbext.core.ui.urbexGlow
 import com.urbext.core.ui.urbexTileEnter
@@ -840,7 +840,6 @@ private fun SetupPreferencesStep(
                 modifier = Modifier
                     .fillMaxWidth()
                     .urbexGlow(color = UrbexColors.GreenBright, radius = 10.dp, cornerRadius = 10.dp, alpha = 0.18f, enabled = enableEditor)
-                    .clip(RoundedCornerShape(10.dp))
                     .background(UrbexColors.Background, RoundedCornerShape(10.dp))
                     .border(
                         1.dp,
@@ -865,7 +864,7 @@ private fun SetupPreferencesStep(
                         fontSize = 11.sp
                     )
                 }
-                Switch(
+                UrbexSparkSwitch(
                     checked = enableEditor,
                     onCheckedChange = onToggleEditor
                 )
