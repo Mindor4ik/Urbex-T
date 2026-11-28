@@ -38,6 +38,7 @@ import type {
   RadioPowerLevel,
   ToneSquelchMode,
 } from '../core/types';
+import { SparkSwitch } from './SparkSwitch';
 import { UrbexSelect } from './UrbexSelect';
 
 interface RadioChannelsPanelProps {
@@ -568,14 +569,13 @@ export function RadioChannelsPanel({
                 aria-label="Примечание к радиоканалу"
                 className="w-full h-9 px-3 rounded-lg bg-[#131816] border border-[#252E2A] text-xs text-[#E6EBE8]"
               />
-              <label className="flex items-center gap-2 px-3 h-9 rounded-lg bg-[#131816] border border-[#252E2A] text-xs text-[#E6EBE8] cursor-pointer select-none whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={Boolean(editing.txInhibit)}
-                  onChange={(e) => setEditing({ ...editing, txInhibit: e.target.checked })}
-                  className="accent-[#DF9E43]"
-                />
+              <label className="flex items-center justify-between gap-2.5 px-3 min-h-[40px] rounded-lg bg-[#131816] border border-[#252E2A] text-xs text-[#E6EBE8] cursor-pointer select-none whitespace-nowrap">
                 <span>Только приём (TX Lock)</span>
+                <SparkSwitch
+                  checked={Boolean(editing.txInhibit)}
+                  onChange={(v) => setEditing({ ...editing, txInhibit: v })}
+                  ariaLabel="Только приём (TX Lock)"
+                />
               </label>
             </div>
 

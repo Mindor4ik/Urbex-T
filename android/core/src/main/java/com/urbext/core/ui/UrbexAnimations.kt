@@ -2,6 +2,7 @@ package com.urbext.core.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -14,25 +15,34 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -40,6 +50,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private class CachedGlowLayer(
     val color: Color,
@@ -325,5 +338,180 @@ fun Modifier.urbexTileEnter(
             scaleX = s
             scaleY = s
         }
+    }
+}
+
+private data class SparkRaySpec(
+    val angleRad: Float,
+    val distanceFactor: Float,
+    val sizeDp: Float,
+    val color: Color
+)
+
+private data class ElectricArcSpec(
+    val angleRad: Float,
+    val lengthFactor: Float,
+    val jitterSign: Float,
+    val color: Color
+)
+
+private val SparkPalette = listOf(
+    Color(0xFFFFF3B0),
+    Color(0xFFFFD166),
+    Color(0xFFFFB703),
+    Color(0xFFFB8500),
+    Color(0xFFFF6B00)
+)
+
+private val SparkRaySpecs = List(14) { idx ->
+    val baseAngle = (2.0 * PI * idx) / 14.0
+    val jitter = ((idx % 3) - 1) * 0.16
+    SparkRaySpec(
+        angleRad = (baseAngle + jitter).toFloat(),
+        distanceFactor = 0.72f + (idx % 4) * 0.22f,
+        sizeDp = 1.6f + (idx % 3) * 0.55f,
+        color = SparkPalette[idx % SparkPalette.size]
+    )
+}
+
+private val ElectricArcSpecs = listOf(
+    ElectricArcSpec(-2.35f, 0.95f, 1f, Color(0xFFFFF3B0)),
+    ElectricArcSpec(-0.65f, 1.05f, -1f, Color(0xFFFFB703)),
+    ElectricArcSpec(0.55f, 1.00f, 1f, Color(0xFFFFF3B0)),
+    ElectricArcSpec(2.25f, 0.90f, -1f, Color(0xFFFB8500))
+)
+
+/**
+ * Material3 [Switch] enhanced with a crisp burst of yellow-orange electric sparks and micro arcs
+ * radiating from the thumb whenever switched from OFF -> ON.
+ */
+@Composable
+fun UrbexSparkSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    var previousChecked by remember { mutableStateOf(checked) }
+    val burstProgress = remember { Animatable(1f) }
+    val arcPath = remember { Path() }
+
+    LaunchedEffect(checked) {
+        val turnedOn = !previousChecked && checked
+        previousChecked = checked
+        if (turnedOn) {
+            burstProgress.snapTo(0f)
+            burstProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 480, easing = LinearEasing)
+            )
+        } else if (!checked && burstProgress.value < 1f) {
+            burstProgress.snapTo(1f)
+        }
+    }
+
+    Box(
+        modifier = modifier.drawWithContent {
+            drawContent()
+            val t = burstProgress.value
+            if (t < 0.999f) {
+                val originX = size.width * 0.71f
+                val originY = size.height * 0.5f
+                val maxTravelPx = 22.dp.toPx()
+                val arcReachPx = 17.dp.toPx()
+
+                // Brief warm amber-gold flash at thumb on activation
+                if (t < 0.38f) {
+                    val flashAlpha = (1f - t / 0.38f) * 0.58f
+                    val flashRadius = 19.dp.toPx() * (0.65f + t * 0.9f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFFFF3B0).copy(alpha = flashAlpha),
+                                Color(0xFFFF9F1C).copy(alpha = flashAlpha * 0.55f),
+                                Color.Transparent
+                            ),
+                            center = Offset(originX, originY),
+                            radius = flashRadius
+                        ),
+                        radius = flashRadius,
+                        center = Offset(originX, originY)
+                    )
+                }
+
+                // Jagged yellow-orange electric arcs during the first 60% of burst
+                if (t < 0.62f) {
+                    val arcAlpha = (1f - t / 0.62f).coerceIn(0f, 1f)
+                    val arcWidth = 1.6.dp.toPx()
+                    val jitterBase = 3.6.dp.toPx()
+                    for (spec in ElectricArcSpecs) {
+                        val cosA = cos(spec.angleRad)
+                        val sinA = sin(spec.angleRad)
+                        val perpX = -sinA
+                        val perpY = cosA
+                        val reach = arcReachPx * spec.lengthFactor * (0.45f + 0.55f * (t / 0.62f))
+                        val startD = 4.dp.toPx()
+                        val d1 = startD + (reach - startD) * 0.34f
+                        val d2 = startD + (reach - startD) * 0.68f
+                        val j1 = jitterBase * spec.jitterSign * (1f - t)
+                        val j2 = -jitterBase * 0.8f * spec.jitterSign * (1f - t)
+
+                        arcPath.reset()
+                        arcPath.moveTo(originX + cosA * startD, originY + sinA * startD)
+                        arcPath.lineTo(originX + cosA * d1 + perpX * j1, originY + sinA * d1 + perpY * j1)
+                        arcPath.lineTo(originX + cosA * d2 + perpX * j2, originY + sinA * d2 + perpY * j2)
+                        arcPath.lineTo(originX + cosA * reach, originY + sinA * reach)
+
+                        drawPath(
+                            path = arcPath,
+                            color = spec.color.copy(alpha = arcAlpha),
+                            style = Stroke(
+                                width = arcWidth,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+
+                // Radiating yellow-orange spark streaks + bright ember tips
+                val ease = 1f - (1f - t) * (1f - t)
+                val trailLag = (ease - 0.14f).coerceAtLeast(0f)
+                val gravityY = 5.dp.toPx() * t * t
+                val sparkAlpha = (1f - t * t).coerceIn(0f, 1f)
+                for (ray in SparkRaySpecs) {
+                    val cosA = cos(ray.angleRad)
+                    val sinA = sin(ray.angleRad)
+                    val baseOffset = 4.dp.toPx()
+                    val headDist = baseOffset + maxTravelPx * ray.distanceFactor * ease
+                    val tailDist = baseOffset + maxTravelPx * ray.distanceFactor * trailLag
+                    val hx = originX + cosA * headDist
+                    val hy = originY + sinA * headDist + gravityY
+                    val tx = originX + cosA * tailDist
+                    val ty = originY + sinA * tailDist + gravityY * 0.7f
+                    val strokePx = ray.sizeDp.dp.toPx()
+
+                    drawLine(
+                        color = ray.color.copy(alpha = sparkAlpha),
+                        start = Offset(tx, ty),
+                        end = Offset(hx, hy),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = Color(0xFFFFF8D6).copy(alpha = sparkAlpha * 0.9f),
+                        radius = strokePx * 0.55f,
+                        center = Offset(hx, hy)
+                    )
+                }
+            }
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
     }
 }

@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Camera,
+  Check,
+  Copy,
   Edit3,
   LayoutGrid,
   LayoutList,
@@ -116,6 +118,10 @@ export default function ObjectsView({
   const [visibleLimit, setVisibleLimit] = useState(pageSize);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [copiedCoords, setCopiedCoords] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const copiedResetTimerRef = useRef<number | null>(null);
   const [zoomGallery, setZoomGallery] = useState<{
     photos: string[];
     initialIndex: number;
@@ -150,7 +156,41 @@ export default function ObjectsView({
 
   useEffect(() => {
     setActivePhotoIndex(0);
+    setCopiedCoords(false);
   }, [activeObj?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (copiedResetTimerRef.current !== null) window.clearTimeout(copiedResetTimerRef.current);
+    };
+  }, []);
+
+  const copyCoordinatesToClipboard = async (coordsText: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(coordsText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = coordsText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(18);
+      }
+      setCopiedCoords(true);
+      if (copiedResetTimerRef.current !== null) window.clearTimeout(copiedResetTimerRef.current);
+      copiedResetTimerRef.current = window.setTimeout(() => setCopiedCoords(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors silently
+    }
+  };
 
   const clampedPhotoIdx =
     activePhotos.length > 0 ? Math.min(activePhotoIndex, activePhotos.length - 1) : 0;
@@ -357,60 +397,145 @@ export default function ObjectsView({
             </div>
 
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2.5 p-3 rounded-xl bg-[#0C0F0E] border border-[#252E2A] text-xs">
-                <div>
-                  <div className="text-[#6B7771] mb-0.5">Координаты (на карту)</div>
-                  <div className="space-y-1.5">
+              {(() => {
+                const coordsText = formatCoordinates(
+                  activeObj.lat,
+                  activeObj.lon,
+                  coordFormat,
+                  maskCoordinatesOnScreen
+                );
+                const distText = formatDistance(
+                  haversineDistanceM(gpsFix.lat, gpsFix.lon, activeObj.lat, activeObj.lon)
+                );
+                const azDeg = Math.round(
+                  bearingDeg(gpsFix.lat, gpsFix.lon, activeObj.lat, activeObj.lon)
+                );
+                return (
+                  <div className="rounded-xl bg-[#0C0F0E] border border-[#252E2A] overflow-hidden text-xs">
                     <button
                       type="button"
-                      onClick={() => onFocusObjectOnMap?.(activeObj)}
-                      title="Показать объект на карте"
-                      aria-label={`Перейти на карту к координатам ${activeObj.title}`}
-                      className="w-full text-left font-mono tabular-nums text-[#E6EBE8] hover:text-[#6DB386] flex items-center gap-1 rounded-md px-1.5 py-1 -mx-1.5 -my-1 hover:bg-[#131816] border border-transparent hover:border-[#5B9D72]/50 transition-colors cursor-pointer"
+                      onPointerDown={(e) => {
+                        if (e.pointerType === 'mouse' && e.button !== 0) return;
+                        longPressTriggeredRef.current = false;
+                        if (longPressTimerRef.current !== null) {
+                          window.clearTimeout(longPressTimerRef.current);
+                        }
+                        longPressTimerRef.current = window.setTimeout(() => {
+                          longPressTriggeredRef.current = true;
+                          void copyCoordinatesToClipboard(coordsText);
+                        }, 460);
+                      }}
+                      onPointerUp={() => {
+                        if (longPressTimerRef.current !== null) {
+                          window.clearTimeout(longPressTimerRef.current);
+                          longPressTimerRef.current = null;
+                        }
+                      }}
+                      onPointerLeave={() => {
+                        if (longPressTimerRef.current !== null) {
+                          window.clearTimeout(longPressTimerRef.current);
+                          longPressTimerRef.current = null;
+                        }
+                      }}
+                      onPointerCancel={() => {
+                        if (longPressTimerRef.current !== null) {
+                          window.clearTimeout(longPressTimerRef.current);
+                          longPressTimerRef.current = null;
+                        }
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        longPressTriggeredRef.current = true;
+                        void copyCoordinatesToClipboard(coordsText);
+                      }}
+                      onClick={() => {
+                        if (longPressTriggeredRef.current) {
+                          longPressTriggeredRef.current = false;
+                          return;
+                        }
+                        onFocusObjectOnMap?.(activeObj);
+                      }}
+                      title="Нажмите для перехода на карту, удерживайте для копирования координат"
+                      aria-label={`Координаты ${activeObj.title}: ${coordsText}. Нажмите для перехода на карту или удерживайте для копирования`}
+                      className="w-full text-left px-3.5 py-2.5 bg-[#101513] hover:bg-[#151C19] border-b border-[#252E2A] transition-colors cursor-pointer select-none space-y-1.5"
                     >
-                      <MapPin className="w-3.5 h-3.5 text-[#D39239] shrink-0" />
-                      <span className="break-all underline decoration-[#5B9D72]/50 underline-offset-2">
-                        {formatCoordinates(activeObj.lat, activeObj.lon, coordFormat, maskCoordinatesOnScreen)}
-                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-[#8C9992]">Координаты</span>
+                        {copiedCoords ? (
+                          <span
+                            role="status"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6DB386]"
+                          >
+                            <Check className="w-3 h-3" />
+                            <span>Скопировано</span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-[#6DB386]">
+                            На карте →
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 h-6 rounded-md bg-[#1C160C] border border-[#D39239]/35 flex items-center justify-center shrink-0">
+                            <MapPin className="w-3.5 h-3.5 text-[#DF9E43]" />
+                          </span>
+                          <span className="font-mono tabular-nums text-[13px] font-medium text-[#E6EBE8] break-all">
+                            {coordsText}
+                          </span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[10px] text-[#6B7771] shrink-0">
+                          <Copy className="w-3 h-3" />
+                          <span className="hidden sm:inline">Удержать</span>
+                        </span>
+                      </div>
                     </button>
+
+                    <div className="grid grid-cols-2 divide-x divide-[#252E2A]">
+                      <div className="px-3.5 py-2.5 space-y-0.5">
+                        <div className="text-[11px] text-[#6B7771]">Дистанция</div>
+                        <div className="font-mono tabular-nums text-[13px] font-medium text-[#E6EBE8]">
+                          {distText}
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-2.5 space-y-0.5">
+                        <div className="text-[11px] text-[#6B7771]">Азимут</div>
+                        <div className="font-mono tabular-nums text-[13px] font-medium text-[#DF9E43]">
+                          {azDeg}°
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 divide-x divide-[#252E2A] border-t border-[#252E2A]">
+                      <div className="px-3.5 py-2.5 space-y-0.5">
+                        <div className="text-[11px] text-[#6B7771]">Высота</div>
+                        <div className="font-mono tabular-nums text-[13px] font-medium text-[#E6EBE8]">
+                          {activeObj.elevationM} м
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-2.5 space-y-0.5 min-w-0">
+                        <div className="text-[11px] text-[#6B7771]">Узел автора</div>
+                        <div className="font-mono tabular-nums text-[13px] font-medium text-[#6DB386] truncate">
+                          {activeObj.authorNodeId}
+                        </div>
+                      </div>
+                    </div>
+
                     {editorEnabled && onMovePointOnMap && (
-                      <button
-                        type="button"
-                        onClick={() => onMovePointOnMap(activeObj)}
-                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#203328] border border-[#5B9D72] text-[11px] font-medium text-[#E6EBE8] hover:bg-[#274032] inline-flex items-center gap-1.5"
-                      >
-                        <Move className="w-3 h-3 text-[#6DB386]" />
-                        <span>Двигать точку</span>
-                      </button>
+                      <div className="p-2.5 border-t border-[#252E2A] bg-[#0E1311]">
+                        <button
+                          type="button"
+                          onClick={() => onMovePointOnMap(activeObj)}
+                          className="w-full min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1A160E] border border-[#D39239]/55 text-xs font-semibold text-[#DF9E43] hover:bg-[#241E12] hover:border-[#DF9E43] transition-colors inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Move className="w-3.5 h-3.5" />
+                          <span>Двигать точку на карте</span>
+                        </button>
+                      </div>
                     )}
                   </div>
-                </div>
-                <div>
-                  <div className="text-[#6B7771] mb-0.5">Дистанция и азимут</div>
-                  <div className="font-mono tabular-nums text-[#E6EBE8]">
-                    {formatDistance(
-                      haversineDistanceM(gpsFix.lat, gpsFix.lon, activeObj.lat, activeObj.lon)
-                    )}{' '}
-                    ·{' '}
-                    {Math.round(
-                      bearingDeg(gpsFix.lat, gpsFix.lon, activeObj.lat, activeObj.lon)
-                    )}
-                    °
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[#6B7771] mb-0.5">Высота</div>
-                  <div className="font-mono tabular-nums text-[#E6EBE8]">
-                    {activeObj.elevationM} м
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[#6B7771] mb-0.5">Узел автора</div>
-                  <div className="font-mono tabular-nums text-[#E6EBE8]">
-                    {activeObj.authorNodeId}
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               <div className="space-y-1.5">
                 {editorEnabled ? (

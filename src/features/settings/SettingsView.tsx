@@ -43,6 +43,7 @@ import type { ParseUrbexDbResult } from '../../core/urbexdb';
 import { CloudSyncPanel } from '../../components/CloudSyncPanel';
 import { DatabaseTemplateModal } from '../../components/DatabaseTemplateModal';
 import { RadioChannelsPanel } from '../../components/RadioChannelsPanel';
+import { SparkSwitch } from '../../components/SparkSwitch';
 import { UrbexSelect } from '../../components/UrbexSelect';
 
 export interface WorkspaceSummaryItem {
@@ -125,30 +126,7 @@ function SettingToggleRow({
         <div className="text-xs sm:text-sm font-medium text-[#E6EBE8]">{label}</div>
         <div className="text-[11px] sm:text-xs text-[#6B7771]">{desc}</div>
       </div>
-      <span className="relative inline-flex shrink-0">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={(e) => onChange(e.target.checked)}
-          aria-label={label}
-          className="sr-only peer"
-        />
-        <span
-          className={`w-12 h-7 rounded-full border p-0.5 flex items-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[#5B9D72] ${
-            checked
-              ? 'bg-[#5B9D72] border-[#6DB386] justify-end'
-              : 'bg-[#1A201E] border-[#323E39] justify-start'
-          }`}
-        >
-          <motion.span
-            layout
-            transition={{ type: 'spring', stiffness: 500, damping: 32 }}
-            className={`w-5 h-5 rounded-full shadow ${
-              checked ? 'bg-[#0C0F0E]' : 'bg-[#98A49E]'
-            }`}
-          />
-        </span>
-      </span>
+      <SparkSwitch checked={checked} onChange={onChange} ariaLabel={label} />
     </label>
   );
 }

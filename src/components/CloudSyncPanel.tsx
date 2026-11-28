@@ -19,6 +19,7 @@ import type {
   ConflictStrategy,
 } from '../core/types';
 import { UrbexSelect, type UrbexSelectOption } from './UrbexSelect';
+import { SparkSwitch } from './SparkSwitch';
 
 interface CloudSyncPanelProps {
   config?: CloudSyncConfig;
@@ -95,15 +96,13 @@ export function CloudSyncPanel({
           </div>
         </div>
 
-        <label className="flex items-center gap-2 shrink-0 px-3 py-1.5 rounded-lg bg-[#0C0F0E] border border-[#252E2A] text-xs font-medium text-[#E6EBE8] cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={current.enabled}
-            onChange={(e) => update({ enabled: e.target.checked })}
-            aria-label="Включить автосинхронизацию"
-            className="accent-[#5B9D72]"
-          />
+        <label className="flex items-center gap-2.5 shrink-0 px-3 py-1.5 rounded-lg bg-[#0C0F0E] border border-[#252E2A] text-xs font-medium text-[#E6EBE8] cursor-pointer select-none">
           <span>{current.enabled ? 'Автосинхр. ВКЛ' : 'Автосинхр. ВЫКЛ'}</span>
+          <SparkSwitch
+            checked={current.enabled}
+            onChange={(v) => update({ enabled: v })}
+            ariaLabel="Включить автосинхронизацию"
+          />
         </label>
       </div>
 

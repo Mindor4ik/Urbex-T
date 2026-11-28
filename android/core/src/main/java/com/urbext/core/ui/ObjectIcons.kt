@@ -3,7 +3,6 @@ package com.urbext.core.ui
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Air
@@ -77,10 +76,18 @@ import androidx.compose.material.icons.filled.Water
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorNode
+import androidx.compose.ui.graphics.vector.VectorPath
 import com.urbext.domain.model.ObjectIcon
-import kotlin.math.cos
-import kotlin.math.sin
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 fun ObjectIcon.vector(): ImageVector = when (this) {
     ObjectIcon.FACTORY -> Icons.Default.Factory
@@ -157,9 +164,170 @@ fun ObjectIcon.vector(): ImageVector = when (this) {
     ObjectIcon.EVAC -> Icons.Default.ExitToApp
 }
 
+private sealed interface CachedVectorNode {
+    data class Group(
+        val rotation: Float,
+        val pivotX: Float,
+        val pivotY: Float,
+        val scaleX: Float,
+        val scaleY: Float,
+        val translationX: Float,
+        val translationY: Float,
+        val clipPath: Path?,
+        val children: List<CachedVectorNode>
+    ) : CachedVectorNode
+
+    data class PathCmd(
+        val path: Path,
+        val hasFill: Boolean,
+        val fillAlpha: Float,
+        val hasStroke: Boolean,
+        val strokeAlpha: Float,
+        val strokeLineWidth: Float,
+        val strokeCap: Paint.Cap,
+        val strokeJoin: Paint.Join,
+        val strokeMiter: Float
+    ) : CachedVectorNode
+}
+
+private data class CachedVectorIcon(
+    val viewportWidth: Float,
+    val viewportHeight: Float,
+    val root: CachedVectorNode.Group
+)
+
+private val cachedVectorIcons = ConcurrentHashMap<ObjectIcon, CachedVectorIcon>()
+
+private fun compileVectorGroup(group: VectorGroup): CachedVectorNode.Group {
+    val clipPath = if (group.clipPathData.isNotEmpty()) {
+        Path().apply {
+            set(PathParser().addPathNodes(group.clipPathData).toPath().asAndroidPath())
+        }
+    } else {
+        null
+    }
+    val children = ArrayList<CachedVectorNode>(group.size)
+    for (node: VectorNode in group) {
+        when (node) {
+            is VectorGroup -> children.add(compileVectorGroup(node))
+            is VectorPath -> {
+                val androidPath = Path().apply {
+                    set(PathParser().addPathNodes(node.pathData).toPath().asAndroidPath())
+                    fillType = if (node.pathFillType == PathFillType.EvenOdd) {
+                        Path.FillType.EVEN_ODD
+                    } else {
+                        Path.FillType.WINDING
+                    }
+                }
+                val cap = when (node.strokeLineCap) {
+                    StrokeCap.Round -> Paint.Cap.ROUND
+                    StrokeCap.Square -> Paint.Cap.SQUARE
+                    else -> Paint.Cap.BUTT
+                }
+                val join = when (node.strokeLineJoin) {
+                    StrokeJoin.Round -> Paint.Join.ROUND
+                    StrokeJoin.Bevel -> Paint.Join.BEVEL
+                    else -> Paint.Join.MITER
+                }
+                children.add(
+                    CachedVectorNode.PathCmd(
+                        path = androidPath,
+                        hasFill = node.fill != null,
+                        fillAlpha = node.fillAlpha.coerceIn(0f, 1f),
+                        hasStroke = node.stroke != null && node.strokeLineWidth > 0f,
+                        strokeAlpha = node.strokeAlpha.coerceIn(0f, 1f),
+                        strokeLineWidth = node.strokeLineWidth,
+                        strokeCap = cap,
+                        strokeJoin = join,
+                        strokeMiter = node.strokeLineMiter
+                    )
+                )
+            }
+        }
+    }
+    return CachedVectorNode.Group(
+        rotation = group.rotation,
+        pivotX = group.pivotX,
+        pivotY = group.pivotY,
+        scaleX = group.scaleX,
+        scaleY = group.scaleY,
+        translationX = group.translationX,
+        translationY = group.translationY,
+        clipPath = clipPath,
+        children = children
+    )
+}
+
+private fun getCachedVectorIcon(icon: ObjectIcon): CachedVectorIcon {
+    return cachedVectorIcons.getOrPut(icon) {
+        val vector = icon.vector()
+        CachedVectorIcon(
+            viewportWidth = vector.viewportWidth.coerceAtLeast(1f),
+            viewportHeight = vector.viewportHeight.coerceAtLeast(1f),
+            root = compileVectorGroup(vector.root)
+        )
+    }
+}
+
+private fun drawCachedGroup(
+    canvas: Canvas,
+    group: CachedVectorNode.Group,
+    fillPaint: Paint,
+    strokePaint: Paint,
+    colorInt: Int,
+    baseAlpha: Int
+) {
+    val hasTransform = group.rotation != 0f ||
+        group.scaleX != 1f ||
+        group.scaleY != 1f ||
+        group.translationX != 0f ||
+        group.translationY != 0f
+    val needsSave = hasTransform || group.clipPath != null
+    if (needsSave) {
+        canvas.save()
+        if (hasTransform) {
+            canvas.translate(group.pivotX + group.translationX, group.pivotY + group.translationY)
+            if (group.rotation != 0f) {
+                canvas.rotate(group.rotation)
+            }
+            if (group.scaleX != 1f || group.scaleY != 1f) {
+                canvas.scale(group.scaleX, group.scaleY)
+            }
+            canvas.translate(-group.pivotX, -group.pivotY)
+        }
+        group.clipPath?.let { canvas.clipPath(it) }
+    }
+
+    for (child in group.children) {
+        when (child) {
+            is CachedVectorNode.Group -> drawCachedGroup(canvas, child, fillPaint, strokePaint, colorInt, baseAlpha)
+            is CachedVectorNode.PathCmd -> {
+                if (child.hasFill) {
+                    fillPaint.color = colorInt
+                    fillPaint.alpha = (baseAlpha * child.fillAlpha).roundToInt().coerceIn(0, 255)
+                    canvas.drawPath(child.path, fillPaint)
+                }
+                if (child.hasStroke) {
+                    strokePaint.color = colorInt
+                    strokePaint.alpha = (baseAlpha * child.strokeAlpha).roundToInt().coerceIn(0, 255)
+                    strokePaint.strokeWidth = child.strokeLineWidth
+                    strokePaint.strokeCap = child.strokeCap
+                    strokePaint.strokeJoin = child.strokeJoin
+                    strokePaint.strokeMiter = child.strokeMiter
+                    canvas.drawPath(child.path, strokePaint)
+                }
+            }
+        }
+    }
+
+    if (needsSave) {
+        canvas.restore()
+    }
+}
+
 /**
- * Draws a crisp monochrome vector glyph for any [ObjectIcon] onto an Android [Canvas],
- * used in MapLibre badge and circular pin bitmaps.
+ * Draws the exact Material [ImageVector] glyph for any [ObjectIcon] onto an Android [Canvas],
+ * matching the editor and object detail icons 1:1 on MapLibre badge and circular pin bitmaps.
  */
 fun drawObjectIconOnCanvas(
     canvas: Canvas,
@@ -169,596 +337,23 @@ fun drawObjectIconOnCanvas(
     sizePx: Float,
     colorInt: Int
 ) {
-    val r = sizePx * 0.44f
-    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colorInt
-        style = Paint.Style.STROKE
-        strokeWidth = (sizePx * 0.13f).coerceAtLeast(1.6f)
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colorInt
+    val cached = getCachedVectorIcon(icon)
+    val maxViewport = maxOf(cached.viewportWidth, cached.viewportHeight, 1f)
+    val scale = (sizePx / maxViewport).coerceAtLeast(0.05f)
+    val left = cx - cached.viewportWidth * scale * 0.5f
+    val top = cy - cached.viewportHeight * scale * 0.5f
+
+    val baseAlpha = android.graphics.Color.alpha(colorInt)
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-
-    when (icon) {
-        ObjectIcon.FACTORY -> {
-            val path = Path().apply {
-                moveTo(cx - r, cy + r * 0.85f)
-                lineTo(cx - r, cy - r * 0.1f)
-                lineTo(cx - r * 0.3f, cy + r * 0.25f)
-                lineTo(cx - r * 0.3f, cy - r * 0.1f)
-                lineTo(cx + r * 0.4f, cy + r * 0.25f)
-                lineTo(cx + r * 0.4f, cy - r * 0.8f)
-                lineTo(cx + r, cy - r * 0.8f)
-                lineTo(cx + r, cy + r * 0.85f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-        }
-        ObjectIcon.BUNKER -> {
-            val path = Path().apply {
-                moveTo(cx, cy - r)
-                lineTo(cx + r * 0.85f, cy - r * 0.55f)
-                lineTo(cx + r * 0.85f, cy + r * 0.15f)
-                quadTo(cx + r * 0.55f, cy + r * 0.78f, cx, cy + r)
-                quadTo(cx - r * 0.55f, cy + r * 0.78f, cx - r * 0.85f, cy + r * 0.15f)
-                lineTo(cx - r * 0.85f, cy - r * 0.55f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-        }
-        ObjectIcon.BUILDING -> {
-            val rect = RectF(cx - r * 0.65f, cy - r * 0.9f, cx + r * 0.65f, cy + r * 0.9f)
-            canvas.drawRect(rect, stroke)
-            canvas.drawCircle(cx - r * 0.24f, cy - r * 0.42f, r * 0.11f, fill)
-            canvas.drawCircle(cx + r * 0.24f, cy - r * 0.42f, r * 0.11f, fill)
-            canvas.drawCircle(cx - r * 0.24f, cy, r * 0.11f, fill)
-            canvas.drawCircle(cx + r * 0.24f, cy, r * 0.11f, fill)
-        }
-        ObjectIcon.TOWER -> {
-            canvas.drawLine(cx, cy - r * 0.9f, cx - r * 0.65f, cy + r * 0.9f, stroke)
-            canvas.drawLine(cx, cy - r * 0.9f, cx + r * 0.65f, cy + r * 0.9f, stroke)
-            canvas.drawLine(cx - r * 0.42f, cy + r * 0.25f, cx + r * 0.42f, cy + r * 0.25f, stroke)
-            canvas.drawCircle(cx, cy - r * 0.85f, r * 0.16f, fill)
-        }
-        ObjectIcon.TUNNEL -> {
-            val arch = RectF(cx - r * 0.85f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.85f)
-            canvas.drawArc(arch, 180f, 180f, false, stroke)
-            canvas.drawLine(cx - r * 0.85f, cy, cx - r * 0.85f, cy + r * 0.85f, stroke)
-            canvas.drawLine(cx + r * 0.85f, cy, cx + r * 0.85f, cy + r * 0.85f, stroke)
-            canvas.drawLine(cx - r, cy + r * 0.85f, cx + r, cy + r * 0.85f, stroke)
-        }
-        ObjectIcon.WAREHOUSE -> {
-            val path = Path().apply {
-                moveTo(cx - r, cy + r * 0.85f)
-                lineTo(cx - r, cy - r * 0.2f)
-                lineTo(cx, cy - r * 0.85f)
-                lineTo(cx + r, cy - r * 0.2f)
-                lineTo(cx + r, cy + r * 0.85f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-            canvas.drawLine(cx - r * 0.45f, cy + r * 0.2f, cx + r * 0.45f, cy + r * 0.2f, stroke)
-        }
-        ObjectIcon.POWER -> {
-            val path = Path().apply {
-                moveTo(cx + r * 0.15f, cy - r)
-                lineTo(cx - r * 0.65f, cy + r * 0.08f)
-                lineTo(cx + r * 0.02f, cy + r * 0.08f)
-                lineTo(cx - r * 0.18f, cy + r)
-                lineTo(cx + r * 0.65f, cy - r * 0.08f)
-                lineTo(cx - r * 0.02f, cy - r * 0.08f)
-                close()
-            }
-            canvas.drawPath(path, fill)
-        }
-        ObjectIcon.BOILER -> {
-            val path = Path().apply {
-                moveTo(cx, cy - r * 0.95f)
-                quadTo(cx + r * 0.95f, cy + r * 0.1f, cx, cy + r * 0.95f)
-                quadTo(cx - r * 0.95f, cy + r * 0.1f, cx, cy - r * 0.95f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-            canvas.drawCircle(cx, cy + r * 0.28f, r * 0.22f, fill)
-        }
-        ObjectIcon.WATER -> {
-            val path = Path().apply {
-                moveTo(cx, cy - r * 0.95f)
-                quadTo(cx + r * 0.9f, cy + r * 0.22f, cx, cy + r * 0.92f)
-                quadTo(cx - r * 0.9f, cy + r * 0.22f, cx, cy - r * 0.95f)
-                close()
-            }
-            canvas.drawPath(path, fill)
-        }
-        ObjectIcon.FUEL -> {
-            val body = RectF(cx - r * 0.65f, cy - r * 0.65f, cx + r * 0.45f, cy + r * 0.88f)
-            canvas.drawRoundRect(body, r * 0.18f, r * 0.18f, stroke)
-            canvas.drawLine(cx + r * 0.45f, cy - r * 0.1f, cx + r * 0.88f, cy + r * 0.4f, stroke)
-        }
-        ObjectIcon.RADAR -> {
-            canvas.drawCircle(cx, cy + r * 0.2f, r * 0.22f, fill)
-            val arc1 = RectF(cx - r * 0.6f, cy - r * 0.6f, cx + r * 0.6f, cy + r * 0.6f)
-            val arc2 = RectF(cx - r * 0.95f, cy - r * 0.95f, cx + r * 0.95f, cy + r * 0.95f)
-            canvas.drawArc(arc1, 210f, 120f, false, stroke)
-            canvas.drawArc(arc2, 210f, 120f, false, stroke)
-        }
-        ObjectIcon.RADIATION -> {
-            canvas.drawCircle(cx, cy, r * 0.22f, fill)
-            for (angle in listOf(-90.0, 30.0, 150.0)) {
-                val rad = Math.toRadians(angle)
-                val x2 = cx + (r * 0.92f * cos(rad)).toFloat()
-                val y2 = cy + (r * 0.92f * sin(rad)).toFloat()
-                canvas.drawLine(cx, cy, x2, y2, stroke)
-                canvas.drawCircle(x2, y2, r * 0.18f, fill)
-            }
-        }
-        ObjectIcon.HAZARD -> {
-            val path = Path().apply {
-                moveTo(cx, cy - r * 0.92f)
-                lineTo(cx + r * 0.92f, cy + r * 0.85f)
-                lineTo(cx - r * 0.92f, cy + r * 0.85f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-            canvas.drawLine(cx, cy - r * 0.22f, cx, cy + r * 0.35f, stroke)
-        }
-        ObjectIcon.SKULL -> {
-            canvas.drawCircle(cx, cy, r * 0.85f, stroke)
-            canvas.drawLine(cx - r * 0.42f, cy - r * 0.42f, cx + r * 0.42f, cy + r * 0.42f, stroke)
-            canvas.drawLine(cx + r * 0.42f, cy - r * 0.42f, cx - r * 0.42f, cy + r * 0.42f, stroke)
-        }
-        ObjectIcon.OBSERVATION -> {
-            val path = Path().apply {
-                moveTo(cx - r, cy)
-                quadTo(cx, cy - r * 0.9f, cx + r, cy)
-                quadTo(cx, cy + r * 0.9f, cx - r, cy)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-            canvas.drawCircle(cx, cy, r * 0.26f, fill)
-        }
-        ObjectIcon.GATE -> {
-            val body = RectF(cx - r * 0.68f, cy - r * 0.12f, cx + r * 0.68f, cy + r * 0.88f)
-            canvas.drawRoundRect(body, r * 0.18f, r * 0.18f, stroke)
-            val shackle = RectF(cx - r * 0.42f, cy - r * 0.88f, cx + r * 0.42f, cy + r * 0.1f)
-            canvas.drawArc(shackle, 180f, 180f, false, stroke)
-        }
-        ObjectIcon.CRANE -> {
-            canvas.drawLine(cx - r * 0.45f, cy + r * 0.9f, cx - r * 0.45f, cy - r * 0.82f, stroke)
-            canvas.drawLine(cx - r * 0.82f, cy - r * 0.55f, cx + r * 0.92f, cy - r * 0.55f, stroke)
-            canvas.drawLine(cx + r * 0.65f, cy - r * 0.55f, cx + r * 0.65f, cy + r * 0.2f, stroke)
-        }
-        ObjectIcon.HOSPITAL -> {
-            val box = RectF(cx - r * 0.82f, cy - r * 0.82f, cx + r * 0.82f, cy + r * 0.82f)
-            canvas.drawRoundRect(box, r * 0.2f, r * 0.2f, stroke)
-            canvas.drawLine(cx, cy - r * 0.45f, cx, cy + r * 0.45f, stroke)
-            canvas.drawLine(cx - r * 0.45f, cy, cx + r * 0.45f, cy, stroke)
-        }
-        ObjectIcon.AIRFIELD -> {
-            canvas.drawLine(cx, cy - r * 0.92f, cx, cy + r * 0.92f, stroke)
-            canvas.drawLine(cx - r * 0.92f, cy + r * 0.05f, cx + r * 0.92f, cy - r * 0.28f, stroke)
-            canvas.drawLine(cx - r * 0.35f, cy + r * 0.72f, cx + r * 0.35f, cy + r * 0.72f, stroke)
-        }
-        ObjectIcon.PORT -> {
-            val hull = Path().apply {
-                moveTo(cx - r * 0.92f, cy + r * 0.2f)
-                lineTo(cx + r * 0.92f, cy + r * 0.2f)
-                lineTo(cx + r * 0.62f, cy + r * 0.85f)
-                lineTo(cx - r * 0.62f, cy + r * 0.85f)
-                close()
-            }
-            canvas.drawPath(hull, stroke)
-            canvas.drawLine(cx, cy - r * 0.85f, cx, cy + r * 0.2f, stroke)
-        }
-        ObjectIcon.SHAFT -> {
-            val path = Path().apply {
-                moveTo(cx - r * 0.95f, cy + r * 0.8f)
-                lineTo(cx - r * 0.25f, cy - r * 0.7f)
-                lineTo(cx + r * 0.18f, cy + r * 0.1f)
-                lineTo(cx + r * 0.48f, cy - r * 0.4f)
-                lineTo(cx + r * 0.95f, cy + r * 0.8f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-        }
-        ObjectIcon.WORKSHOP -> {
-            canvas.drawLine(cx - r * 0.7f, cy + r * 0.7f, cx + r * 0.55f, cy - r * 0.55f, stroke)
-            canvas.drawCircle(cx + r * 0.6f, cy - r * 0.6f, r * 0.28f, stroke)
-        }
-        ObjectIcon.CAMERA -> {
-            val body = RectF(cx - r * 0.88f, cy - r * 0.55f, cx + r * 0.32f, cy + r * 0.55f)
-            canvas.drawRoundRect(body, r * 0.16f, r * 0.16f, stroke)
-            val lens = Path().apply {
-                moveTo(cx + r * 0.35f, cy - r * 0.15f)
-                lineTo(cx + r * 0.92f, cy - r * 0.48f)
-                lineTo(cx + r * 0.92f, cy + r * 0.48f)
-                lineTo(cx + r * 0.35f, cy + r * 0.15f)
-                close()
-            }
-            canvas.drawPath(lens, stroke)
-        }
-        ObjectIcon.PIN -> {
-            canvas.drawCircle(cx, cy - r * 0.22f, r * 0.55f, stroke)
-            canvas.drawCircle(cx, cy - r * 0.22f, r * 0.2f, fill)
-            canvas.drawLine(cx, cy + r * 0.33f, cx, cy + r * 0.92f, stroke)
-        }
-        ObjectIcon.MILITARY -> {
-            canvas.drawLine(cx - r * 0.55f, cy - r * 0.9f, cx - r * 0.55f, cy + r * 0.92f, stroke)
-            val flag = Path().apply {
-                moveTo(cx - r * 0.55f, cy - r * 0.85f)
-                lineTo(cx + r * 0.82f, cy - r * 0.45f)
-                lineTo(cx - r * 0.55f, cy - r * 0.02f)
-                close()
-            }
-            canvas.drawPath(flag, stroke)
-        }
-        ObjectIcon.SILO -> {
-            val nose = Path().apply {
-                moveTo(cx, cy - r * 0.95f)
-                lineTo(cx + r * 0.42f, cy - r * 0.2f)
-                lineTo(cx + r * 0.42f, cy + r * 0.65f)
-                lineTo(cx - r * 0.42f, cy + r * 0.65f)
-                lineTo(cx - r * 0.42f, cy - r * 0.2f)
-                close()
-            }
-            canvas.drawPath(nose, stroke)
-            canvas.drawLine(cx - r * 0.72f, cy + r * 0.85f, cx + r * 0.72f, cy + r * 0.85f, stroke)
-        }
-        ObjectIcon.LAB -> {
-            val flask = Path().apply {
-                moveTo(cx - r * 0.25f, cy - r * 0.88f)
-                lineTo(cx + r * 0.25f, cy - r * 0.88f)
-                lineTo(cx + r * 0.22f, cy - r * 0.25f)
-                lineTo(cx + r * 0.82f, cy + r * 0.82f)
-                lineTo(cx - r * 0.82f, cy + r * 0.82f)
-                lineTo(cx - r * 0.22f, cy - r * 0.25f)
-                close()
-            }
-            canvas.drawPath(flask, stroke)
-        }
-        ObjectIcon.BIOHAZARD -> {
-            canvas.drawCircle(cx, cy, r * 0.2f, fill)
-            for (angle in listOf(-90.0, 30.0, 150.0)) {
-                val rad = Math.toRadians(angle)
-                val bx = cx + (r * 0.48f * cos(rad)).toFloat()
-                val by = cy + (r * 0.48f * sin(rad)).toFloat()
-                canvas.drawCircle(bx, by, r * 0.42f, stroke)
-            }
-        }
-        ObjectIcon.ANTENNA -> {
-            canvas.drawCircle(cx, cy, r * 0.2f, fill)
-            val inner = RectF(cx - r * 0.56f, cy - r * 0.56f, cx + r * 0.56f, cy + r * 0.56f)
-            val outer = RectF(cx - r * 0.95f, cy - r * 0.95f, cx + r * 0.95f, cy + r * 0.95f)
-            canvas.drawArc(inner, -45f, 90f, false, stroke)
-            canvas.drawArc(inner, 135f, 90f, false, stroke)
-            canvas.drawArc(outer, -45f, 90f, false, stroke)
-            canvas.drawArc(outer, 135f, 90f, false, stroke)
-        }
-        ObjectIcon.TRAIN -> {
-            val cab = RectF(cx - r * 0.66f, cy - r * 0.85f, cx + r * 0.66f, cy + r * 0.55f)
-            canvas.drawRoundRect(cab, r * 0.2f, r * 0.2f, stroke)
-            canvas.drawLine(cx - r * 0.45f, cy + r * 0.58f, cx - r * 0.72f, cy + r * 0.92f, stroke)
-            canvas.drawLine(cx + r * 0.45f, cy + r * 0.58f, cx + r * 0.72f, cy + r * 0.92f, stroke)
-        }
-        ObjectIcon.BRIDGE -> {
-            val arch = RectF(cx - r * 0.9f, cy - r * 0.2f, cx + r * 0.9f, cy + r * 0.95f)
-            canvas.drawLine(cx - r, cy - r * 0.35f, cx + r, cy - r * 0.35f, stroke)
-            canvas.drawArc(arch, 180f, 180f, false, stroke)
-            canvas.drawLine(cx - r * 0.6f, cy - r * 0.35f, cx - r * 0.6f, cy + r * 0.75f, stroke)
-            canvas.drawLine(cx + r * 0.6f, cy - r * 0.35f, cx + r * 0.6f, cy + r * 0.75f, stroke)
-        }
-        ObjectIcon.DAM -> {
-            canvas.drawLine(cx - r * 0.9f, cy - r * 0.42f, cx + r * 0.9f, cy - r * 0.42f, stroke)
-            canvas.drawLine(cx - r * 0.9f, cy + r * 0.05f, cx + r * 0.9f, cy + r * 0.05f, stroke)
-            canvas.drawLine(cx - r * 0.9f, cy + r * 0.52f, cx + r * 0.9f, cy + r * 0.52f, stroke)
-        }
-        ObjectIcon.MONUMENT -> {
-            val roof = Path().apply {
-                moveTo(cx, cy - r * 0.9f)
-                lineTo(cx + r * 0.88f, cy - r * 0.32f)
-                lineTo(cx - r * 0.88f, cy - r * 0.32f)
-                close()
-            }
-            canvas.drawPath(roof, stroke)
-            canvas.drawLine(cx - r * 0.55f, cy - r * 0.3f, cx - r * 0.55f, cy + r * 0.65f, stroke)
-            canvas.drawLine(cx, cy - r * 0.3f, cx, cy + r * 0.65f, stroke)
-            canvas.drawLine(cx + r * 0.55f, cy - r * 0.3f, cx + r * 0.55f, cy + r * 0.65f, stroke)
-            canvas.drawLine(cx - r * 0.9f, cy + r * 0.78f, cx + r * 0.9f, cy + r * 0.78f, stroke)
-        }
-        ObjectIcon.SCHOOL -> {
-            val cap = Path().apply {
-                moveTo(cx, cy - r * 0.75f)
-                lineTo(cx + r * 0.95f, cy - r * 0.15f)
-                lineTo(cx, cy + r * 0.45f)
-                lineTo(cx - r * 0.95f, cy - r * 0.15f)
-                close()
-            }
-            canvas.drawPath(cap, stroke)
-            canvas.drawLine(cx - r * 0.52f, cy + r * 0.25f, cx - r * 0.52f, cy + r * 0.75f, stroke)
-            canvas.drawLine(cx + r * 0.52f, cy + r * 0.25f, cx + r * 0.52f, cy + r * 0.75f, stroke)
-            canvas.drawLine(cx - r * 0.52f, cy + r * 0.75f, cx + r * 0.52f, cy + r * 0.75f, stroke)
-        }
-        ObjectIcon.HOTEL -> {
-            canvas.drawLine(cx - r * 0.9f, cy - r * 0.55f, cx - r * 0.9f, cy + r * 0.68f, stroke)
-            canvas.drawLine(cx - r * 0.9f, cy + r * 0.28f, cx + r * 0.9f, cy + r * 0.28f, stroke)
-            canvas.drawLine(cx + r * 0.9f, cy - r * 0.15f, cx + r * 0.9f, cy + r * 0.68f, stroke)
-            canvas.drawCircle(cx - r * 0.42f, cy - r * 0.12f, r * 0.22f, stroke)
-        }
-        ObjectIcon.RUINS -> {
-            val box = RectF(cx - r * 0.85f, cy - r * 0.65f, cx + r * 0.85f, cy + r * 0.75f)
-            canvas.drawRect(box, stroke)
-            canvas.drawLine(cx - r * 0.85f, cy + r * 0.05f, cx + r * 0.85f, cy + r * 0.05f, stroke)
-            canvas.drawLine(cx, cy - r * 0.65f, cx, cy + r * 0.05f, stroke)
-            canvas.drawLine(cx - r * 0.35f, cy + r * 0.05f, cx - r * 0.35f, cy + r * 0.75f, stroke)
-            canvas.drawLine(cx + r * 0.35f, cy + r * 0.05f, cx + r * 0.35f, cy + r * 0.75f, stroke)
-        }
-        ObjectIcon.SHELTER -> {
-            val shield = Path().apply {
-                moveTo(cx, cy - r)
-                lineTo(cx + r * 0.85f, cy - r * 0.5f)
-                lineTo(cx + r * 0.85f, cy + r * 0.15f)
-                quadTo(cx + r * 0.5f, cy + r * 0.8f, cx, cy + r)
-                quadTo(cx - r * 0.5f, cy + r * 0.8f, cx - r * 0.85f, cy + r * 0.15f)
-                lineTo(cx - r * 0.85f, cy - r * 0.5f)
-                close()
-            }
-            canvas.drawPath(shield, stroke)
-            canvas.drawLine(cx, cy - r * 0.35f, cx, cy + r * 0.25f, stroke)
-            canvas.drawCircle(cx, cy + r * 0.52f, r * 0.1f, fill)
-        }
-        ObjectIcon.FIRE -> {
-            canvas.drawCircle(cx, cy, r * 0.22f, fill)
-            for (angle in listOf(-90.0, -30.0, 30.0, 90.0, 150.0, 210.0)) {
-                val rad = Math.toRadians(angle)
-                val x2 = cx + (r * 0.85f * cos(rad)).toFloat()
-                val y2 = cy + (r * 0.85f * sin(rad)).toFloat()
-                canvas.drawLine(cx, cy, x2, y2, stroke)
-            }
-        }
-        ObjectIcon.COMPASS -> {
-            canvas.drawCircle(cx, cy, r * 0.88f, stroke)
-            val needle = Path().apply {
-                moveTo(cx + r * 0.45f, cy - r * 0.45f)
-                lineTo(cx + r * 0.12f, cy + r * 0.12f)
-                lineTo(cx - r * 0.45f, cy + r * 0.45f)
-                lineTo(cx - r * 0.12f, cy - r * 0.12f)
-                close()
-            }
-            canvas.drawPath(needle, stroke)
-        }
-        ObjectIcon.STASH -> {
-            val cube = RectF(cx - r * 0.78f, cy - r * 0.68f, cx + r * 0.78f, cy + r * 0.78f)
-            canvas.drawRoundRect(cube, r * 0.14f, r * 0.14f, stroke)
-            canvas.drawLine(cx - r * 0.78f, cy - r * 0.18f, cx + r * 0.78f, cy - r * 0.18f, stroke)
-            canvas.drawLine(cx, cy - r * 0.68f, cx, cy + r * 0.78f, stroke)
-        }
-        ObjectIcon.SUBSTATION -> {
-            val chip = RectF(cx - r * 0.56f, cy - r * 0.56f, cx + r * 0.56f, cy + r * 0.56f)
-            canvas.drawRoundRect(chip, r * 0.14f, r * 0.14f, stroke)
-            canvas.drawLine(cx - r * 0.9f, cy - r * 0.25f, cx - r * 0.56f, cy - r * 0.25f, stroke)
-            canvas.drawLine(cx - r * 0.9f, cy + r * 0.25f, cx - r * 0.56f, cy + r * 0.25f, stroke)
-            canvas.drawLine(cx + r * 0.56f, cy - r * 0.25f, cx + r * 0.9f, cy - r * 0.25f, stroke)
-            canvas.drawLine(cx + r * 0.56f, cy + r * 0.25f, cx + r * 0.9f, cy + r * 0.25f, stroke)
-        }
-        ObjectIcon.COOLING -> {
-            val path = Path().apply {
-                moveTo(cx - r * 0.48f, cy - r * 0.85f)
-                lineTo(cx + r * 0.48f, cy - r * 0.85f)
-                quadTo(cx + r * 0.42f, cy, cx + r * 0.85f, cy + r * 0.88f)
-                lineTo(cx - r * 0.85f, cy + r * 0.88f)
-                quadTo(cx - r * 0.42f, cy, cx - r * 0.48f, cy - r * 0.85f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-        }
-        ObjectIcon.CISTERN -> {
-            val topOval = RectF(cx - r * 0.72f, cy - r * 0.85f, cx + r * 0.72f, cy - r * 0.35f)
-            canvas.drawOval(topOval, stroke)
-            canvas.drawLine(cx - r * 0.72f, cy - r * 0.6f, cx - r * 0.72f, cy + r * 0.6f, stroke)
-            canvas.drawLine(cx + r * 0.72f, cy - r * 0.6f, cx + r * 0.72f, cy + r * 0.6f, stroke)
-            val botArc = RectF(cx - r * 0.72f, cy + r * 0.35f, cx + r * 0.72f, cy + r * 0.85f)
-            canvas.drawArc(botArc, 0f, 180f, false, stroke)
-        }
-        ObjectIcon.ELEVATOR -> {
-            val leftTower = RectF(cx - r * 0.78f, cy - r * 0.82f, cx - r * 0.08f, cy + r * 0.86f)
-            val rightTower = RectF(cx + r * 0.08f, cy - r * 0.62f, cx + r * 0.78f, cy + r * 0.86f)
-            canvas.drawRect(leftTower, stroke)
-            canvas.drawRect(rightTower, stroke)
-        }
-        ObjectIcon.HANGAR -> {
-            val arch = RectF(cx - r * 0.92f, cy - r * 0.68f, cx + r * 0.92f, cy + r * 1.1f)
-            canvas.drawArc(arch, 180f, 180f, false, stroke)
-            canvas.drawLine(cx - r * 0.92f, cy + r * 0.82f, cx + r * 0.92f, cy + r * 0.82f, stroke)
-        }
-        ObjectIcon.CHECKPOINT -> {
-            canvas.drawLine(cx - r * 0.82f, cy - r * 0.6f, cx - r * 0.82f, cy + r * 0.85f, stroke)
-            canvas.drawLine(cx - r * 0.82f, cy + r * 0.1f, cx + r * 0.88f, cy - r * 0.45f, stroke)
-            canvas.drawCircle(cx + r * 0.5f, cy + r * 0.55f, r * 0.22f, fill)
-        }
-        ObjectIcon.BARRACKS -> {
-            canvas.drawCircle(cx - r * 0.35f, cy - r * 0.35f, r * 0.25f, stroke)
-            canvas.drawCircle(cx + r * 0.35f, cy - r * 0.35f, r * 0.25f, stroke)
-            canvas.drawLine(cx - r * 0.82f, cy + r * 0.65f, cx + r * 0.82f, cy + r * 0.65f, stroke)
-        }
-        ObjectIcon.RANGE -> {
-            canvas.drawCircle(cx, cy, r * 0.68f, stroke)
-            canvas.drawCircle(cx, cy, r * 0.18f, fill)
-            canvas.drawLine(cx, cy - r * 0.95f, cx, cy - r * 0.42f, stroke)
-            canvas.drawLine(cx, cy + r * 0.42f, cx, cy + r * 0.95f, stroke)
-            canvas.drawLine(cx - r * 0.95f, cy, cx - r * 0.42f, cy, stroke)
-            canvas.drawLine(cx + r * 0.42f, cy, cx + r * 0.95f, cy, stroke)
-        }
-        ObjectIcon.SEARCHLIGHT -> {
-            canvas.drawCircle(cx, cy, r * 0.4f, fill)
-            for (angle in listOf(0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)) {
-                val rad = Math.toRadians(angle)
-                val x1 = cx + (r * 0.56f * cos(rad)).toFloat()
-                val y1 = cy + (r * 0.56f * sin(rad)).toFloat()
-                val x2 = cx + (r * 0.9f * cos(rad)).toFloat()
-                val y2 = cy + (r * 0.9f * sin(rad)).toFloat()
-                canvas.drawLine(x1, y1, x2, y2, stroke)
-            }
-        }
-        ObjectIcon.MUNITION -> {
-            canvas.drawCircle(cx - r * 0.1f, cy + r * 0.15f, r * 0.62f, stroke)
-            canvas.drawLine(cx + r * 0.3f, cy - r * 0.3f, cx + r * 0.78f, cy - r * 0.78f, stroke)
-            canvas.drawCircle(cx + r * 0.82f, cy - r * 0.82f, r * 0.14f, fill)
-        }
-        ObjectIcon.METRO -> {
-            val path = Path().apply {
-                moveTo(cx - r * 0.78f, cy + r * 0.82f)
-                lineTo(cx - r * 0.48f, cy - r * 0.78f)
-                lineTo(cx, cy + r * 0.18f)
-                lineTo(cx + r * 0.48f, cy - r * 0.78f)
-                lineTo(cx + r * 0.78f, cy + r * 0.82f)
-            }
-            canvas.drawPath(path, stroke)
-        }
-        ObjectIcon.VENT -> {
-            canvas.drawCircle(cx, cy, r * 0.86f, stroke)
-            canvas.drawCircle(cx, cy, r * 0.18f, fill)
-            for (angle in listOf(-90.0, 30.0, 150.0)) {
-                val rad = Math.toRadians(angle)
-                canvas.drawLine(cx, cy, cx + (r * 0.72f * cos(rad)).toFloat(), cy + (r * 0.72f * sin(rad)).toFloat(), stroke)
-            }
-        }
-        ObjectIcon.DRAINAGE -> {
-            canvas.drawCircle(cx, cy, r * 0.78f, stroke)
-            canvas.drawLine(cx - r * 0.78f, cy, cx + r * 0.78f, cy, stroke)
-            canvas.drawLine(cx - r * 0.48f, cy + r * 0.42f, cx + r * 0.48f, cy + r * 0.42f, stroke)
-        }
-        ObjectIcon.CATACOMB -> {
-            canvas.drawCircle(cx, cy, r * 0.22f, fill)
-            canvas.drawCircle(cx - r * 0.68f, cy - r * 0.55f, r * 0.18f, fill)
-            canvas.drawCircle(cx + r * 0.68f, cy - r * 0.55f, r * 0.18f, fill)
-            canvas.drawCircle(cx, cy + r * 0.72f, r * 0.18f, fill)
-            canvas.drawLine(cx, cy, cx - r * 0.68f, cy - r * 0.55f, stroke)
-            canvas.drawLine(cx, cy, cx + r * 0.68f, cy - r * 0.55f, stroke)
-            canvas.drawLine(cx, cy, cx, cy + r * 0.72f, stroke)
-        }
-        ObjectIcon.VAULT -> {
-            canvas.drawCircle(cx - r * 0.42f, cy, r * 0.38f, stroke)
-            canvas.drawLine(cx - r * 0.04f, cy, cx + r * 0.88f, cy, stroke)
-            canvas.drawLine(cx + r * 0.55f, cy, cx + r * 0.55f, cy + r * 0.42f, stroke)
-            canvas.drawLine(cx + r * 0.85f, cy, cx + r * 0.85f, cy + r * 0.42f, stroke)
-        }
-        ObjectIcon.DEPOT -> {
-            canvas.drawLine(cx - r * 0.5f, cy - r * 0.9f, cx - r * 0.5f, cy + r * 0.9f, stroke)
-            canvas.drawLine(cx + r * 0.5f, cy - r * 0.9f, cx + r * 0.5f, cy + r * 0.9f, stroke)
-            canvas.drawLine(cx - r * 0.75f, cy - r * 0.45f, cx + r * 0.75f, cy - r * 0.45f, stroke)
-            canvas.drawLine(cx - r * 0.75f, cy, cx + r * 0.75f, cy, stroke)
-            canvas.drawLine(cx - r * 0.75f, cy + r * 0.45f, cx + r * 0.75f, cy + r * 0.45f, stroke)
-        }
-        ObjectIcon.BRIDGE_RAIL -> {
-            canvas.drawLine(cx - r * 0.92f, cy - r * 0.48f, cx + r * 0.92f, cy - r * 0.48f, stroke)
-            canvas.drawLine(cx - r * 0.6f, cy - r * 0.48f, cx - r * 0.6f, cy + r * 0.85f, stroke)
-            canvas.drawLine(cx, cy - r * 0.48f, cx, cy + r * 0.85f, stroke)
-            canvas.drawLine(cx + r * 0.6f, cy - r * 0.48f, cx + r * 0.6f, cy + r * 0.85f, stroke)
-        }
-        ObjectIcon.PIER -> {
-            canvas.drawLine(cx, cy - r * 0.82f, cx, cy + r * 0.78f, stroke)
-            canvas.drawLine(cx - r * 0.48f, cy - r * 0.28f, cx + r * 0.48f, cy - r * 0.28f, stroke)
-            val arc = RectF(cx - r * 0.72f, cy - r * 0.05f, cx + r * 0.72f, cy + r * 0.82f)
-            canvas.drawArc(arc, 0f, 180f, false, stroke)
-        }
-        ObjectIcon.LIGHTHOUSE -> {
-            val body = Path().apply {
-                moveTo(cx - r * 0.3f, cy - r * 0.6f)
-                lineTo(cx + r * 0.3f, cy - r * 0.6f)
-                lineTo(cx + r * 0.58f, cy + r * 0.88f)
-                lineTo(cx - r * 0.58f, cy + r * 0.88f)
-                close()
-            }
-            canvas.drawPath(body, stroke)
-            canvas.drawCircle(cx, cy - r * 0.75f, r * 0.2f, fill)
-        }
-        ObjectIcon.QUARRY -> {
-            canvas.drawLine(cx - r * 0.92f, cy - r * 0.35f, cx - r * 0.35f, cy - r * 0.35f, stroke)
-            canvas.drawLine(cx - r * 0.35f, cy - r * 0.35f, cx - r * 0.15f, cy + r * 0.2f, stroke)
-            canvas.drawLine(cx - r * 0.15f, cy + r * 0.2f, cx + r * 0.3f, cy + r * 0.65f, stroke)
-            canvas.drawLine(cx + r * 0.3f, cy + r * 0.65f, cx + r * 0.92f, cy + r * 0.65f, stroke)
-        }
-        ObjectIcon.MINE_CART -> {
-            canvas.drawLine(cx - r * 0.7f, cy + r * 0.7f, cx + r * 0.4f, cy - r * 0.4f, stroke)
-            val head = RectF(cx - r * 0.2f, cy - r * 0.85f, cx + r * 0.8f, cy - r * 0.05f)
-            canvas.drawArc(head, 200f, 140f, false, stroke)
-        }
-        ObjectIcon.OIL_RIG -> {
-            canvas.drawLine(cx - r * 0.55f, cy + r * 0.88f, cx, cy - r * 0.88f, stroke)
-            canvas.drawLine(cx + r * 0.55f, cy + r * 0.88f, cx, cy - r * 0.88f, stroke)
-            canvas.drawLine(cx - r * 0.88f, cy - r * 0.35f, cx + r * 0.88f, cy - r * 0.75f, stroke)
-        }
-        ObjectIcon.PIPELINE -> {
-            canvas.drawLine(cx - r * 0.95f, cy - r * 0.25f, cx + r * 0.95f, cy - r * 0.25f, stroke)
-            canvas.drawLine(cx - r * 0.95f, cy + r * 0.25f, cx + r * 0.95f, cy + r * 0.25f, stroke)
-            canvas.drawLine(cx - r * 0.4f, cy - r * 0.55f, cx - r * 0.4f, cy + r * 0.55f, stroke)
-            canvas.drawLine(cx + r * 0.4f, cy - r * 0.55f, cx + r * 0.4f, cy + r * 0.55f, stroke)
-        }
-        ObjectIcon.MORGUE -> {
-            canvas.drawLine(cx, cy - r * 0.82f, cx, cy + r * 0.82f, stroke)
-            canvas.drawLine(cx - r * 0.82f, cy, cx + r * 0.82f, cy, stroke)
-        }
-        ObjectIcon.SANATORIUM -> {
-            canvas.drawCircle(cx - r * 0.32f, cy - r * 0.25f, r * 0.46f, stroke)
-            canvas.drawCircle(cx + r * 0.35f, cy - r * 0.1f, r * 0.38f, stroke)
-            canvas.drawLine(cx - r * 0.32f, cy + r * 0.22f, cx - r * 0.32f, cy + r * 0.88f, stroke)
-            canvas.drawLine(cx + r * 0.35f, cy + r * 0.28f, cx + r * 0.35f, cy + r * 0.88f, stroke)
-        }
-        ObjectIcon.CHURCH -> {
-            canvas.drawLine(cx, cy - r * 0.95f, cx, cy - r * 0.45f, stroke)
-            canvas.drawLine(cx - r * 0.22f, cy - r * 0.74f, cx + r * 0.22f, cy - r * 0.74f, stroke)
-            val body = RectF(cx - r * 0.56f, cy - r * 0.2f, cx + r * 0.56f, cy + r * 0.86f)
-            canvas.drawRect(body, stroke)
-        }
-        ObjectIcon.CASTLE -> {
-            val path = Path().apply {
-                moveTo(cx - r * 0.85f, cy + r * 0.86f)
-                lineTo(cx - r * 0.85f, cy - r * 0.65f)
-                lineTo(cx - r * 0.45f, cy - r * 0.65f)
-                lineTo(cx - r * 0.45f, cy - r * 0.28f)
-                lineTo(cx + r * 0.45f, cy - r * 0.28f)
-                lineTo(cx + r * 0.45f, cy - r * 0.65f)
-                lineTo(cx + r * 0.85f, cy - r * 0.65f)
-                lineTo(cx + r * 0.85f, cy + r * 0.86f)
-                close()
-            }
-            canvas.drawPath(path, stroke)
-        }
-        ObjectIcon.THEATER -> {
-            val mask = RectF(cx - r * 0.75f, cy - r * 0.72f, cx + r * 0.75f, cy + r * 0.72f)
-            canvas.drawRoundRect(mask, r * 0.3f, r * 0.3f, stroke)
-            canvas.drawCircle(cx - r * 0.28f, cy - r * 0.15f, r * 0.1f, fill)
-            canvas.drawCircle(cx + r * 0.28f, cy - r * 0.15f, r * 0.1f, fill)
-            val smile = RectF(cx - r * 0.35f, cy - r * 0.05f, cx + r * 0.35f, cy + r * 0.42f)
-            canvas.drawArc(smile, 0f, 180f, false, stroke)
-        }
-        ObjectIcon.STADIUM -> {
-            val ring = RectF(cx - r * 0.92f, cy - r * 0.56f, cx + r * 0.92f, cy + r * 0.56f)
-            canvas.drawOval(ring, stroke)
-            val inner = RectF(cx - r * 0.48f, cy - r * 0.24f, cx + r * 0.48f, cy + r * 0.24f)
-            canvas.drawOval(inner, stroke)
-        }
-        ObjectIcon.MALL -> {
-            val shop = RectF(cx - r * 0.78f, cy - r * 0.25f, cx + r * 0.78f, cy + r * 0.82f)
-            canvas.drawRect(shop, stroke)
-            canvas.drawLine(cx - r * 0.92f, cy - r * 0.55f, cx + r * 0.92f, cy - r * 0.55f, stroke)
-        }
-        ObjectIcon.GENERATOR -> {
-            val cell = RectF(cx - r * 0.55f, cy - r * 0.65f, cx + r * 0.55f, cy + r * 0.85f)
-            canvas.drawRoundRect(cell, r * 0.14f, r * 0.14f, stroke)
-            canvas.drawLine(cx - r * 0.22f, cy - r * 0.85f, cx + r * 0.22f, cy - r * 0.85f, stroke)
-            canvas.drawLine(cx + r * 0.12f, cy - r * 0.3f, cx - r * 0.15f, cy + r * 0.1f, stroke)
-            canvas.drawLine(cx - r * 0.15f, cy + r * 0.1f, cx + r * 0.15f, cy + r * 0.45f, stroke)
-        }
-        ObjectIcon.EVAC -> {
-            val door = RectF(cx - r * 0.62f, cy - r * 0.82f, cx + r * 0.35f, cy + r * 0.82f)
-            canvas.drawRect(door, stroke)
-            canvas.drawLine(cx + r * 0.08f, cy, cx + r * 0.92f, cy, stroke)
-            canvas.drawLine(cx + r * 0.62f, cy - r * 0.28f, cx + r * 0.92f, cy, stroke)
-            canvas.drawLine(cx + r * 0.62f, cy + r * 0.28f, cx + r * 0.92f, cy, stroke)
-        }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
     }
+
+    canvas.save()
+    canvas.translate(left, top)
+    canvas.scale(scale, scale)
+    drawCachedGroup(canvas, cached.root, fillPaint, strokePaint, colorInt, baseAlpha)
+    canvas.restore()
 }
