@@ -12,21 +12,21 @@ android {
         applicationId = "com.urbext.pda"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("URBEX_VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-        versionName = System.getenv("URBEX_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        versionCode = providers.environmentVariable("URBEX_VERSION_CODE").orNull?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        versionName = providers.environmentVariable("URBEX_VERSION_NAME").orNull?.takeIf { it.isNotBlank() } ?: "1.0.0"
     }
 
     signingConfigs {
         create("release") {
-            enableV1Signing = true
+            enableV1Signing = false
             enableV2Signing = true
             enableV3Signing = true
-            val keystorePath = System.getenv("URBEX_KEYSTORE_PATH")
+            val keystorePath = providers.environmentVariable("URBEX_KEYSTORE_PATH").orNull
             if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
                 storeFile = file(keystorePath)
-                storePassword = System.getenv("URBEX_KEYSTORE_PASS")
-                keyAlias = System.getenv("URBEX_KEY_ALIAS")
-                keyPassword = System.getenv("URBEX_KEY_PASS")
+                storePassword = providers.environmentVariable("URBEX_KEYSTORE_PASS").orNull
+                keyAlias = providers.environmentVariable("URBEX_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("URBEX_KEY_PASS").orNull
             } else {
                 val debugSigning = signingConfigs.getByName("debug")
                 storeFile = debugSigning.storeFile
@@ -69,7 +69,7 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

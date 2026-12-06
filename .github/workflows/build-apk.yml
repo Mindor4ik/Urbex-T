@@ -93,9 +93,9 @@ jobs:
 
       - name: Build Signed Release APK
         working-directory: ${{ steps.locate.outputs.dir }}
-        run: gradle :app:assembleRelease --no-daemon
+        run: gradle :app:assembleRelease --no-daemon --no-configuration-cache
 
-      - name: Verify APK Alignment, Manifest Badging & Signature
+      - name: Verify APK Alignment (16KB), Manifest Badging & Signature
         working-directory: ${{ steps.locate.outputs.dir }}
         run: |
           BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
@@ -106,10 +106,20 @@ jobs:
             exit 1
           fi
           cp "$RAW_APK" Urbex-T-release.apk
-          "${BUILD_TOOLS}/zipalign" -c -v -p 4 Urbex-T-release.apk
+          unzip -tq Urbex-T-release.apk
+          "${BUILD_TOOLS}/zipalign" -c -v -P 16 4 Urbex-T-release.apk
           "${BUILD_TOOLS}/apksigner" verify --verbose --print-certs Urbex-T-release.apk
           "${BUILD_TOOLS}/aapt2" dump badging Urbex-T-release.apk | head -n 40
-          ls -lh Urbex-T-release.apk
+          APK_BYTES=$(wc -c < Urbex-T-release.apk)
+          APK_SHA256=$(sha256sum Urbex-T-release.apk | awk '{print $1}')
+          echo "Urbex-T-release.apk bytes=${APK_BYTES} sha256=${APK_SHA256}"
+          {
+            echo "### Urbex-T Release APK"
+            echo "- File: \`Urbex-T-release.apk\`"
+            echo "- Bytes: \`${APK_BYTES}\`"
+            echo "- SHA-256: \`${APK_SHA256}\`"
+            echo "- Note: If an older build signed with another key is already installed, uninstall it first (after exporting .urbexdb)."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Raw Release APK (direct .apk, no zip archive)
         uses: actions/upload-artifact@v7
