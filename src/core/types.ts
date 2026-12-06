@@ -65,6 +65,24 @@ export type SecurityLevel = 'none' | 'low' | 'medium' | 'high';
 
 export type EntryDifficulty = 'easy' | 'moderate' | 'hard' | 'technical';
 
+export type BuildingState =
+  | 'intact'
+  | 'good_preserved'
+  | 'mothballed'
+  | 'active_guarded'
+  | 'reconstructed'
+  | 'unfinished'
+  | 'abandoned_solid'
+  | 'stripped'
+  | 'partially_damaged'
+  | 'dilapidated'
+  | 'sealed'
+  | 'flooded'
+  | 'burned'
+  | 'ruined'
+  | 'collapsed'
+  | 'under_demolition';
+
 export interface GeoPoint {
   lat: number;
   lon: number;
@@ -82,20 +100,32 @@ export type ZoneStyle =
   | 'dash_dot'
   | 'long_dash'
   | 'double_line'
+  | 'double_dashed'
   | 'bold'
   | 'glow'
+  | 'neon_dash'
+  | 'morse'
+  | 'dense_dash'
   | 'outline'
-  | 'dashed_outline';
+  | 'dashed_outline'
+  | 'double_outline'
+  | 'glow_outline';
 
 export type ZonePattern =
   | 'none'
   | 'no_fill'
   | 'hatch'
+  | 'reverse_hatch'
   | 'cross_hatch'
   | 'grid'
   | 'dots'
+  | 'dense_dots'
   | 'vertical'
   | 'horizontal'
+  | 'brick'
+  | 'hex_grid'
+  | 'waves'
+  | 'chevrons'
   | 'hazard_stripes';
 
 export type ObjectIconId =
@@ -170,7 +200,31 @@ export type ObjectIconId =
   | 'stadium'
   | 'mall'
   | 'generator'
-  | 'evac';
+  | 'evac'
+  | 'water_tower'
+  | 'satellite_dish'
+  | 'datacenter'
+  | 'archive_vault'
+  | 'bus_depot'
+  | 'truck_yard'
+  | 'parking'
+  | 'signpost'
+  | 'perimeter'
+  | 'transformer'
+  | 'cold_storage'
+  | 'observatory'
+  | 'reactor'
+  | 'clinic'
+  | 'boiler_gauge'
+  | 'telemetry'
+  | 'siren'
+  | 'wifi_node'
+  | 'machinery'
+  | 'demolition'
+  | 'trail'
+  | 'vehicle_graveyard'
+  | 'control_room'
+  | 'alarm_post';
 
 export interface UrbexObject {
   id: string;
@@ -179,6 +233,7 @@ export interface UrbexObject {
   subtype?: string;
   icon?: ObjectIconId;
   status: ReliabilityStatus;
+  buildingState?: BuildingState;
   lat: number;
   lon: number;
   elevationM: number;
@@ -356,6 +411,7 @@ export interface AppSettings {
   showObjectLabels?: boolean;
   showMapGrid?: boolean;
   showCompassHud?: boolean;
+  mapLoadAnimationEnabled?: boolean;
   defaultObjectsView?: ObjectsViewMode;
   autoCenterGps?: boolean;
   keepScreenAwake?: boolean;

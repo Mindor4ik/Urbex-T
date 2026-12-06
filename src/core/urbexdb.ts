@@ -1,6 +1,7 @@
 import { createSeedPayload } from '../data/seed';
 import { DEFAULT_CLOUD_SYNC_CONFIG, sanitizePayloadForSync } from './cloudSync';
 import {
+  normalizeBuildingState,
   normalizeObjectCategory,
   normalizeObjectIcon,
   normalizeObjectSubtype,
@@ -118,6 +119,7 @@ function normalizeObjects(rawList: RawObjectCompat[]): UrbexObject[] {
         subtype: normalizeObjectSubtype(o.subtype),
         icon: normalizeObjectIcon(o.icon),
         status: o.status ?? 'unverified',
+        buildingState: normalizeBuildingState(o.buildingState),
         lat: o.lat!,
         lon: o.lon!,
         elevationM: typeof o.elevationM === 'number' ? Math.round(o.elevationM) : 0,
@@ -322,6 +324,7 @@ export function parseAndVerifyUrbexDb(raw: string): ParseUrbexDbResult {
           ...fallbackSeed.settings,
           ...rawPayload.settings,
           radioChannelsTabEnabled: rawPayload.settings.radioChannelsTabEnabled ?? false,
+          mapLoadAnimationEnabled: rawPayload.settings.mapLoadAnimationEnabled ?? true,
           editorEnabled: rawPayload.settings.editorEnabled ?? false,
           radioChannels:
             Array.isArray(rawPayload.settings.radioChannels) &&
@@ -382,6 +385,7 @@ export function buildUrbexDbTemplateJson(withHints = false): string {
           subtype: 'ТЭЦ / котельная',
           icon: 'boiler',
           status: 'verified',
+          buildingState: 'abandoned_solid',
           lat: 57.15224,
           lon: 65.52723,
           elevationM: 76,
@@ -480,8 +484,9 @@ export function buildUrbexDbTemplateJson(withHints = false): string {
         "title": "ТЭЦ-1 · Заброшенный мазутный корпус", // Название объекта (ОБЯЗАТЕЛЬНО)
         "category": "industrial",    // Категория: industrial | bunker | civilian | infrastructure | underground | military | energy | medical | transport | hydro | mining | ruins
         "subtype": "ТЭЦ / котельная", // Подтип сооружения (опционально, произвольная строка или пресет категории)
-        "icon": "boiler",            // Иконка маркера (72 варианта): factory | bunker | building | tower | tunnel | warehouse | power | boiler | water | fuel | radar | radiation | hazard | skull | observation | gate | crane | hospital | airfield | port | shaft | workshop | camera | pin | military | silo | lab | biohazard | antenna | train | bridge | dam | monument | school | hotel | ruins | shelter | fire | compass | stash | substation | cooling | cistern | elevator | hangar | checkpoint | barracks | range | searchlight | munition | metro | vent | drainage | catacomb | vault | depot | bridge_rail | pier | lighthouse | quarry | mine_cart | oil_rig | pipeline | morgue | sanatorium | church | castle | theater | stadium | mall | generator | evac
+        "icon": "boiler",            // Иконка маркера (96 вариантов): factory | bunker | building | tower | tunnel | warehouse | power | boiler | water | fuel | radar | radiation | hazard | skull | observation | gate | crane | hospital | airfield | port | shaft | workshop | camera | pin | military | silo | lab | biohazard | antenna | train | bridge | dam | monument | school | hotel | ruins | shelter | fire | compass | stash | substation | cooling | cistern | elevator | hangar | checkpoint | barracks | range | searchlight | munition | metro | vent | drainage | catacomb | vault | depot | bridge_rail | pier | lighthouse | quarry | mine_cart | oil_rig | pipeline | morgue | sanatorium | church | castle | theater | stadium | mall | generator | evac | water_tower | satellite_dish | datacenter | archive_vault | bus_depot | truck_yard | parking | signpost | perimeter | transformer | cold_storage | observatory | reactor | clinic | boiler_gauge | telemetry | siren | wifi_node | machinery | demolition | trail | vehicle_graveyard | control_room | alarm_post
         "status": "verified",        // Статус: verified | unverified | contested | hazardous
+        "buildingState": "abandoned_solid", // Состояние здания (опционально): intact | good_preserved | mothballed | active_guarded | reconstructed | unfinished | abandoned_solid | stripped | partially_damaged | dilapidated | sealed | flooded | burned | ruined | collapsed | under_demolition
         "lat": 57.15224,             // Широта WGS-84 (ОБЯЗАТЕЛЬНО, число)
         "lon": 65.52723,             // Долгота WGS-84 (ОБЯЗАТЕЛЬНО, число)
         "elevationM": 76,            // Высота над уровнем моря в метрах (по умолчанию 0)
@@ -510,9 +515,9 @@ export function buildUrbexDbTemplateJson(withHints = false): string {
           { "lat": 57.1519, "lon": 65.5268 }
         ],
         "zoneColor": "#38BDF8",      // Цвет зоны в HEX (#RRGGBB). Удалите поле или null — цвет возьмётся по статусу
-        "zoneStyle": "dashed",       // Стиль границы: solid | dashed | dotted | dash_dot | long_dash | double_line | bold | glow | outline | dashed_outline
-        "zonePattern": "hatch",      // Узор заливки: none | hatch | cross_hatch | grid | dots | vertical | horizontal | hazard_stripes
-        "zoneHatched": true,         // Совместимость со старыми версиями (true если zonePattern !== "none")
+        "zoneStyle": "dashed",       // Стиль границы: solid | dashed | dense_dash | dotted | dash_dot | morse | long_dash | double_line | double_dashed | bold | glow | neon_dash | outline | dashed_outline | double_outline | glow_outline
+        "zonePattern": "hatch",      // Узор заливки: none | no_fill | hatch | reverse_hatch | cross_hatch | grid | dots | dense_dots | vertical | horizontal | brick | hex_grid | waves | chevrons | hazard_stripes
+        "zoneHatched": true,         // Совместимость со старыми версиями (true если zonePattern !== "none" && !== "no_fill")
         "createdAt": ${now},  // Дата создания записи (Unix ms)
         "updatedAt": ${now},  // Дата последнего изменения (Unix ms, влияет на стратегию слияния keep_newer)
         "authorNodeId": "!a48f20c1"  // ID узла, добавившего объект
@@ -564,8 +569,9 @@ export const URBEXDB_SCHEMA_DOCS: SchemaFieldDoc[] = [
       { name: 'lat, lon, elevationM', type: 'number', desc: 'Координаты WGS-84 (-90..90, -180..180) и высота в метрах.' },
       { name: 'category', type: 'enum', desc: 'industrial | bunker | civilian | infrastructure | underground | military | energy | medical | transport | hydro | mining | ruins' },
       { name: 'subtype', type: 'string?', desc: 'Необязательный подтип сооружения (например: "Бомбоубежище ЗС ГО", "Градирня").' },
-      { name: 'icon', type: 'enum?', desc: 'Иконка объекта (72 варианта): factory, bunker, building, tower, tunnel, warehouse, power, boiler, water, fuel, radar, radiation, hazard, skull, observation, gate, crane, hospital, airfield, port, shaft, workshop, camera, pin, military, silo, lab, biohazard, antenna, train, bridge, dam, monument, school, hotel, ruins, shelter, fire, compass, stash, substation, cooling, cistern, elevator, hangar, checkpoint, barracks, range, searchlight, munition, metro, vent, drainage, catacomb, vault, depot, bridge_rail, pier, lighthouse, quarry, mine_cart, oil_rig, pipeline, morgue, sanatorium, church, castle, theater, stadium, mall, generator, evac.' },
+      { name: 'icon', type: 'enum?', desc: 'Иконка объекта (96 вариантов): factory, bunker, building, tower, tunnel, warehouse, power, boiler, water, fuel, radar, radiation, hazard, skull, observation, gate, crane, hospital, airfield, port, shaft, workshop, camera, pin, military, silo, lab, biohazard, antenna, train, bridge, dam, monument, school, hotel, ruins, shelter, fire, compass, stash, substation, cooling, cistern, elevator, hangar, checkpoint, barracks, range, searchlight, munition, metro, vent, drainage, catacomb, vault, depot, bridge_rail, pier, lighthouse, quarry, mine_cart, oil_rig, pipeline, morgue, sanatorium, church, castle, theater, stadium, mall, generator, evac, water_tower, satellite_dish, datacenter, archive_vault, bus_depot, truck_yard, parking, signpost, perimeter, transformer, cold_storage, observatory, reactor, clinic, boiler_gauge, telemetry, siren, wifi_node, machinery, demolition, trail, vehicle_graveyard, control_room, alarm_post.' },
       { name: 'status', type: 'enum', desc: 'verified | unverified | contested | hazardous' },
+      { name: 'buildingState', type: 'enum?', desc: 'Состояние здания (16): intact | good_preserved | mothballed | active_guarded | reconstructed | unfinished | abandoned_solid | stripped | partially_damaged | dilapidated | sealed | flooded | burned | ruined | collapsed | under_demolition.' },
       { name: 'securityLevel', type: 'enum', desc: 'none | low | medium | high' },
       { name: 'entryDifficulty', type: 'enum', desc: 'easy | moderate | hard | technical' },
       { name: 'floorsOrDepth', type: 'string?', desc: 'Например: "-14 м / 2 яруса".' },
@@ -575,8 +581,8 @@ export const URBEXDB_SCHEMA_DOCS: SchemaFieldDoc[] = [
       { name: 'customParams', type: '{key, value}[]', desc: 'Доп. замеры (газы, радиация, год и т. д.).' },
       { name: 'zone', type: '{lat, lon}[]', desc: 'Полигон периметра объекта (≥3 точек).' },
       { name: 'zoneColor', type: 'string?', desc: 'Необязательный HEX-цвет зоны (#RRGGBB), иначе по статусу.' },
-      { name: 'zoneStyle', type: 'enum?', desc: 'Стиль границы: solid | dashed | dotted | dash_dot | long_dash | double_line | bold | glow | outline | dashed_outline.' },
-      { name: 'zonePattern', type: 'enum?', desc: 'Узор заливки зоны: none | hatch | cross_hatch | grid | dots | vertical | horizontal | hazard_stripes.' },
+      { name: 'zoneStyle', type: 'enum?', desc: 'Стиль границы (16): solid | dashed | dense_dash | dotted | dash_dot | morse | long_dash | double_line | double_dashed | bold | glow | neon_dash | outline | dashed_outline | double_outline | glow_outline.' },
+      { name: 'zonePattern', type: 'enum?', desc: 'Узор заливки (15): none | no_fill | hatch | reverse_hatch | cross_hatch | grid | dots | dense_dots | vertical | horizontal | brick | hex_grid | waves | chevrons | hazard_stripes.' },
       { name: 'zoneHatched', type: 'boolean?', desc: 'Совместимость: включает диагональную штриховку, если zonePattern не задан.' },
     ],
   },

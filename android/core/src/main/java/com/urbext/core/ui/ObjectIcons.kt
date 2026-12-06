@@ -4,25 +4,33 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Anchor
 import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Biotech
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Church
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Dangerous
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.DirectionsBoat
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsRailway
 import androidx.compose.material.icons.filled.DirectionsSubway
+import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Domain
 import androidx.compose.material.icons.filled.DomainDisabled
 import androidx.compose.material.icons.filled.ElectricalServices
@@ -30,12 +38,14 @@ import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Factory
+import androidx.compose.material.icons.filled.Fence
 import androidx.compose.material.icons.filled.FilterDrama
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Garage
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Hotel
@@ -47,17 +57,27 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stadium
 import androidx.compose.material.icons.filled.Storage
@@ -65,6 +85,8 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Subway
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.TheaterComedy
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewColumn
@@ -73,9 +95,11 @@ import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Water
+import androidx.compose.material.icons.filled.WaterDamage
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
@@ -172,6 +196,30 @@ fun ObjectIcon.vector(): ImageVector = when (this) {
     ObjectIcon.MALL -> Icons.Default.Storefront
     ObjectIcon.GENERATOR -> Icons.Default.BatteryChargingFull
     ObjectIcon.EVAC -> Icons.Default.ExitToApp
+    ObjectIcon.WATER_TOWER -> Icons.Default.WaterDamage
+    ObjectIcon.SATELLITE_DISH -> Icons.Default.SettingsInputAntenna
+    ObjectIcon.DATACENTER -> Icons.Default.Dns
+    ObjectIcon.ARCHIVE_VAULT -> Icons.Default.Archive
+    ObjectIcon.BUS_DEPOT -> Icons.Default.DirectionsBus
+    ObjectIcon.TRUCK_YARD -> Icons.Default.LocalShipping
+    ObjectIcon.PARKING -> Icons.Default.LocalParking
+    ObjectIcon.SIGNPOST -> Icons.Default.Directions
+    ObjectIcon.PERIMETER -> Icons.Default.Fence
+    ObjectIcon.TRANSFORMER -> Icons.Default.Power
+    ObjectIcon.COLD_STORAGE -> Icons.Default.AcUnit
+    ObjectIcon.OBSERVATORY -> Icons.Default.NightsStay
+    ObjectIcon.REACTOR -> Icons.Default.TrackChanges
+    ObjectIcon.CLINIC -> Icons.Default.Medication
+    ObjectIcon.BOILER_GAUGE -> Icons.Default.Thermostat
+    ObjectIcon.TELEMETRY -> Icons.Default.ShowChart
+    ObjectIcon.SIREN -> Icons.Default.Campaign
+    ObjectIcon.WIFI_NODE -> Icons.Default.Wifi
+    ObjectIcon.MACHINERY -> Icons.Default.Settings
+    ObjectIcon.DEMOLITION -> Icons.Default.Handyman
+    ObjectIcon.TRAIL -> Icons.Default.DirectionsWalk
+    ObjectIcon.VEHICLE_GRAVEYARD -> Icons.Default.DirectionsCar
+    ObjectIcon.CONTROL_ROOM -> Icons.Default.Memory
+    ObjectIcon.ALARM_POST -> Icons.Default.NotificationsActive
 }
 
 private sealed interface CachedVectorNode {

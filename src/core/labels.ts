@@ -1,5 +1,6 @@
 import type {
   ArchiveMediaType,
+  BuildingState,
   EntryDifficulty,
   ObjectCategory,
   ObjectIconId,
@@ -131,6 +132,30 @@ export const OBJECT_ICONS: ObjectIconId[] = [
   'mall',
   'generator',
   'evac',
+  'water_tower',
+  'satellite_dish',
+  'datacenter',
+  'archive_vault',
+  'bus_depot',
+  'truck_yard',
+  'parking',
+  'signpost',
+  'perimeter',
+  'transformer',
+  'cold_storage',
+  'observatory',
+  'reactor',
+  'clinic',
+  'boiler_gauge',
+  'telemetry',
+  'siren',
+  'wifi_node',
+  'machinery',
+  'demolition',
+  'trail',
+  'vehicle_graveyard',
+  'control_room',
+  'alarm_post',
 ];
 
 export const OBJECT_ICON_META: Record<ObjectIconId, { label: string }> = {
@@ -206,6 +231,30 @@ export const OBJECT_ICON_META: Record<ObjectIconId, { label: string }> = {
   mall: { label: 'ТЦ / универмаг / рынок' },
   generator: { label: 'ДГУ / резервный дизель' },
   evac: { label: 'Точка эвакуации / выход' },
+  water_tower: { label: 'Водонапорная башня' },
+  satellite_dish: { label: 'Станция спутниковой связи' },
+  datacenter: { label: 'Серверная / ЦОД' },
+  archive_vault: { label: 'Архив / спецфонд' },
+  bus_depot: { label: 'Автопарк / АТП' },
+  truck_yard: { label: 'Автобаза / рембокс' },
+  parking: { label: 'Паркинг / рампа' },
+  signpost: { label: 'Развилка / указатель' },
+  perimeter: { label: 'Периметр / ограждение' },
+  transformer: { label: 'Трансформатор / ЩР' },
+  cold_storage: { label: 'Хладокомбинат / холод' },
+  observatory: { label: 'Обсерватория / купол' },
+  reactor: { label: 'Реактор / спецблок' },
+  clinic: { label: 'Медпункт / амбулатория' },
+  boiler_gauge: { label: 'Теплоузел / ИТП' },
+  telemetry: { label: 'Пост КИПиА / телеметрия' },
+  siren: { label: 'Сирена ГО / оповещение' },
+  wifi_node: { label: 'Узел связи / Wi-Fi' },
+  machinery: { label: 'Машзал / турбина' },
+  demolition: { label: 'Снос / демонтаж' },
+  trail: { label: 'Тропа / скрытый лаз' },
+  vehicle_graveyard: { label: 'Отстойник техники' },
+  control_room: { label: 'Диспетчерская / АСУ' },
+  alarm_post: { label: 'Тревожный пост / датчик' },
 };
 
 export interface ObjectSubtypePreset {
@@ -216,6 +265,8 @@ export interface ObjectSubtypePreset {
 export const CATEGORY_SUBTYPES: Record<ObjectCategory, ObjectSubtypePreset[]> = {
   industrial: [
     { label: 'Цех / промкорпус', icon: 'factory' },
+    { label: 'Машзал / турбина', icon: 'machinery' },
+    { label: 'Хладокомбинат', icon: 'cold_storage' },
     { label: 'Элеватор / силос', icon: 'elevator' },
     { label: 'Склад / ангар', icon: 'warehouse' },
     { label: 'Резервуар ГСМ', icon: 'fuel' },
@@ -225,8 +276,10 @@ export const CATEGORY_SUBTYPES: Record<ObjectCategory, ObjectSubtypePreset[]> = 
   bunker: [
     { label: 'Бомбоубежище ЗС ГО', icon: 'shelter' },
     { label: 'Командный пункт (ЗКП)', icon: 'bunker' },
+    { label: 'Диспетчерская / АСУ', icon: 'control_room' },
     { label: 'Спецхранилище', icon: 'vault' },
     { label: 'ДГУ / дизельная', icon: 'generator' },
+    { label: 'Сирена ГО / оповещение', icon: 'siren' },
     { label: 'Точка эвакуации', icon: 'evac' },
   ],
   civilian: [
@@ -235,13 +288,17 @@ export const CATEGORY_SUBTYPES: Record<ObjectCategory, ObjectSubtypePreset[]> = 
     { label: 'Санаторий / пионерлагерь', icon: 'sanatorium' },
     { label: 'Храм / колокольня', icon: 'church' },
     { label: 'Усадьба / памятник', icon: 'castle' },
+    { label: 'Обсерватория / купол', icon: 'observatory' },
     { label: 'ТЦ / универмаг', icon: 'mall' },
     { label: 'Стадион / спорткомплекс', icon: 'stadium' },
   ],
   infrastructure: [
     { label: 'Радиовышка / мачта', icon: 'tower' },
+    { label: 'Спутниковая антенна', icon: 'satellite_dish' },
     { label: 'Ретранслятор', icon: 'antenna' },
+    { label: 'Серверная / ЦОД', icon: 'datacenter' },
     { label: 'КПП / периметр', icon: 'checkpoint' },
+    { label: 'Ограждение / периметр', icon: 'perimeter' },
     { label: 'Трубопроводная эстакада', icon: 'pipeline' },
     { label: 'Пожарная часть', icon: 'fire' },
   ],
@@ -251,6 +308,8 @@ export const CATEGORY_SUBTYPES: Record<ObjectCategory, ObjectSubtypePreset[]> = 
     { label: 'Дренаж / ливневой коллектор', icon: 'drainage' },
     { label: 'Катакомбы / каменоломня', icon: 'catacomb' },
     { label: 'Вестибюль / метрострой', icon: 'metro' },
+    { label: 'Подземный паркинг', icon: 'parking' },
+    { label: 'Скрытый лаз / тропа', icon: 'trail' },
   ],
   military: [
     { label: 'Воинская часть / штаб', icon: 'barracks' },
@@ -259,16 +318,21 @@ export const CATEGORY_SUBTYPES: Record<ObjectCategory, ObjectSubtypePreset[]> = 
     { label: 'Полигон / стрельбище', icon: 'range' },
     { label: 'Склад БК / арсенал', icon: 'munition' },
     { label: 'Позиция ПВО / капонир', icon: 'searchlight' },
+    { label: 'Тревожный пост / КИПиА', icon: 'alarm_post' },
   ],
   energy: [
     { label: 'Подстанция / ОРУ / ТП', icon: 'substation' },
+    { label: 'Трансформатор / ЩР', icon: 'transformer' },
     { label: 'ТЭЦ / котельная', icon: 'boiler' },
+    { label: 'Теплоузел / ИТП', icon: 'boiler_gauge' },
     { label: 'Градирня / дымовая труба', icon: 'cooling' },
     { label: 'ЛЭП / высоковольтная опора', icon: 'power' },
     { label: 'ДГУ / резервный генератор', icon: 'generator' },
+    { label: 'Реактор / спецблок', icon: 'reactor' },
   ],
   medical: [
     { label: 'Госпиталь / больница', icon: 'hospital' },
+    { label: 'Амбулатория / медпункт', icon: 'clinic' },
     { label: 'Морг / патанатомия', icon: 'morgue' },
     { label: 'Биолаборатория', icon: 'biohazard' },
     { label: 'Профилакторий / здравница', icon: 'hotel' },
@@ -277,13 +341,17 @@ export const CATEGORY_SUBTYPES: Record<ObjectCategory, ObjectSubtypePreset[]> = 
     { label: 'Ж/Д депо / веерное', icon: 'depot' },
     { label: 'Ж/Д мост / виадук', icon: 'bridge_rail' },
     { label: 'Аэродром / ВПП / ангар', icon: 'hangar' },
+    { label: 'Автопарк / АТП', icon: 'bus_depot' },
+    { label: 'Автобаза / рембокс', icon: 'truck_yard' },
+    { label: 'Отстойник техники', icon: 'vehicle_graveyard' },
     { label: 'Причал / дебаркадер', icon: 'pier' },
     { label: 'Эстакада / путепровод', icon: 'bridge' },
   ],
   hydro: [
     { label: 'Плотина / ГЭС / шлюз', icon: 'dam' },
     { label: 'Водозабор / насосная', icon: 'water' },
-    { label: 'Резервуар / водонапорка', icon: 'cistern' },
+    { label: 'Водонапорная башня', icon: 'water_tower' },
+    { label: 'Резервуар / РВС', icon: 'cistern' },
     { label: 'Маяк / гидропост', icon: 'lighthouse' },
   ],
   mining: [
@@ -291,10 +359,12 @@ export const CATEGORY_SUBTYPES: Record<ObjectCategory, ObjectSubtypePreset[]> = 
     { label: 'Открытый карьер / разрез', icon: 'quarry' },
     { label: 'Рудник / штольня', icon: 'mine_cart' },
     { label: 'Нефтяная вышка / скважина', icon: 'oil_rig' },
+    { label: 'Пост телеметрии', icon: 'telemetry' },
   ],
   ruins: [
     { label: 'Недострой / башенный кран', icon: 'crane' },
     { label: 'Руины / развалины', icon: 'ruins' },
+    { label: 'Снос / демонтаж', icon: 'demolition' },
     { label: 'Исторический монумент', icon: 'monument' },
     { label: 'Тайник / схрон', icon: 'stash' },
     { label: 'Опасный / аварийный сектор', icon: 'hazard' },
@@ -363,6 +433,122 @@ export const ENTRY_DIFFICULTY_LABELS: Record<EntryDifficulty, string> = {
   technical: 'Спецснаряжение',
 };
 
+export const BUILDING_STATE_ORDER: BuildingState[] = [
+  'intact',
+  'good_preserved',
+  'mothballed',
+  'active_guarded',
+  'reconstructed',
+  'unfinished',
+  'abandoned_solid',
+  'stripped',
+  'partially_damaged',
+  'dilapidated',
+  'sealed',
+  'flooded',
+  'burned',
+  'ruined',
+  'collapsed',
+  'under_demolition',
+];
+
+export const BUILDING_STATE_META: Record<
+  BuildingState,
+  { label: string; colorHex: string; textClass: string }
+> = {
+  intact: {
+    label: 'Целое / сохранное',
+    colorHex: '#6DB386',
+    textClass: 'text-[#6DB386]',
+  },
+  good_preserved: {
+    label: 'Хорошая сохранность',
+    colorHex: '#5B9D72',
+    textClass: 'text-[#5B9D72]',
+  },
+  mothballed: {
+    label: 'На консервации',
+    colorHex: '#38BDF8',
+    textClass: 'text-[#38BDF8]',
+  },
+  active_guarded: {
+    label: 'Действующее / эксплуатируется',
+    colorHex: '#E6EBE8',
+    textClass: 'text-[#E6EBE8]',
+  },
+  reconstructed: {
+    label: 'Реконструкция / ремонт',
+    colorHex: '#60A5FA',
+    textClass: 'text-[#60A5FA]',
+  },
+  unfinished: {
+    label: 'Недострой / заморожено',
+    colorHex: '#A78BFA',
+    textClass: 'text-[#A78BFA]',
+  },
+  abandoned_solid: {
+    label: 'Заброшено, каркас цел',
+    colorHex: '#84CC16',
+    textClass: 'text-[#84CC16]',
+  },
+  stripped: {
+    label: 'Разграблено / пустые коробки',
+    colorHex: '#B9A46B',
+    textClass: 'text-[#B9A46B]',
+  },
+  partially_damaged: {
+    label: 'Частично разрушено',
+    colorHex: '#DF9E43',
+    textClass: 'text-[#DF9E43]',
+  },
+  dilapidated: {
+    label: 'Ветхое / аварийное',
+    colorHex: '#F97316',
+    textClass: 'text-[#F97316]',
+  },
+  sealed: {
+    label: 'Запечатано / заварено',
+    colorHex: '#94A3B8',
+    textClass: 'text-[#94A3B8]',
+  },
+  flooded: {
+    label: 'Подтоплено / затоплено',
+    colorHex: '#14B8A6',
+    textClass: 'text-[#14B8A6]',
+  },
+  burned: {
+    label: 'Выгоревшее (пожар)',
+    colorHex: '#FB7185',
+    textClass: 'text-[#FB7185]',
+  },
+  ruined: {
+    label: 'Разрушено / руины',
+    colorHex: '#DC6860',
+    textClass: 'text-[#DC6860]',
+  },
+  collapsed: {
+    label: 'Обрушение конструкций',
+    colorHex: '#C7564E',
+    textClass: 'text-[#C7564E]',
+  },
+  under_demolition: {
+    label: 'Снос / демонтаж',
+    colorHex: '#EC4899',
+    textClass: 'text-[#EC4899]',
+  },
+};
+
+const BUILDING_STATE_SET = new Set<string>(BUILDING_STATE_ORDER);
+
+export function normalizeBuildingState(raw?: string | null): BuildingState | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw.trim().toLowerCase().replace(/-/g, '_');
+  if (BUILDING_STATE_SET.has(cleaned)) {
+    return cleaned as BuildingState;
+  }
+  return undefined;
+}
+
 export const ROLE_LABELS: Record<OperatorRole, string> = {
   scout: 'Разведчик',
   cartographer: 'Картограф',
@@ -413,38 +599,56 @@ export const ARCHIVE_TYPE_LABELS: Record<ArchiveMediaType, string> = {
 export const ZONE_STYLE_ORDER: ZoneStyle[] = [
   'solid',
   'dashed',
+  'dense_dash',
   'dotted',
   'dash_dot',
+  'morse',
   'long_dash',
   'double_line',
+  'double_dashed',
   'bold',
   'glow',
+  'neon_dash',
   'outline',
   'dashed_outline',
+  'double_outline',
+  'glow_outline',
 ];
 
 export const ZONE_STYLE_LABELS: Record<ZoneStyle, string> = {
   solid: 'Сплошная',
   dashed: 'Пунктир',
+  dense_dash: 'Частый пунктир',
   dotted: 'Точки',
   dash_dot: 'Штрих-пунктир',
+  morse: 'Код Морзе',
   long_dash: 'Длинный штрих',
   double_line: 'Двойной контур',
+  double_dashed: 'Двойной пунктир',
   bold: 'Жирный барьер',
   glow: 'Свечение',
+  neon_dash: 'Неоновый штрих',
   outline: 'Только контур',
   dashed_outline: 'Пунктир без заливки',
+  double_outline: 'Двойной без заливки',
+  glow_outline: 'Свечение без заливки',
 };
 
 export const ZONE_PATTERN_ORDER: ZonePattern[] = [
   'none',
   'no_fill',
   'hatch',
+  'reverse_hatch',
   'cross_hatch',
   'grid',
   'dots',
+  'dense_dots',
   'vertical',
   'horizontal',
+  'brick',
+  'hex_grid',
+  'waves',
+  'chevrons',
   'hazard_stripes',
 ];
 
@@ -452,11 +656,17 @@ export const ZONE_PATTERN_LABELS: Record<ZonePattern, string> = {
   none: 'Чистая заливка',
   no_fill: 'Без заливки',
   hatch: 'Штриховка ///',
+  reverse_hatch: 'Штриховка \\\\\\',
   cross_hatch: 'Перекрёстная XXX',
   grid: 'Сетка +++',
   dots: 'Точки :::',
+  dense_dots: 'Частые точки',
   vertical: 'Вертикаль |||',
   horizontal: 'Горизонталь ===',
+  brick: 'Кладка / блоки',
+  hex_grid: 'Соты / гексы',
+  waves: 'Волны ~~~',
+  chevrons: 'Шеврон >>>',
   hazard_stripes: 'Охранные полосы',
 };
 
@@ -483,21 +693,13 @@ export function normalizeZoneColor(raw?: string | null): string | undefined {
   return undefined;
 }
 
+const ZONE_STYLE_SET = new Set<string>(ZONE_STYLE_ORDER);
+const ZONE_PATTERN_SET = new Set<string>(ZONE_PATTERN_ORDER);
+
 export function normalizeZoneStyle(raw?: string | null): ZoneStyle {
   const norm = (raw ?? '').trim().toLowerCase().replace(/-/g, '_');
-  if (
-    norm === 'solid' ||
-    norm === 'dashed' ||
-    norm === 'dotted' ||
-    norm === 'dash_dot' ||
-    norm === 'long_dash' ||
-    norm === 'double_line' ||
-    norm === 'bold' ||
-    norm === 'glow' ||
-    norm === 'outline' ||
-    norm === 'dashed_outline'
-  ) {
-    return norm;
+  if (ZONE_STYLE_SET.has(norm)) {
+    return norm as ZoneStyle;
   }
   if (norm === 'double') return 'double_line';
   return 'solid';
@@ -508,18 +710,8 @@ export function normalizeZonePattern(
   legacyHatched?: boolean | null
 ): ZonePattern {
   const norm = (raw ?? '').trim().toLowerCase().replace(/-/g, '_');
-  if (
-    norm === 'none' ||
-    norm === 'no_fill' ||
-    norm === 'hatch' ||
-    norm === 'cross_hatch' ||
-    norm === 'grid' ||
-    norm === 'dots' ||
-    norm === 'vertical' ||
-    norm === 'horizontal' ||
-    norm === 'hazard_stripes'
-  ) {
-    return norm;
+  if (ZONE_PATTERN_SET.has(norm)) {
+    return norm as ZonePattern;
   }
   return legacyHatched ? 'hatch' : 'none';
 }
@@ -531,7 +723,12 @@ export function getEffectiveZonePattern(
 }
 
 export function isOutlineOnlyZoneStyle(style: ZoneStyle): boolean {
-  return style === 'outline' || style === 'dashed_outline';
+  return (
+    style === 'outline' ||
+    style === 'dashed_outline' ||
+    style === 'double_outline' ||
+    style === 'glow_outline'
+  );
 }
 
 export function getEffectiveZoneColor(

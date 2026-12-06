@@ -32,6 +32,7 @@ import ObjectsView from './features/objects/ObjectsView';
 import ProfileView from './features/profile/ProfileView';
 import SettingsView from './features/settings/SettingsView';
 import type {
+  BuildingState,
   GeoPoint,
   MapLayerMode,
   ModuleId,
@@ -752,6 +753,18 @@ export default function App() {
     [editorEnabled, upsertObject]
   );
 
+  const handleUpdateBuildingState = useCallback(
+    async (obj: UrbexObject, buildingState: BuildingState | undefined) => {
+      if (!editorEnabled) return;
+      await upsertObject({
+        ...obj,
+        buildingState,
+        updatedAt: Date.now(),
+      });
+    },
+    [editorEnabled, upsertObject]
+  );
+
   const handleChangeMapLayer = useCallback(
     async (layer: MapLayerMode) => {
       if (!data) return;
@@ -916,12 +929,12 @@ export default function App() {
                   selectedObjectId={selectedObjectId}
                   onSelectObject={setSelectedObjectId}
                   onFocusObjectOnMap={handleFocusObjectOnMap}
-                  onCreateNew={() => handleOpenCreateModal()}
                   onEditObject={handleEditObject}
                   onEditZoneOnMap={handleStartZoneEditForObject}
                   onMovePointOnMap={handleStartPointMoveForObject}
                   onDeleteObject={removeObject}
                   onUpdateStatus={handleUpdateObjectStatus}
+                  onUpdateBuildingState={handleUpdateBuildingState}
                 />
               )}
 

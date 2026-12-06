@@ -32,12 +32,15 @@ import {
   optimizeImageFileToDataUrl,
 } from '../core/imageCache';
 import {
+  BUILDING_STATE_META,
+  BUILDING_STATE_ORDER,
   CATEGORY_DEFAULT_ICON,
   CATEGORY_LABELS,
   CATEGORY_SUBTYPES,
   ENTRY_DIFFICULTY_LABELS,
   formatBytes,
   getObjectPhotos,
+  normalizeBuildingState,
   normalizeObjectIcon,
   normalizeObjectSubtype,
   normalizeZoneColor,
@@ -54,6 +57,7 @@ import {
   ZONE_STYLE_ORDER,
 } from '../core/labels';
 import type {
+  BuildingState,
   EntryDifficulty,
   GeoPoint,
   ObjectCategory,
@@ -76,6 +80,7 @@ export interface QuickObjectDraft {
   subtype: string;
   icon?: ObjectIconId;
   status: ReliabilityStatus;
+  buildingState?: BuildingState;
   securityLevel: SecurityLevel;
   entryDifficulty: EntryDifficulty;
   floorsOrDepth: string;
@@ -152,6 +157,7 @@ export function QuickObjectModal({
   const [subtype, setSubtype] = useState('');
   const [icon, setIcon] = useState<ObjectIconId | undefined>(undefined);
   const [status, setStatus] = useState<ReliabilityStatus>('unverified');
+  const [buildingState, setBuildingState] = useState<BuildingState | undefined>(undefined);
   const [securityLevel, setSecurityLevel] = useState<SecurityLevel>('none');
   const [entryDifficulty, setEntryDifficulty] = useState<EntryDifficulty>('moderate');
   const [floorsOrDepth, setFloorsOrDepth] = useState('');
@@ -184,6 +190,7 @@ export function QuickObjectModal({
       setSubtype(draftOverride.subtype);
       setIcon(normalizeObjectIcon(draftOverride.icon));
       setStatus(draftOverride.status);
+      setBuildingState(normalizeBuildingState(draftOverride.buildingState));
       setSecurityLevel(draftOverride.securityLevel);
       setEntryDifficulty(draftOverride.entryDifficulty);
       setFloorsOrDepth(draftOverride.floorsOrDepth);
@@ -209,6 +216,7 @@ export function QuickObjectModal({
       setSubtype(editingObject.subtype ?? '');
       setIcon(normalizeObjectIcon(editingObject.icon));
       setStatus(editingObject.status);
+      setBuildingState(normalizeBuildingState(editingObject.buildingState));
       setSecurityLevel(editingObject.securityLevel ?? 'none');
       setEntryDifficulty(editingObject.entryDifficulty ?? 'moderate');
       setFloorsOrDepth(editingObject.floorsOrDepth ?? '');
@@ -234,6 +242,7 @@ export function QuickObjectModal({
       setSubtype('');
       setIcon(undefined);
       setStatus('unverified');
+      setBuildingState(undefined);
       setSecurityLevel('none');
       setEntryDifficulty('moderate');
       setFloorsOrDepth('');
@@ -403,6 +412,7 @@ export function QuickObjectModal({
       subtype: normalizeObjectSubtype(subtype),
       icon,
       status,
+      buildingState,
       lat: Number(lat.toFixed(6)),
       lon: Number(lon.toFixed(6)),
       elevationM: Number.isFinite(elevation) ? Math.round(elevation) : 0,
@@ -432,6 +442,7 @@ export function QuickObjectModal({
     subtype,
     icon,
     status,
+    buildingState,
     securityLevel,
     entryDifficulty,
     floorsOrDepth,
@@ -633,6 +644,23 @@ export function QuickObjectModal({
                     />
                   </div>
 
+                  <UrbexSelect
+                    compact
+                    label="Состояние здания"
+                    value={buildingState ?? ''}
+                    onChange={(val) =>
+                      setBuildingState(val ? (val as BuildingState) : undefined)
+                    }
+                    options={[
+                      { value: '', label: 'Не указано' },
+                      ...BUILDING_STATE_ORDER.map((bs) => ({
+                        value: bs,
+                        label: BUILDING_STATE_META[bs].label,
+                        dotColor: BUILDING_STATE_META[bs].colorHex,
+                      })),
+                    ]}
+                  />
+
                   {/* Object Subtype Input + Category Presets */}
                   <div className="p-2.5 rounded-xl bg-[#0C0F0E] border border-[#252E2A] space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -691,7 +719,7 @@ export function QuickObjectModal({
                     </div>
                   </div>
 
-                  {/* Object Icon Picker (Auto + 72 Icons) */}
+                  {/* Object Icon Picker (Auto + 96 Icons) */}
                   <div className="p-2.5 rounded-xl bg-[#0C0F0E] border border-[#252E2A] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-medium text-[#98A49E]">

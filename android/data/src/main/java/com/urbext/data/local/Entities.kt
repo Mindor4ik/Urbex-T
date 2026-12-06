@@ -20,6 +20,7 @@ import com.urbext.domain.model.UrbexObject
 import com.urbext.domain.model.UserProfile
 import com.urbext.domain.model.allPhotos
 import com.urbext.domain.model.ZonePattern
+import com.urbext.domain.model.normalizeBuildingState
 import com.urbext.domain.model.normalizeObjectCategory
 import com.urbext.domain.model.normalizeObjectIcon
 import com.urbext.domain.model.normalizeObjectSubtype
@@ -64,7 +65,8 @@ data class UrbexObjectEntity(
     val updatedAt: Long,
     val authorNodeId: String,
     val icon: String? = null,
-    val subtype: String? = null
+    val subtype: String? = null,
+    val buildingState: String? = null
 )
 
 @Entity(
@@ -172,7 +174,8 @@ fun UrbexObjectEntity.toDomain(): UrbexObject {
             updatedAt = updatedAt,
             authorNodeId = authorNodeId,
             icon = normalizeObjectIcon(icon),
-            subtype = normalizeObjectSubtype(subtype)
+            subtype = normalizeObjectSubtype(subtype),
+            buildingState = normalizeBuildingState(buildingState)
         )
 }
 
@@ -205,7 +208,8 @@ fun UrbexObject.toEntity(): UrbexObjectEntity {
             updatedAt = updatedAt,
             authorNodeId = authorNodeId,
             icon = icon?.name,
-            subtype = normalizeObjectSubtype(subtype)
+            subtype = normalizeObjectSubtype(subtype),
+            buildingState = buildingState?.name
         )
 }
 

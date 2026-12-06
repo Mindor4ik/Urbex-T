@@ -52,6 +52,7 @@ import {
 } from '../../core/geo';
 import { EASE_OUT_TACTICAL } from '../../core/motion';
 import {
+  BUILDING_STATE_META,
   CATEGORY_LABELS,
   getEffectiveObjectIcon,
   getEffectiveZonePattern,
@@ -246,6 +247,10 @@ export default function MapView({
   } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(focusTarget?.objectId ?? null);
   const [tileTick, setTileTick] = useState(0);
+  const [pendingTileCount, setPendingTileCount] = useState(0);
+  const [tileWaitExpired, setTileWaitExpired] = useState(false);
+  const [mapSweepActive, setMapSweepActive] = useState(() => settings.mapLoadAnimationEnabled !== false);
+  const lastTrackedLayerRef = useRef<MapLayerMode | undefined>(settings.mapLayer);
   const [cursorCoords, setCursorCoords] = useState<{ lat: number; lon: number }>({
     lat: pointMoveTarget?.lat ?? focusTarget?.lat ?? savedCamera?.lat ?? gpsFix.lat,
     lon: pointMoveTarget?.lon ?? focusTarget?.lon ?? savedCamera?.lon ?? gpsFix.lon,
@@ -261,6 +266,41 @@ export default function MapView({
   const focusPulseTimerRef = useRef<number | null>(null);
   const centerRef = useRef(center);
   centerRef.current = center;
+
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const mapLoadAnimationAllowed =
+    settings.mapLoadAnimationEnabled !== false && !prefersReducedMotion;
+
+  useEffect(() => {
+    if (!mapLoadAnimationAllowed) {
+      setMapSweepActive(false);
+      lastTrackedLayerRef.current = settings.mapLayer;
+      return;
+    }
+    const layerChanged = lastTrackedLayerRef.current !== settings.mapLayer;
+    lastTrackedLayerRef.current = settings.mapLayer;
+    if (layerChanged || mapSweepActive) {
+      setMapSweepActive(true);
+      setTileWaitExpired(false);
+      const timer = window.setTimeout(() => {
+        setMapSweepActive(false);
+      }, 820);
+      return () => window.clearTimeout(timer);
+    }
+  }, [settings.mapLayer, mapLoadAnimationAllowed]);
+
+  useEffect(() => {
+    if (!mapLoadAnimationAllowed || pendingTileCount === 0) {
+      setTileWaitExpired(false);
+      return;
+    }
+    const safetyTimer = window.setTimeout(() => {
+      setTileWaitExpired(true);
+    }, 2200);
+    return () => window.clearTimeout(safetyTimer);
+  }, [mapLoadAnimationAllowed, pendingTileCount, settings.mapLayer]);
 
   useEffect(() => {
     if (settings.showCompassHud === false || typeof window === 'undefined') {
@@ -659,6 +699,7 @@ export default function MapView({
       const maxY = Math.min(maxTile, Math.floor(latToTileY(bottomRight.lat, z)));
 
       const tileCount = (maxX - minX + 1) * (maxY - minY + 1);
+      let loadingTiles = 0;
       if (tileCount > 0 && tileCount <= 64) {
         for (let tx = minX; tx <= maxX; tx++) {
           for (let ty = minY; ty <= maxY; ty++) {
@@ -666,6 +707,7 @@ export default function MapView({
             const cached = TILE_CACHE.get(key);
 
             if (!cached) {
+              loadingTiles++;
               setBoundedTile(key, 'loading');
               const img = new Image();
               img.crossOrigin = 'anonymous';
@@ -675,8 +717,11 @@ export default function MapView({
               };
               img.onerror = () => {
                 setBoundedTile(key, 'failed');
+                setTileTick((t) => t + 1);
               };
               img.src = getSatelliteTileUrl(z, tx, ty);
+            } else if (cached === 'loading') {
+              loadingTiles++;
             } else if (cached instanceof HTMLImageElement && cached.complete) {
               const nwLat = tileYToLat(ty, z);
               const nwLon = tileXToLon(tx, z);
@@ -696,6 +741,9 @@ export default function MapView({
           }
         }
       }
+      setPendingTileCount((prev) => (prev === loadingTiles ? prev : loadingTiles));
+    } else {
+      setPendingTileCount((prev) => (prev === 0 ? prev : 0));
     }
 
     // Metric grid lines (every 500m) when showMapGrid !== false
@@ -1089,10 +1137,14 @@ export default function MapView({
   );
 
   const scaleBarMeters = Math.round(metersPerPixel * 96);
+  const isMapLoadingOverlayVisible =
+    mapLoadAnimationAllowed &&
+    (mapSweepActive || (isSatellite && pendingTileCount > 0 && !tileWaitExpired));
 
   return (
     <section
       aria-label="Спутниковая карта сектора"
+      data-map-loading={isMapLoadingOverlayVisible ? 'true' : 'false'}
       className="relative flex-1 w-full h-full min-h-[calc(100dvh-3rem)] [@media(orientation:landscape)_and_(min-width:560px)_and_(max-width:1023px)]:min-h-[calc(100dvh-2.5rem)] lg:min-h-[calc(100dvh-3.5rem)] bg-[#0A0D0C] overflow-clip select-none"
     >
       {/* Full-bleed Canvas Viewport */}
@@ -1263,6 +1315,43 @@ export default function MapView({
             </div>
           );
         })()}
+
+        {/* Optional Tactical Radar / Tile-Sync Map Loading Overlay */}
+        <AnimatePresence>
+          {isMapLoadingOverlayVisible && (
+            <motion.div
+              key="map-loading-radar"
+              data-testid="map-loading-overlay"
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.24, ease: EASE_OUT_TACTICAL } }}
+              transition={{ duration: 0.16, ease: EASE_OUT_TACTICAL }}
+              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#0A0D0C]/40 backdrop-blur-[1px]"
+            >
+              <div className="relative flex flex-col items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#111614]/88 border border-[#5B9D72]/45 shadow-[0_0_28px_rgba(91,157,114,0.22)]">
+                <div className="relative w-14 h-14 flex items-center justify-center">
+                  <span className="absolute inset-0 rounded-full border border-[#5B9D72]/35" />
+                  <span className="absolute inset-2 rounded-full border border-dashed border-[#6DB386]/45" />
+                  <motion.span
+                    animate={{ rotate: 360 }}
+                    transition={{ repeat: Infinity, duration: 1.15, ease: 'linear' }}
+                    className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#6DB386] border-r-[#6DB386]/40"
+                  />
+                  <Radar className="w-5 h-5 text-[#6DB386]" />
+                </div>
+                <div className="text-center leading-tight">
+                  <div className="text-[11px] font-mono font-semibold tracking-wider uppercase text-[#E6EBE8]">
+                    Синхронизация карты
+                  </div>
+                  <div className="text-[10px] text-[#98A49E] mt-0.5">
+                    {isSatellite ? 'Подгрузка спутниковых тайлов...' : 'Построение векторной сетки...'}
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Compact Normal Map HUD (hidden while editing object zone or object fields) */}
@@ -2278,6 +2367,20 @@ export default function MapView({
                         {SECURITY_LEVEL_LABELS[selectedObject.securityLevel]}
                       </span>
                     )}
+                    {selectedObject.buildingState && (
+                      <span
+                        className={`font-sans inline-flex items-center gap-1 truncate ${BUILDING_STATE_META[selectedObject.buildingState].textClass}`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor:
+                              BUILDING_STATE_META[selectedObject.buildingState].colorHex,
+                          }}
+                        />
+                        <span>{BUILDING_STATE_META[selectedObject.buildingState].label}</span>
+                      </span>
+                    )}
                     {selectedObjectMetrics.zoneAreaLabel && (
                       <span className="text-[#6DB386] truncate">
                         S={selectedObjectMetrics.zoneAreaLabel} · P={selectedObjectMetrics.zonePerimLabel}
@@ -2323,6 +2426,20 @@ export default function MapView({
               {selectedObject.securityLevel && selectedObject.securityLevel !== 'none' && (
                 <div className="col-span-2 font-sans text-[#DF9E43]">
                   Режим: {SECURITY_LEVEL_LABELS[selectedObject.securityLevel]}
+                </div>
+              )}
+              {selectedObject.buildingState && (
+                <div className="col-span-2 font-sans inline-flex items-center gap-1.5">
+                  <span className="text-[#98A49E]">Здание:</span>
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: BUILDING_STATE_META[selectedObject.buildingState].colorHex,
+                    }}
+                  />
+                  <span className={BUILDING_STATE_META[selectedObject.buildingState].textClass}>
+                    {BUILDING_STATE_META[selectedObject.buildingState].label}
+                  </span>
                 </div>
               )}
               {selectedObjectMetrics.zoneAreaLabel && (

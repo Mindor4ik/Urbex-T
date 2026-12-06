@@ -10,6 +10,7 @@ import com.urbext.core.geo.MapSearchSource
 import com.urbext.core.mesh.MeshtasticCodec
 import com.urbext.core.radio.RadioPlanUtils
 import com.urbext.domain.model.AppSettings
+import com.urbext.domain.model.BuildingState
 import com.urbext.domain.model.CloudSyncConfig
 import com.urbext.domain.model.CloudSyncProvider
 import com.urbext.domain.model.CoordinateFormat
@@ -31,6 +32,8 @@ import com.urbext.domain.model.ZonePattern
 import com.urbext.domain.model.ZoneStyle
 import com.urbext.domain.model.allPhotos
 import com.urbext.domain.model.defaultIcon
+import com.urbext.domain.model.isOutlineOnly
+import com.urbext.domain.model.normalizeBuildingState
 import com.urbext.domain.model.normalizeObjectCategory
 import com.urbext.domain.model.normalizeObjectIcon
 import com.urbext.domain.model.normalizeObjectSubtype
@@ -94,6 +97,7 @@ class CoreLogicTest {
                 editorEnabled = true,
                 pdaModeEnabled = true,
                 pdaOrientation = PdaOrientation.LANDSCAPE,
+                mapLoadAnimationEnabled = false,
                 radioChannels = listOf(
                     RadioChannelPreset(
                         id = "ch-sec",
@@ -132,6 +136,7 @@ class CoreLogicTest {
         assertTrue(decoded.editorEnabled)
         assertTrue(decoded.pdaModeEnabled)
         assertEquals(PdaOrientation.LANDSCAPE, decoded.pdaOrientation)
+        assertFalse(decoded.mapLoadAnimationEnabled)
         assertEquals("", decoded.cloudSync.authToken)
         assertEquals("", decoded.cloudSync.username)
         assertEquals("", decoded.cloudSync.encryptionPassphrase)
@@ -264,12 +269,12 @@ class CoreLogicTest {
     @Test
     fun expandedObjectCategoriesAndIconsNormalizeAndRoundtrip() {
         assertEquals(12, ObjectCategory.entries.size)
-        assertEquals(72, ObjectIcon.entries.size)
+        assertEquals(96, ObjectIcon.entries.size)
         for (cat in ObjectCategory.entries) {
             assertTrue(cat.label.isNotBlank())
             assertTrue(cat.defaultIcon().label.isNotBlank())
             val presets = cat.subtypePresets()
-            assertTrue(presets.size >= 4)
+            assertTrue(presets.size >= 5)
             for (preset in presets) {
                 assertTrue(preset.label.isNotBlank())
                 assertTrue(preset.icon.label.isNotBlank())
@@ -278,6 +283,8 @@ class CoreLogicTest {
         assertEquals(ObjectCategory.MILITARY, normalizeObjectCategory(" military "))
         assertEquals(ObjectCategory.INDUSTRIAL, normalizeObjectCategory("unknown_cat"))
         assertEquals(ObjectIcon.SILO, normalizeObjectIcon(" silo "))
+        assertEquals(ObjectIcon.WATER_TOWER, normalizeObjectIcon(" water-tower "))
+        assertEquals(ObjectIcon.SIREN, normalizeObjectIcon(" siren "))
         assertEquals(ObjectIcon.SUBSTATION, normalizeObjectIcon(" substation "))
         assertEquals(ObjectIcon.BRIDGE_RAIL, normalizeObjectIcon("bridge-rail"))
         assertEquals(null, normalizeObjectIcon("bad_icon"))
@@ -308,8 +315,8 @@ class CoreLogicTest {
 
     @Test
     fun expandedZoneStylesAndPatternsNormalizeAndRoundtrip() {
-        assertEquals(10, ZoneStyle.entries.size)
-        assertEquals(9, ZonePattern.entries.size)
+        assertEquals(16, ZoneStyle.entries.size)
+        assertEquals(15, ZonePattern.entries.size)
         ZoneStyle.entries.forEach { st ->
             assertTrue(st.label.isNotBlank())
             assertEquals(st, normalizeZoneStyle(st.name.lowercase()))
@@ -320,9 +327,16 @@ class CoreLogicTest {
         }
         assertEquals(ZoneStyle.DASH_DOT, normalizeZoneStyle("dash-dot"))
         assertEquals(ZoneStyle.DOUBLE_LINE, normalizeZoneStyle("double"))
+        assertEquals(ZoneStyle.DOUBLE_DASHED, normalizeZoneStyle("double-dashed"))
+        assertEquals(ZoneStyle.GLOW_OUTLINE, normalizeZoneStyle("glow-outline"))
+        assertTrue(ZoneStyle.DOUBLE_OUTLINE.isOutlineOnly())
+        assertTrue(ZoneStyle.GLOW_OUTLINE.isOutlineOnly())
+        assertFalse(ZoneStyle.DOUBLE_DASHED.isOutlineOnly())
         assertEquals(ZonePattern.NO_FILL, normalizeZonePattern("no-fill"))
         assertEquals("Без заливки", ZonePattern.NO_FILL.label)
         assertEquals(ZonePattern.CROSS_HATCH, normalizeZonePattern("cross-hatch"))
+        assertEquals(ZonePattern.HEX_GRID, normalizeZonePattern("hex-grid"))
+        assertEquals(ZonePattern.REVERSE_HATCH, normalizeZonePattern("reverse-hatch"))
         assertEquals(ZonePattern.HATCH, normalizeZonePattern(null, legacyHatched = true))
         assertEquals(ZonePattern.NONE, normalizeZonePattern(null, legacyHatched = false))
 
@@ -433,6 +447,39 @@ class CoreLogicTest {
         val merged = MapPlaceSearch.mergeResults(MapPlaceSearch.searchOffline("Москва", sampleObjects), parsed)
         assertEquals(1, merged.count { it.title == "Москва" })
         assertTrue(merged.any { it.title == "Сергиев Посад" })
+    }
+
+    @Test
+    fun buildingStatesNormalizeAndRoundtripUrbexDb() {
+        assertEquals(16, BuildingState.entries.size)
+        BuildingState.entries.forEach { state ->
+            assertTrue(state.label.isNotBlank())
+            assertTrue(state.colorHex.startsWith("#"))
+            assertEquals(state, normalizeBuildingState(state.name.lowercase()))
+        }
+        assertEquals(BuildingState.PARTIALLY_DAMAGED, normalizeBuildingState("partially-damaged"))
+        assertEquals(BuildingState.UNDER_DEMOLITION, normalizeBuildingState(" under-demolition "))
+        assertEquals(null, normalizeBuildingState("unknown_state"))
+        assertEquals(null, normalizeBuildingState("   "))
+
+        val jsonInput = """
+            {
+              "manifest": { "format": "urbex-t-db", "version": "1.0.0", "checksum": "manual" },
+              "payload": {
+                "objects": [
+                  { "id": "b1", "title": "На консервации", "lat": 55.75, "lon": 37.62, "buildingState": "mothballed" },
+                  { "id": "b2", "title": "Руины", "lat": 55.76, "lon": 37.63, "buildingState": "under-demolition" },
+                  { "id": "b3", "title": "Без статуса", "lat": 55.77, "lon": 37.64 }
+                ]
+              }
+            }
+        """.trimIndent()
+        val res = UrbexDbSerializer.parseAndVerify(jsonInput)
+        assertTrue(res is ParseUrbexDbResult.Valid)
+        val objs = (res as ParseUrbexDbResult.Valid).bundle.payload.objects
+        assertEquals(BuildingState.MOTHBALLED, objs[0].buildingState)
+        assertEquals(BuildingState.UNDER_DEMOLITION, objs[1].buildingState)
+        assertEquals(null, objs[2].buildingState)
     }
 }
 

@@ -131,6 +131,7 @@ import com.urbext.core.ui.urbexGlow
 import com.urbext.core.ui.urbexScaleOnPress
 import com.urbext.core.ui.vector
 import com.urbext.domain.model.AppSettings
+import com.urbext.domain.model.BuildingState
 import com.urbext.domain.model.GeoPoint
 import com.urbext.domain.model.GpsFix
 import com.urbext.domain.model.MapLayerMode
@@ -705,6 +706,24 @@ fun MapScreen(
         }
     }
 
+    var mapLoadingVisible by remember { mutableStateOf(settings.mapLoadAnimationEnabled) }
+    LaunchedEffect(styleJson, settings.mapLoadAnimationEnabled) {
+        if (!settings.mapLoadAnimationEnabled) {
+            mapLoadingVisible = false
+            return@LaunchedEffect
+        }
+        mapLoadingVisible = true
+        val startedAt = System.currentTimeMillis()
+        while (appliedStyleJson != styleJson && (System.currentTimeMillis() - startedAt) < 2200L) {
+            delay(50)
+        }
+        val remaining = 780L - (System.currentTimeMillis() - startedAt)
+        if (remaining > 0L) {
+            delay(remaining)
+        }
+        mapLoadingVisible = false
+    }
+
     // Isolated memoized MapLibre overlay layers declared in deterministic bottom-to-top z-order.
     MapEnvironmentLayers(
         mapView = mapView,
@@ -881,6 +900,11 @@ fun MapScreen(
                 }
             )
         }
+
+        MapLoadingRadarOverlay(
+            visible = mapLoadingVisible,
+            isSatellite = settings.mapLayer == MapLayerMode.SATELLITE
+        )
 
         // Subtle Center Camera Crosshair (only during normal map navigation)
         if (showNormalHud) {
@@ -2670,6 +2694,15 @@ private fun SelectedObjectMapCard(
                         Text(
                             text = "· ${activeObj.securityLevel.label}",
                             color = UrbexColors.Amber,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    activeObj.buildingState?.let { bs ->
+                        Text(
+                            text = "· ${bs.label}",
+                            color = bs.color(),
                             fontSize = 10.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

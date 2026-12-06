@@ -9,6 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.urbext.domain.model.BuildingState
 import com.urbext.domain.model.ReliabilityStatus
 
 object UrbexColors {
@@ -36,6 +37,25 @@ fun ReliabilityStatus.color(): Color = when (this) {
     ReliabilityStatus.UNVERIFIED -> UrbexColors.Amber
     ReliabilityStatus.CONTESTED -> Color(0xFFB9A46B)
     ReliabilityStatus.HAZARDOUS -> UrbexColors.Danger
+}
+
+fun BuildingState.color(): Color = when (this) {
+    BuildingState.INTACT -> Color(0xFF6DB386)
+    BuildingState.GOOD_PRESERVED -> Color(0xFF5B9D72)
+    BuildingState.MOTHBALLED -> Color(0xFF38BDF8)
+    BuildingState.ACTIVE_GUARDED -> Color(0xFFE6EBE8)
+    BuildingState.RECONSTRUCTED -> Color(0xFF60A5FA)
+    BuildingState.UNFINISHED -> Color(0xFFA78BFA)
+    BuildingState.ABANDONED_SOLID -> Color(0xFF84CC16)
+    BuildingState.STRIPPED -> Color(0xFFB9A46B)
+    BuildingState.PARTIALLY_DAMAGED -> Color(0xFFDF9E43)
+    BuildingState.DILAPIDATED -> Color(0xFFF97316)
+    BuildingState.SEALED -> Color(0xFF94A3B8)
+    BuildingState.FLOODED -> Color(0xFF14B8A6)
+    BuildingState.BURNED -> Color(0xFFFB7185)
+    BuildingState.RUINED -> Color(0xFFDC6860)
+    BuildingState.COLLAPSED -> Color(0xFFC7564E)
+    BuildingState.UNDER_DEMOLITION -> Color(0xFFEC4899)
 }
 
 private val UrbexDarkColorScheme = darkColorScheme(

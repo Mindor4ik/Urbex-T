@@ -8,6 +8,7 @@ import android.graphics.PointF
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path as ComposePath
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -161,9 +165,15 @@ internal const val OBJECT_ZONES_LINE_GLOW_CORE_LAYER_ID = "urbex-object-zones-li
 internal const val OBJECT_ZONES_LINE_DOUBLE_OUTER_LAYER_ID = "urbex-object-zones-line-double-outer"
 internal const val OBJECT_ZONES_LINE_DOUBLE_INNER_LAYER_ID = "urbex-object-zones-line-double-inner"
 internal const val OBJECT_ZONES_LINE_DASHED_LAYER_ID = "urbex-object-zones-line-dashed"
+internal const val OBJECT_ZONES_LINE_DENSE_DASH_LAYER_ID = "urbex-object-zones-line-dense-dash"
 internal const val OBJECT_ZONES_LINE_DOTTED_LAYER_ID = "urbex-object-zones-line-dotted"
 internal const val OBJECT_ZONES_LINE_DASH_DOT_LAYER_ID = "urbex-object-zones-line-dash-dot"
+internal const val OBJECT_ZONES_LINE_MORSE_LAYER_ID = "urbex-object-zones-line-morse"
 internal const val OBJECT_ZONES_LINE_LONG_DASH_LAYER_ID = "urbex-object-zones-line-long-dash"
+internal const val OBJECT_ZONES_LINE_DOUBLE_DASHED_OUTER_LAYER_ID = "urbex-object-zones-line-double-dashed-outer"
+internal const val OBJECT_ZONES_LINE_DOUBLE_DASHED_INNER_LAYER_ID = "urbex-object-zones-line-double-dashed-inner"
+internal const val OBJECT_ZONES_LINE_NEON_DASH_HALO_LAYER_ID = "urbex-object-zones-line-neon-dash-halo"
+internal const val OBJECT_ZONES_LINE_NEON_DASH_CORE_LAYER_ID = "urbex-object-zones-line-neon-dash-core"
 internal const val ZONE_DRAFT_SOURCE_ID = "urbex-zone-draft-source"
 internal const val ZONE_DRAFT_FILL_LAYER_ID = "urbex-zone-draft-fill"
 internal const val ZONE_DRAFT_HATCH_LAYER_ID = "urbex-zone-draft-hatch"
@@ -175,9 +185,15 @@ internal const val ZONE_DRAFT_LINE_GLOW_CORE_LAYER_ID = "urbex-zone-draft-line-g
 internal const val ZONE_DRAFT_LINE_DOUBLE_OUTER_LAYER_ID = "urbex-zone-draft-line-double-outer"
 internal const val ZONE_DRAFT_LINE_DOUBLE_INNER_LAYER_ID = "urbex-zone-draft-line-double-inner"
 internal const val ZONE_DRAFT_LINE_DASHED_LAYER_ID = "urbex-zone-draft-line-dashed"
+internal const val ZONE_DRAFT_LINE_DENSE_DASH_LAYER_ID = "urbex-zone-draft-line-dense-dash"
 internal const val ZONE_DRAFT_LINE_DOTTED_LAYER_ID = "urbex-zone-draft-line-dotted"
 internal const val ZONE_DRAFT_LINE_DASH_DOT_LAYER_ID = "urbex-zone-draft-line-dash-dot"
+internal const val ZONE_DRAFT_LINE_MORSE_LAYER_ID = "urbex-zone-draft-line-morse"
 internal const val ZONE_DRAFT_LINE_LONG_DASH_LAYER_ID = "urbex-zone-draft-line-long-dash"
+internal const val ZONE_DRAFT_LINE_DOUBLE_DASHED_OUTER_LAYER_ID = "urbex-zone-draft-line-double-dashed-outer"
+internal const val ZONE_DRAFT_LINE_DOUBLE_DASHED_INNER_LAYER_ID = "urbex-zone-draft-line-double-dashed-inner"
+internal const val ZONE_DRAFT_LINE_NEON_DASH_HALO_LAYER_ID = "urbex-zone-draft-line-neon-dash-halo"
+internal const val ZONE_DRAFT_LINE_NEON_DASH_CORE_LAYER_ID = "urbex-zone-draft-line-neon-dash-core"
 internal const val ZONE_DRAFT_VERTEX_LAYER_ID = "urbex-zone-draft-vertices"
 internal const val POINT_MOVE_SOURCE_ID = "urbex-point-move-source"
 internal const val POINT_MOVE_ZONE_FILL_LAYER_ID = "urbex-point-move-zone-fill"
@@ -1222,6 +1238,12 @@ private fun ensureZonePatternImage(
                     canvas.drawLine(offset.toFloat(), size.toFloat(), (offset + size).toFloat(), 0f, strokePaint)
                 }
             }
+            ZonePattern.REVERSE_HATCH -> {
+                strokePaint.strokeWidth = 3.2f
+                for (offset in -size..(size * 2) step 8) {
+                    canvas.drawLine(offset.toFloat(), 0f, (offset + size).toFloat(), size.toFloat(), strokePaint)
+                }
+            }
             ZonePattern.CROSS_HATCH -> {
                 strokePaint.strokeWidth = 2.6f
                 for (offset in -size..(size * 2) step 8) {
@@ -1241,6 +1263,15 @@ private fun ensureZonePatternImage(
                 canvas.drawCircle(24f, 8f, 3.0f, fillPaint)
                 canvas.drawCircle(16f, 24f, 3.0f, fillPaint)
             }
+            ZonePattern.DENSE_DOTS -> {
+                for (x in listOf(4f, 12f, 20f, 28f)) {
+                    for (y in listOf(4f, 12f, 20f, 28f)) {
+                        if (((x.toInt() + y.toInt()) / 8) % 2 == 0) {
+                            canvas.drawCircle(x, y, 2.2f, fillPaint)
+                        }
+                    }
+                }
+            }
             ZonePattern.VERTICAL -> {
                 strokePaint.strokeWidth = 3.2f
                 canvas.drawLine(8f, 0f, 8f, size.toFloat(), strokePaint)
@@ -1250,6 +1281,55 @@ private fun ensureZonePatternImage(
                 strokePaint.strokeWidth = 3.2f
                 canvas.drawLine(0f, 8f, size.toFloat(), 8f, strokePaint)
                 canvas.drawLine(0f, 24f, size.toFloat(), 24f, strokePaint)
+            }
+            ZonePattern.BRICK -> {
+                strokePaint.strokeWidth = 2.2f
+                canvas.drawLine(0f, 1f, size.toFloat(), 1f, strokePaint)
+                canvas.drawLine(0f, 16f, size.toFloat(), 16f, strokePaint)
+                canvas.drawLine(8f, 0f, 8f, 16f, strokePaint)
+                canvas.drawLine(24f, 16f, 24f, size.toFloat(), strokePaint)
+            }
+            ZonePattern.HEX_GRID -> {
+                strokePaint.strokeWidth = 2.2f
+                val hex = android.graphics.Path().apply {
+                    moveTo(0f, 16f)
+                    lineTo(6f, 16f)
+                    lineTo(12f, 0f)
+                    lineTo(22f, 0f)
+                    lineTo(28f, 16f)
+                    lineTo(32f, 16f)
+                    moveTo(6f, 16f)
+                    lineTo(12f, 32f)
+                    lineTo(22f, 32f)
+                    lineTo(28f, 16f)
+                }
+                canvas.drawPath(hex, strokePaint)
+            }
+            ZonePattern.WAVES -> {
+                strokePaint.strokeWidth = 2.4f
+                strokePaint.strokeCap = Paint.Cap.ROUND
+                for (y in listOf(8f, 24f)) {
+                    val wave = android.graphics.Path().apply {
+                        moveTo(0f, y)
+                        quadTo(8f, y - 6f, 16f, y)
+                        quadTo(24f, y + 6f, 32f, y)
+                    }
+                    canvas.drawPath(wave, strokePaint)
+                }
+            }
+            ZonePattern.CHEVRONS -> {
+                strokePaint.strokeWidth = 2.5f
+                strokePaint.strokeCap = Paint.Cap.ROUND
+                strokePaint.strokeJoin = Paint.Join.ROUND
+                val chev = android.graphics.Path().apply {
+                    moveTo(3f, 4f)
+                    lineTo(12f, 16f)
+                    lineTo(3f, 28f)
+                    moveTo(19f, 4f)
+                    lineTo(28f, 16f)
+                    lineTo(19f, 28f)
+                }
+                canvas.drawPath(chev, strokePaint)
             }
             ZonePattern.HAZARD_STRIPES -> {
                 strokePaint.strokeWidth = 8.5f
@@ -1305,6 +1385,8 @@ private fun updateObjectZonesOverlay(
                     Expression.all(
                         Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.OUTLINE.name)),
                         Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DASHED_OUTLINE.name)),
+                        Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_OUTLINE.name)),
+                        Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW_OUTLINE.name)),
                         Expression.neq(Expression.get("showFill"), Expression.literal("0"))
                     )
                 )
@@ -1351,7 +1433,12 @@ private fun updateObjectZonesOverlay(
                     lineJoin(Property.LINE_JOIN_ROUND),
                     visibility(visValue)
                 )
-                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW.name)))
+                .withFilter(
+                    Expression.any(
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW.name)),
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW_OUTLINE.name))
+                    )
+                )
         )
         style.addLayer(
             LineLayer(OBJECT_ZONES_LINE_GLOW_CORE_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
@@ -1361,7 +1448,37 @@ private fun updateObjectZonesOverlay(
                     lineJoin(Property.LINE_JOIN_ROUND),
                     visibility(visValue)
                 )
-                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW.name)))
+                .withFilter(
+                    Expression.any(
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW.name)),
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW_OUTLINE.name))
+                    )
+                )
+        )
+        style.addLayer(
+            LineLayer(OBJECT_ZONES_LINE_NEON_DASH_HALO_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
+                .withProperties(
+                    lineColor(Expression.get("zoneHex")),
+                    lineWidth(7.2f),
+                    lineOpacity(0.32f),
+                    lineCap(Property.LINE_CAP_ROUND),
+                    lineJoin(Property.LINE_JOIN_ROUND),
+                    lineDasharray(arrayOf(4.8f, 2.8f)),
+                    visibility(visValue)
+                )
+                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.NEON_DASH.name)))
+        )
+        style.addLayer(
+            LineLayer(OBJECT_ZONES_LINE_NEON_DASH_CORE_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
+                .withProperties(
+                    lineColor(Expression.get("zoneHex")),
+                    lineWidth(2.4f),
+                    lineCap(Property.LINE_CAP_ROUND),
+                    lineJoin(Property.LINE_JOIN_ROUND),
+                    lineDasharray(arrayOf(4.8f, 2.8f)),
+                    visibility(visValue)
+                )
+                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.NEON_DASH.name)))
         )
         style.addLayer(
             LineLayer(OBJECT_ZONES_LINE_DOUBLE_OUTER_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
@@ -1371,7 +1488,12 @@ private fun updateObjectZonesOverlay(
                     lineJoin(Property.LINE_JOIN_ROUND),
                     visibility(visValue)
                 )
-                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_LINE.name)))
+                .withFilter(
+                    Expression.any(
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_LINE.name)),
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_OUTLINE.name))
+                    )
+                )
         )
         style.addLayer(
             LineLayer(OBJECT_ZONES_LINE_DOUBLE_INNER_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
@@ -1381,7 +1503,34 @@ private fun updateObjectZonesOverlay(
                     lineJoin(Property.LINE_JOIN_ROUND),
                     visibility(visValue)
                 )
-                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_LINE.name)))
+                .withFilter(
+                    Expression.any(
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_LINE.name)),
+                        Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_OUTLINE.name))
+                    )
+                )
+        )
+        style.addLayer(
+            LineLayer(OBJECT_ZONES_LINE_DOUBLE_DASHED_OUTER_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
+                .withProperties(
+                    lineColor(Expression.get("zoneHex")),
+                    lineWidth(4.6f),
+                    lineJoin(Property.LINE_JOIN_ROUND),
+                    lineDasharray(arrayOf(4.2f, 2.8f)),
+                    visibility(visValue)
+                )
+                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_DASHED.name)))
+        )
+        style.addLayer(
+            LineLayer(OBJECT_ZONES_LINE_DOUBLE_DASHED_INNER_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
+                .withProperties(
+                    lineColor("#0C0F0E"),
+                    lineWidth(1.8f),
+                    lineJoin(Property.LINE_JOIN_ROUND),
+                    lineDasharray(arrayOf(4.2f, 2.8f)),
+                    visibility(visValue)
+                )
+                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_DASHED.name)))
         )
         style.addLayer(
             LineLayer(OBJECT_ZONES_LINE_DASHED_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
@@ -1397,6 +1546,16 @@ private fun updateObjectZonesOverlay(
                         Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DASHED_OUTLINE.name))
                     )
                 )
+        )
+        style.addLayer(
+            LineLayer(OBJECT_ZONES_LINE_DENSE_DASH_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
+                .withProperties(
+                    lineColor(Expression.get("zoneHex")),
+                    lineWidth(2.1f),
+                    lineDasharray(arrayOf(2.4f, 1.8f)),
+                    visibility(visValue)
+                )
+                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DENSE_DASH.name)))
         )
         style.addLayer(
             LineLayer(OBJECT_ZONES_LINE_DOTTED_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
@@ -1421,6 +1580,17 @@ private fun updateObjectZonesOverlay(
                 .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DASH_DOT.name)))
         )
         style.addLayer(
+            LineLayer(OBJECT_ZONES_LINE_MORSE_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
+                .withProperties(
+                    lineColor(Expression.get("zoneHex")),
+                    lineWidth(2.2f),
+                    lineCap(Property.LINE_CAP_ROUND),
+                    lineDasharray(arrayOf(6f, 2f, 1.2f, 2f, 1.2f, 2f)),
+                    visibility(visValue)
+                )
+                .withFilter(Expression.eq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.MORSE.name)))
+        )
+        style.addLayer(
             LineLayer(OBJECT_ZONES_LINE_LONG_DASH_LAYER_ID, OBJECT_ZONES_SOURCE_ID)
                 .withProperties(
                     lineColor(Expression.get("zoneHex")),
@@ -1443,11 +1613,17 @@ private fun updateObjectZonesOverlay(
                 OBJECT_ZONES_LINE_BOLD_LAYER_ID,
                 OBJECT_ZONES_LINE_GLOW_HALO_LAYER_ID,
                 OBJECT_ZONES_LINE_GLOW_CORE_LAYER_ID,
+                OBJECT_ZONES_LINE_NEON_DASH_HALO_LAYER_ID,
+                OBJECT_ZONES_LINE_NEON_DASH_CORE_LAYER_ID,
                 OBJECT_ZONES_LINE_DOUBLE_OUTER_LAYER_ID,
                 OBJECT_ZONES_LINE_DOUBLE_INNER_LAYER_ID,
+                OBJECT_ZONES_LINE_DOUBLE_DASHED_OUTER_LAYER_ID,
+                OBJECT_ZONES_LINE_DOUBLE_DASHED_INNER_LAYER_ID,
                 OBJECT_ZONES_LINE_DASHED_LAYER_ID,
+                OBJECT_ZONES_LINE_DENSE_DASH_LAYER_ID,
                 OBJECT_ZONES_LINE_DOTTED_LAYER_ID,
                 OBJECT_ZONES_LINE_DASH_DOT_LAYER_ID,
+                OBJECT_ZONES_LINE_MORSE_LAYER_ID,
                 OBJECT_ZONES_LINE_LONG_DASH_LAYER_ID
             ).forEach { id -> style.getLayerAs<LineLayer>(id)?.setProperties(visibility(visValue)) }
             visibilityTracker.value = visible
@@ -1536,6 +1712,8 @@ private fun updateDraftZoneOverlay(
                     Expression.eq(Expression.get("kind"), Expression.literal("poly")),
                     Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.OUTLINE.name)),
                     Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DASHED_OUTLINE.name)),
+                    Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.DOUBLE_OUTLINE.name)),
+                    Expression.neq(Expression.get("zoneStyle"), Expression.literal(ZoneStyle.GLOW_OUTLINE.name)),
                     Expression.neq(Expression.get("showFill"), Expression.literal("0"))
                 )
             )
@@ -1574,7 +1752,7 @@ private fun updateDraftZoneOverlay(
                 lineOpacity(0.32f),
                 lineJoin(Property.LINE_JOIN_ROUND),
                 visibility(Property.VISIBLE)
-            ).withFilter(draftLineFilter(ZoneStyle.GLOW))
+            ).withFilter(draftLineFilter(ZoneStyle.GLOW, ZoneStyle.GLOW_OUTLINE))
         )
         style.addLayer(
             LineLayer(ZONE_DRAFT_LINE_GLOW_CORE_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
@@ -1582,7 +1760,28 @@ private fun updateDraftZoneOverlay(
                 lineWidth(2.8f),
                 lineJoin(Property.LINE_JOIN_ROUND),
                 visibility(Property.VISIBLE)
-            ).withFilter(draftLineFilter(ZoneStyle.GLOW))
+            ).withFilter(draftLineFilter(ZoneStyle.GLOW, ZoneStyle.GLOW_OUTLINE))
+        )
+        style.addLayer(
+            LineLayer(ZONE_DRAFT_LINE_NEON_DASH_HALO_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
+                lineColor(Expression.get("zoneHex")),
+                lineWidth(8.0f),
+                lineOpacity(0.32f),
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineDasharray(arrayOf(4.8f, 2.8f)),
+                visibility(Property.VISIBLE)
+            ).withFilter(draftLineFilter(ZoneStyle.NEON_DASH))
+        )
+        style.addLayer(
+            LineLayer(ZONE_DRAFT_LINE_NEON_DASH_CORE_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
+                lineColor(Expression.get("zoneHex")),
+                lineWidth(2.8f),
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineDasharray(arrayOf(4.8f, 2.8f)),
+                visibility(Property.VISIBLE)
+            ).withFilter(draftLineFilter(ZoneStyle.NEON_DASH))
         )
         style.addLayer(
             LineLayer(ZONE_DRAFT_LINE_DOUBLE_OUTER_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
@@ -1590,7 +1789,7 @@ private fun updateDraftZoneOverlay(
                 lineWidth(5.2f),
                 lineJoin(Property.LINE_JOIN_ROUND),
                 visibility(Property.VISIBLE)
-            ).withFilter(draftLineFilter(ZoneStyle.DOUBLE_LINE))
+            ).withFilter(draftLineFilter(ZoneStyle.DOUBLE_LINE, ZoneStyle.DOUBLE_OUTLINE))
         )
         style.addLayer(
             LineLayer(ZONE_DRAFT_LINE_DOUBLE_INNER_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
@@ -1598,7 +1797,25 @@ private fun updateDraftZoneOverlay(
                 lineWidth(2.0f),
                 lineJoin(Property.LINE_JOIN_ROUND),
                 visibility(Property.VISIBLE)
-            ).withFilter(draftLineFilter(ZoneStyle.DOUBLE_LINE))
+            ).withFilter(draftLineFilter(ZoneStyle.DOUBLE_LINE, ZoneStyle.DOUBLE_OUTLINE))
+        )
+        style.addLayer(
+            LineLayer(ZONE_DRAFT_LINE_DOUBLE_DASHED_OUTER_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
+                lineColor(Expression.get("zoneHex")),
+                lineWidth(5.2f),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineDasharray(arrayOf(4.2f, 2.8f)),
+                visibility(Property.VISIBLE)
+            ).withFilter(draftLineFilter(ZoneStyle.DOUBLE_DASHED))
+        )
+        style.addLayer(
+            LineLayer(ZONE_DRAFT_LINE_DOUBLE_DASHED_INNER_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
+                lineColor("#0C0F0E"),
+                lineWidth(2.0f),
+                lineJoin(Property.LINE_JOIN_ROUND),
+                lineDasharray(arrayOf(4.2f, 2.8f)),
+                visibility(Property.VISIBLE)
+            ).withFilter(draftLineFilter(ZoneStyle.DOUBLE_DASHED))
         )
         style.addLayer(
             LineLayer(ZONE_DRAFT_LINE_DASHED_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
@@ -1607,6 +1824,14 @@ private fun updateDraftZoneOverlay(
                 lineDasharray(arrayOf(4f, 3f)),
                 visibility(Property.VISIBLE)
             ).withFilter(draftLineFilter(ZoneStyle.DASHED, ZoneStyle.DASHED_OUTLINE))
+        )
+        style.addLayer(
+            LineLayer(ZONE_DRAFT_LINE_DENSE_DASH_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
+                lineColor(Expression.get("zoneHex")),
+                lineWidth(2.6f),
+                lineDasharray(arrayOf(2.4f, 1.8f)),
+                visibility(Property.VISIBLE)
+            ).withFilter(draftLineFilter(ZoneStyle.DENSE_DASH))
         )
         style.addLayer(
             LineLayer(ZONE_DRAFT_LINE_DOTTED_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
@@ -1625,6 +1850,15 @@ private fun updateDraftZoneOverlay(
                 lineDasharray(arrayOf(5.5f, 2.2f, 1.2f, 2.2f)),
                 visibility(Property.VISIBLE)
             ).withFilter(draftLineFilter(ZoneStyle.DASH_DOT))
+        )
+        style.addLayer(
+            LineLayer(ZONE_DRAFT_LINE_MORSE_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
+                lineColor(Expression.get("zoneHex")),
+                lineWidth(2.6f),
+                lineCap(Property.LINE_CAP_ROUND),
+                lineDasharray(arrayOf(6f, 2f, 1.2f, 2f, 1.2f, 2f)),
+                visibility(Property.VISIBLE)
+            ).withFilter(draftLineFilter(ZoneStyle.MORSE))
         )
         style.addLayer(
             LineLayer(ZONE_DRAFT_LINE_LONG_DASH_LAYER_ID, ZONE_DRAFT_SOURCE_ID).withProperties(
@@ -2085,5 +2319,102 @@ private fun updateGpsAccuracyOverlay(
     } else {
         centerSource.setGeoJson(centerFeature)
         style.getLayerAs<CircleLayer>(GPS_CENTER_LAYER_ID)?.setProperties(circleStrokeColor(hex))
+    }
+}
+
+@Composable
+internal fun BoxScope.MapLoadingRadarOverlay(
+    visible: Boolean,
+    isSatellite: Boolean
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(160)),
+        exit = fadeOut(tween(260)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val infiniteTransition = rememberInfiniteTransition(label = "mapLoadSweep")
+        val sweepAngle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "mapLoadRadarAngle"
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(UrbexColors.Background.copy(alpha = 0.36f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .urbexGlow(
+                        color = UrbexColors.GreenBright,
+                        radius = 16.dp,
+                        cornerRadius = 16.dp,
+                        alpha = 0.24f
+                    )
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(UrbexColors.Surface.copy(alpha = 0.90f), RoundedCornerShape(16.dp))
+                    .border(1.dp, UrbexColors.Green.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(56.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val radius = size.minDimension / 2f - 2.dp.toPx()
+                        drawCircle(
+                            color = UrbexColors.Green.copy(alpha = 0.32f),
+                            radius = radius,
+                            style = Stroke(width = 1.2.dp.toPx())
+                        )
+                        drawCircle(
+                            color = UrbexColors.GreenBright.copy(alpha = 0.45f),
+                            radius = radius * 0.68f,
+                            style = Stroke(
+                                width = 1.1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                            )
+                        )
+                        rotate(degrees = sweepAngle) {
+                            drawArc(
+                                color = UrbexColors.GreenBright,
+                                startAngle = -90f,
+                                sweepAngle = 95f,
+                                useCenter = false,
+                                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Radar,
+                        contentDescription = null,
+                        tint = UrbexColors.GreenBright,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "СИНХРОНИЗАЦИЯ КАРТЫ",
+                        color = UrbexColors.TextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isSatellite) "Подгрузка спутниковых тайлов..." else "Построение векторной сетки...",
+                        color = UrbexColors.TextSecondary,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        }
     }
 }

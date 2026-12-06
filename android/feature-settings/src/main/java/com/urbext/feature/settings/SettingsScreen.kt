@@ -962,6 +962,20 @@ fun SettingsScreen(
                     }
                 }
             )
+
+            SettingsToggleRow(
+                title = "Анимация загрузки карты",
+                subtitle = "Показывает тактический радар-индикатор при открытии карты, смене слоя и загрузке тайлов",
+                checked = settings.mapLoadAnimationEnabled,
+                compact = isLandscape,
+                onCheckedChange = { enabled ->
+                    scope.launch {
+                        settingsRepository.updateSettings(
+                            settings.copy(mapLoadAnimationEnabled = enabled, updatedAt = System.currentTimeMillis())
+                        )
+                    }
+                }
+            )
         }
 
         // Cached Offline Sectors Card

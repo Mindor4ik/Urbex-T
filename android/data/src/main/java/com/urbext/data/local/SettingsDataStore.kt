@@ -45,6 +45,7 @@ class SettingsDataStore(private val context: Context) {
         val SHOW_OBJECT_LABELS = booleanPreferencesKey("show_object_labels")
         val SHOW_MAP_GRID = booleanPreferencesKey("show_map_grid")
         val SHOW_COMPASS_HUD = booleanPreferencesKey("show_compass_hud")
+        val MAP_LOAD_ANIMATION_ENABLED = booleanPreferencesKey("map_load_animation_enabled")
         val DEFAULT_OBJECTS_VIEW = stringPreferencesKey("default_objects_view")
         val AUTO_CENTER_GPS = booleanPreferencesKey("auto_center_gps")
         val KEEP_SCREEN_AWAKE = booleanPreferencesKey("keep_screen_awake")
@@ -96,6 +97,7 @@ class SettingsDataStore(private val context: Context) {
             showObjectLabels = prefs[Keys.SHOW_OBJECT_LABELS] ?: true,
             showMapGrid = prefs[Keys.SHOW_MAP_GRID] ?: true,
             showCompassHud = prefs[Keys.SHOW_COMPASS_HUD] ?: true,
+            mapLoadAnimationEnabled = prefs[Keys.MAP_LOAD_ANIMATION_ENABLED] ?: true,
             defaultObjectsView = prefs[Keys.DEFAULT_OBJECTS_VIEW]?.let {
                 runCatching { ObjectsViewMode.valueOf(it) }.getOrNull()
             } ?: ObjectsViewMode.CARDS,
@@ -135,6 +137,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.SHOW_OBJECT_LABELS] = settings.showObjectLabels
             prefs[Keys.SHOW_MAP_GRID] = settings.showMapGrid
             prefs[Keys.SHOW_COMPASS_HUD] = settings.showCompassHud
+            prefs[Keys.MAP_LOAD_ANIMATION_ENABLED] = settings.mapLoadAnimationEnabled
             prefs[Keys.DEFAULT_OBJECTS_VIEW] = settings.defaultObjectsView.name
             prefs[Keys.AUTO_CENTER_GPS] = settings.autoCenterGps
             prefs[Keys.KEEP_SCREEN_AWAKE] = settings.keepScreenAwake

@@ -123,17 +123,43 @@ enum class EntryDifficulty(val label: String) {
 }
 
 @Serializable
+enum class BuildingState(val label: String, val colorHex: String) {
+    INTACT("Целое / сохранное", "#6DB386"),
+    GOOD_PRESERVED("Хорошая сохранность", "#5B9D72"),
+    MOTHBALLED("На консервации", "#38BDF8"),
+    ACTIVE_GUARDED("Действующее / эксплуатируется", "#E6EBE8"),
+    RECONSTRUCTED("Реконструкция / ремонт", "#60A5FA"),
+    UNFINISHED("Недострой / заморожено", "#A78BFA"),
+    ABANDONED_SOLID("Заброшено, каркас цел", "#84CC16"),
+    STRIPPED("Разграблено / пустые коробки", "#B9A46B"),
+    PARTIALLY_DAMAGED("Частично разрушено", "#DF9E43"),
+    DILAPIDATED("Ветхое / аварийное", "#F97316"),
+    SEALED("Запечатано / заварено", "#94A3B8"),
+    FLOODED("Подтоплено / затоплено", "#14B8A6"),
+    BURNED("Выгоревшее (пожар)", "#FB7185"),
+    RUINED("Разрушено / руины", "#DC6860"),
+    COLLAPSED("Обрушение конструкций", "#C7564E"),
+    UNDER_DEMOLITION("Снос / демонтаж", "#EC4899")
+}
+
+@Serializable
 enum class ZoneStyle(val label: String) {
     SOLID("Сплошная"),
     DASHED("Пунктир"),
+    DENSE_DASH("Частый пунктир"),
     DOTTED("Точки"),
     DASH_DOT("Штрих-пунктир"),
+    MORSE("Код Морзе"),
     LONG_DASH("Длинный штрих"),
     DOUBLE_LINE("Двойной контур"),
+    DOUBLE_DASHED("Двойной пунктир"),
     BOLD("Жирный барьер"),
     GLOW("Свечение"),
+    NEON_DASH("Неоновый штрих"),
     OUTLINE("Только контур"),
-    DASHED_OUTLINE("Пунктир без заливки")
+    DASHED_OUTLINE("Пунктир без заливки"),
+    DOUBLE_OUTLINE("Двойной без заливки"),
+    GLOW_OUTLINE("Свечение без заливки")
 }
 
 @Serializable
@@ -141,11 +167,17 @@ enum class ZonePattern(val label: String) {
     NONE("Чистая заливка"),
     NO_FILL("Без заливки"),
     HATCH("Штриховка ///"),
+    REVERSE_HATCH("Штриховка \\\\\\"),
     CROSS_HATCH("Перекрёстная XXX"),
     GRID("Сетка +++"),
     DOTS("Точки :::"),
+    DENSE_DOTS("Частые точки"),
     VERTICAL("Вертикаль |||"),
     HORIZONTAL("Горизонталь ==="),
+    BRICK("Кладка / блоки"),
+    HEX_GRID("Соты / гексы"),
+    WAVES("Волны ~~~"),
+    CHEVRONS("Шеврон >>>"),
     HAZARD_STRIPES("Охранные полосы")
 }
 
@@ -222,7 +254,31 @@ enum class ObjectIcon(val label: String) {
     STADIUM("Стадион / спортзал"),
     MALL("ТЦ / универмаг / рынок"),
     GENERATOR("ДГУ / резервный дизель"),
-    EVAC("Точка эвакуации / выход")
+    EVAC("Точка эвакуации / выход"),
+    WATER_TOWER("Водонапорная башня"),
+    SATELLITE_DISH("Станция спутниковой связи"),
+    DATACENTER("Серверная / ЦОД"),
+    ARCHIVE_VAULT("Архив / спецфонд"),
+    BUS_DEPOT("Автопарк / АТП"),
+    TRUCK_YARD("Автобаза / рембокс"),
+    PARKING("Паркинг / рампа"),
+    SIGNPOST("Развилка / указатель"),
+    PERIMETER("Периметр / ограждение"),
+    TRANSFORMER("Трансформатор / ЩР"),
+    COLD_STORAGE("Хладокомбинат / холод"),
+    OBSERVATORY("Обсерватория / купол"),
+    REACTOR("Реактор / спецблок"),
+    CLINIC("Медпункт / амбулатория"),
+    BOILER_GAUGE("Теплоузел / ИТП"),
+    TELEMETRY("Пост КИПиА / телеметрия"),
+    SIREN("Сирена ГО / оповещение"),
+    WIFI_NODE("Узел связи / Wi-Fi"),
+    MACHINERY("Машзал / турбина"),
+    DEMOLITION("Снос / демонтаж"),
+    TRAIL("Тропа / скрытый лаз"),
+    VEHICLE_GRAVEYARD("Отстойник техники"),
+    CONTROL_ROOM("Диспетчерская / АСУ"),
+    ALARM_POST("Тревожный пост / датчик")
 }
 
 @Immutable
@@ -234,6 +290,8 @@ data class ObjectSubtypePreset(
 fun ObjectCategory.subtypePresets(): List<ObjectSubtypePreset> = when (this) {
     ObjectCategory.INDUSTRIAL -> listOf(
         ObjectSubtypePreset("Цех / промкорпус", ObjectIcon.FACTORY),
+        ObjectSubtypePreset("Машзал / турбина", ObjectIcon.MACHINERY),
+        ObjectSubtypePreset("Хладокомбинат", ObjectIcon.COLD_STORAGE),
         ObjectSubtypePreset("Элеватор / силос", ObjectIcon.ELEVATOR),
         ObjectSubtypePreset("Склад / ангар", ObjectIcon.WAREHOUSE),
         ObjectSubtypePreset("Резервуар ГСМ", ObjectIcon.FUEL),
@@ -243,8 +301,10 @@ fun ObjectCategory.subtypePresets(): List<ObjectSubtypePreset> = when (this) {
     ObjectCategory.BUNKER -> listOf(
         ObjectSubtypePreset("Бомбоубежище ЗС ГО", ObjectIcon.SHELTER),
         ObjectSubtypePreset("Командный пункт (ЗКП)", ObjectIcon.BUNKER),
+        ObjectSubtypePreset("Диспетчерская / АСУ", ObjectIcon.CONTROL_ROOM),
         ObjectSubtypePreset("Спецхранилище", ObjectIcon.VAULT),
         ObjectSubtypePreset("ДГУ / дизельная", ObjectIcon.GENERATOR),
+        ObjectSubtypePreset("Сирена ГО / оповещение", ObjectIcon.SIREN),
         ObjectSubtypePreset("Точка эвакуации", ObjectIcon.EVAC)
     )
     ObjectCategory.CIVILIAN -> listOf(
@@ -253,13 +313,17 @@ fun ObjectCategory.subtypePresets(): List<ObjectSubtypePreset> = when (this) {
         ObjectSubtypePreset("Санаторий / пионерлагерь", ObjectIcon.SANATORIUM),
         ObjectSubtypePreset("Храм / колокольня", ObjectIcon.CHURCH),
         ObjectSubtypePreset("Усадьба / памятник", ObjectIcon.CASTLE),
+        ObjectSubtypePreset("Обсерватория / купол", ObjectIcon.OBSERVATORY),
         ObjectSubtypePreset("ТЦ / универмаг", ObjectIcon.MALL),
         ObjectSubtypePreset("Стадион / спорткомплекс", ObjectIcon.STADIUM)
     )
     ObjectCategory.INFRASTRUCTURE -> listOf(
         ObjectSubtypePreset("Радиовышка / мачта", ObjectIcon.TOWER),
+        ObjectSubtypePreset("Спутниковая антенна", ObjectIcon.SATELLITE_DISH),
         ObjectSubtypePreset("Ретранслятор", ObjectIcon.ANTENNA),
+        ObjectSubtypePreset("Серверная / ЦОД", ObjectIcon.DATACENTER),
         ObjectSubtypePreset("КПП / периметр", ObjectIcon.CHECKPOINT),
+        ObjectSubtypePreset("Ограждение / периметр", ObjectIcon.PERIMETER),
         ObjectSubtypePreset("Трубопроводная эстакада", ObjectIcon.PIPELINE),
         ObjectSubtypePreset("Пожарная часть", ObjectIcon.FIRE)
     )
@@ -268,7 +332,9 @@ fun ObjectCategory.subtypePresets(): List<ObjectSubtypePreset> = when (this) {
         ObjectSubtypePreset("Вентшахта (ВШ)", ObjectIcon.VENT),
         ObjectSubtypePreset("Дренаж / ливневой коллектор", ObjectIcon.DRAINAGE),
         ObjectSubtypePreset("Катакомбы / каменоломня", ObjectIcon.CATACOMB),
-        ObjectSubtypePreset("Вестибюль / метрострой", ObjectIcon.METRO)
+        ObjectSubtypePreset("Вестибюль / метрострой", ObjectIcon.METRO),
+        ObjectSubtypePreset("Подземный паркинг", ObjectIcon.PARKING),
+        ObjectSubtypePreset("Скрытый лаз / тропа", ObjectIcon.TRAIL)
     )
     ObjectCategory.MILITARY -> listOf(
         ObjectSubtypePreset("Воинская часть / штаб", ObjectIcon.BARRACKS),
@@ -276,17 +342,22 @@ fun ObjectCategory.subtypePresets(): List<ObjectSubtypePreset> = when (this) {
         ObjectSubtypePreset("РЛС / узел связи", ObjectIcon.RADAR),
         ObjectSubtypePreset("Полигон / стрельбище", ObjectIcon.RANGE),
         ObjectSubtypePreset("Склад БК / арсенал", ObjectIcon.MUNITION),
-        ObjectSubtypePreset("Позиция ПВО / капонир", ObjectIcon.SEARCHLIGHT)
+        ObjectSubtypePreset("Позиция ПВО / капонир", ObjectIcon.SEARCHLIGHT),
+        ObjectSubtypePreset("Тревожный пост / КИПиА", ObjectIcon.ALARM_POST)
     )
     ObjectCategory.ENERGY -> listOf(
         ObjectSubtypePreset("Подстанция / ОРУ / ТП", ObjectIcon.SUBSTATION),
+        ObjectSubtypePreset("Трансформатор / ЩР", ObjectIcon.TRANSFORMER),
         ObjectSubtypePreset("ТЭЦ / котельная", ObjectIcon.BOILER),
+        ObjectSubtypePreset("Теплоузел / ИТП", ObjectIcon.BOILER_GAUGE),
         ObjectSubtypePreset("Градирня / дымовая труба", ObjectIcon.COOLING),
         ObjectSubtypePreset("ЛЭП / высоковольтная опора", ObjectIcon.POWER),
-        ObjectSubtypePreset("ДГУ / резервный генератор", ObjectIcon.GENERATOR)
+        ObjectSubtypePreset("ДГУ / резервный генератор", ObjectIcon.GENERATOR),
+        ObjectSubtypePreset("Реактор / спецблок", ObjectIcon.REACTOR)
     )
     ObjectCategory.MEDICAL -> listOf(
         ObjectSubtypePreset("Госпиталь / больница", ObjectIcon.HOSPITAL),
+        ObjectSubtypePreset("Амбулатория / медпункт", ObjectIcon.CLINIC),
         ObjectSubtypePreset("Морг / патанатомия", ObjectIcon.MORGUE),
         ObjectSubtypePreset("Биолаборатория", ObjectIcon.BIOHAZARD),
         ObjectSubtypePreset("Профилакторий / здравница", ObjectIcon.HOTEL)
@@ -295,24 +366,30 @@ fun ObjectCategory.subtypePresets(): List<ObjectSubtypePreset> = when (this) {
         ObjectSubtypePreset("Ж/Д депо / веерное", ObjectIcon.DEPOT),
         ObjectSubtypePreset("Ж/Д мост / виадук", ObjectIcon.BRIDGE_RAIL),
         ObjectSubtypePreset("Аэродром / ВПП / ангар", ObjectIcon.HANGAR),
+        ObjectSubtypePreset("Автопарк / АТП", ObjectIcon.BUS_DEPOT),
+        ObjectSubtypePreset("Автобаза / рембокс", ObjectIcon.TRUCK_YARD),
+        ObjectSubtypePreset("Отстойник техники", ObjectIcon.VEHICLE_GRAVEYARD),
         ObjectSubtypePreset("Причал / дебаркадер", ObjectIcon.PIER),
         ObjectSubtypePreset("Эстакада / путепровод", ObjectIcon.BRIDGE)
     )
     ObjectCategory.HYDRO -> listOf(
         ObjectSubtypePreset("Плотина / ГЭС / шлюз", ObjectIcon.DAM),
         ObjectSubtypePreset("Водозабор / насосная", ObjectIcon.WATER),
-        ObjectSubtypePreset("Резервуар / водонапорка", ObjectIcon.CISTERN),
+        ObjectSubtypePreset("Водонапорная башня", ObjectIcon.WATER_TOWER),
+        ObjectSubtypePreset("Резервуар / РВС", ObjectIcon.CISTERN),
         ObjectSubtypePreset("Маяк / гидропост", ObjectIcon.LIGHTHOUSE)
     )
     ObjectCategory.MINING -> listOf(
         ObjectSubtypePreset("Шахтный ствол / копёр", ObjectIcon.SHAFT),
         ObjectSubtypePreset("Открытый карьер / разрез", ObjectIcon.QUARRY),
         ObjectSubtypePreset("Рудник / штольня", ObjectIcon.MINE_CART),
-        ObjectSubtypePreset("Нефтяная вышка / скважина", ObjectIcon.OIL_RIG)
+        ObjectSubtypePreset("Нефтяная вышка / скважина", ObjectIcon.OIL_RIG),
+        ObjectSubtypePreset("Пост телеметрии", ObjectIcon.TELEMETRY)
     )
     ObjectCategory.RUINS -> listOf(
         ObjectSubtypePreset("Недострой / башенный кран", ObjectIcon.CRANE),
         ObjectSubtypePreset("Руины / развалины", ObjectIcon.RUINS),
+        ObjectSubtypePreset("Снос / демонтаж", ObjectIcon.DEMOLITION),
         ObjectSubtypePreset("Исторический монумент", ObjectIcon.MONUMENT),
         ObjectSubtypePreset("Тайник / схрон", ObjectIcon.STASH),
         ObjectSubtypePreset("Опасный / аварийный сектор", ObjectIcon.HAZARD)
@@ -376,14 +453,20 @@ fun normalizeZoneColor(raw: String?): String? {
 fun normalizeZoneStyle(raw: String?): ZoneStyle {
     return when (raw?.trim()?.uppercase()?.replace('-', '_')) {
         "DASHED" -> ZoneStyle.DASHED
+        "DENSE_DASH" -> ZoneStyle.DENSE_DASH
         "DOTTED" -> ZoneStyle.DOTTED
         "DASH_DOT" -> ZoneStyle.DASH_DOT
+        "MORSE" -> ZoneStyle.MORSE
         "LONG_DASH" -> ZoneStyle.LONG_DASH
         "DOUBLE_LINE", "DOUBLE" -> ZoneStyle.DOUBLE_LINE
+        "DOUBLE_DASHED" -> ZoneStyle.DOUBLE_DASHED
         "BOLD" -> ZoneStyle.BOLD
         "GLOW" -> ZoneStyle.GLOW
+        "NEON_DASH" -> ZoneStyle.NEON_DASH
         "OUTLINE" -> ZoneStyle.OUTLINE
         "DASHED_OUTLINE" -> ZoneStyle.DASHED_OUTLINE
+        "DOUBLE_OUTLINE" -> ZoneStyle.DOUBLE_OUTLINE
+        "GLOW_OUTLINE" -> ZoneStyle.GLOW_OUTLINE
         else -> ZoneStyle.SOLID
     }
 }
@@ -393,18 +476,33 @@ fun normalizeZonePattern(raw: String?, legacyHatched: Boolean = false): ZonePatt
         "NONE" -> ZonePattern.NONE
         "NO_FILL" -> ZonePattern.NO_FILL
         "HATCH" -> ZonePattern.HATCH
+        "REVERSE_HATCH" -> ZonePattern.REVERSE_HATCH
         "CROSS_HATCH" -> ZonePattern.CROSS_HATCH
         "GRID" -> ZonePattern.GRID
         "DOTS" -> ZonePattern.DOTS
+        "DENSE_DOTS" -> ZonePattern.DENSE_DOTS
         "VERTICAL" -> ZonePattern.VERTICAL
         "HORIZONTAL" -> ZonePattern.HORIZONTAL
+        "BRICK" -> ZonePattern.BRICK
+        "HEX_GRID" -> ZonePattern.HEX_GRID
+        "WAVES" -> ZonePattern.WAVES
+        "CHEVRONS" -> ZonePattern.CHEVRONS
         "HAZARD_STRIPES" -> ZonePattern.HAZARD_STRIPES
         else -> if (legacyHatched) ZonePattern.HATCH else ZonePattern.NONE
     }
 }
 
+fun normalizeBuildingState(raw: String?): BuildingState? {
+    val norm = raw?.trim()?.uppercase()?.replace('-', '_') ?: return null
+    if (norm.isEmpty()) return null
+    return BuildingState.entries.firstOrNull { it.name == norm }
+}
+
 fun ZoneStyle.isOutlineOnly(): Boolean =
-    this == ZoneStyle.OUTLINE || this == ZoneStyle.DASHED_OUTLINE
+    this == ZoneStyle.OUTLINE ||
+        this == ZoneStyle.DASHED_OUTLINE ||
+        this == ZoneStyle.DOUBLE_OUTLINE ||
+        this == ZoneStyle.GLOW_OUTLINE
 
 fun ReliabilityStatus.defaultZoneHex(): String = when (this) {
     ReliabilityStatus.VERIFIED -> "#5B9D72"
@@ -469,7 +567,8 @@ data class UrbexObject(
     val updatedAt: Long,
     val authorNodeId: String,
     val icon: ObjectIcon? = null,
-    val subtype: String? = null
+    val subtype: String? = null,
+    val buildingState: BuildingState? = null
 )
 
 fun UrbexObject.effectiveIcon(): ObjectIcon = icon ?: category.defaultIcon()
@@ -749,6 +848,7 @@ data class AppSettings(
     val showObjectLabels: Boolean = true,
     val showMapGrid: Boolean = true,
     val showCompassHud: Boolean = true,
+    val mapLoadAnimationEnabled: Boolean = true,
     val defaultObjectsView: ObjectsViewMode = ObjectsViewMode.CARDS,
     val autoCenterGps: Boolean = false,
     val keepScreenAwake: Boolean = false,

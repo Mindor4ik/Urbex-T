@@ -6,6 +6,7 @@ import com.urbext.domain.model.ArchiveItem
 import com.urbext.domain.model.ArchiveMediaType
 import com.urbext.domain.model.BaseArticle
 import com.urbext.domain.model.BaseSection
+import com.urbext.domain.model.BuildingState
 import com.urbext.domain.model.EntryDifficulty
 import com.urbext.domain.model.GeoPoint
 import com.urbext.domain.model.MapLayerMode
@@ -93,7 +94,8 @@ object SeedData {
                 zoneHatched = true,
                 createdAt = now - 432_000_000L,
                 updatedAt = now - 86_400_000L,
-                authorNodeId = "!94f1c208"
+                authorNodeId = "!94f1c208",
+                buildingState = BuildingState.GOOD_PRESERVED
             ),
             UrbexObject(
                 id = "obj-bunker-west",
@@ -117,7 +119,8 @@ object SeedData {
                 ),
                 createdAt = now - 259_200_000L,
                 updatedAt = now - 43_200_000L,
-                authorNodeId = "!a48f20c1"
+                authorNodeId = "!a48f20c1",
+                buildingState = BuildingState.FLOODED
             ),
             UrbexObject(
                 id = "obj-sanatorium",
@@ -140,7 +143,8 @@ object SeedData {
                 ),
                 createdAt = now - 604_800_000L,
                 updatedAt = now - 129_600_000L,
-                authorNodeId = "!3c08a91e"
+                authorNodeId = "!3c08a91e",
+                buildingState = BuildingState.DILAPIDATED
             ),
             UrbexObject(
                 id = "obj-substation",
@@ -172,7 +176,8 @@ object SeedData {
                 zoneHatched = true,
                 createdAt = now - 518_400_000L,
                 updatedAt = now - 21_600_000L,
-                authorNodeId = "!94f1c208"
+                authorNodeId = "!94f1c208",
+                buildingState = BuildingState.MOTHBALLED
             )
         )
 

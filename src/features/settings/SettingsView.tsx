@@ -929,6 +929,18 @@ export default function SettingsView({
                     onUpdateSettings({ ...settings, autoCenterGps: v, updatedAt: Date.now() })
                   }
                 />
+                <SettingToggleRow
+                  label="Анимация загрузки карты"
+                  desc="Показывает тактический радар-индикатор при открытии карты, смене слоя и загрузке спутниковых тайлов."
+                  checked={settings.mapLoadAnimationEnabled !== false}
+                  onChange={(v) =>
+                    onUpdateSettings({
+                      ...settings,
+                      mapLoadAnimationEnabled: v,
+                      updatedAt: Date.now(),
+                    })
+                  }
+                />
               </motion.section>
 
               <motion.section

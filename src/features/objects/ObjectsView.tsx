@@ -12,7 +12,6 @@ import {
   MapPin,
   Move,
   Pentagon,
-  Plus,
   Search,
   Trash2,
   ZoomIn,
@@ -28,6 +27,8 @@ import {
 } from '../../core/geo';
 import { tileEnterMotion } from '../../core/motion';
 import {
+  BUILDING_STATE_META,
+  BUILDING_STATE_ORDER,
   CATEGORY_LABELS,
   ENTRY_DIFFICULTY_LABELS,
   formatShortDate,
@@ -43,6 +44,7 @@ import {
   ZONE_STYLE_LABELS,
 } from '../../core/labels';
 import type {
+  BuildingState,
   CoordinateFormat,
   DbItemSource,
   GpsFix,
@@ -69,12 +71,12 @@ interface ObjectsViewProps {
   selectedObjectId: string | null;
   onSelectObject: (id: string | null) => void;
   onFocusObjectOnMap?: (obj: UrbexObject) => void;
-  onCreateNew: () => void;
   onEditObject: (obj: UrbexObject) => void;
   onEditZoneOnMap: (obj: UrbexObject) => void;
   onMovePointOnMap?: (obj: UrbexObject) => void;
   onDeleteObject: (id: string) => Promise<void>;
   onUpdateStatus: (obj: UrbexObject, status: ReliabilityStatus) => Promise<void>;
+  onUpdateBuildingState?: (obj: UrbexObject, buildingState: BuildingState | undefined) => Promise<void>;
 }
 
 const STATUS_FILTERS: Array<{ id: 'all' | ReliabilityStatus; label: string }> = [
@@ -105,12 +107,12 @@ export default function ObjectsView({
   selectedObjectId,
   onSelectObject,
   onFocusObjectOnMap,
-  onCreateNew,
   onEditObject,
   onEditZoneOnMap,
   onMovePointOnMap,
   onDeleteObject,
   onUpdateStatus,
+  onUpdateBuildingState,
 }: ObjectsViewProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ReliabilityStatus>('all');
@@ -136,6 +138,9 @@ export default function ObjectsView({
       return (
         obj.title.toLowerCase().includes(q) ||
         (obj.subtype?.toLowerCase().includes(q) ?? false) ||
+        (obj.buildingState
+          ? BUILDING_STATE_META[obj.buildingState].label.toLowerCase().includes(q)
+          : false) ||
         obj.description.toLowerCase().includes(q) ||
         obj.accessNotes.toLowerCase().includes(q)
       );
@@ -367,6 +372,18 @@ export default function ObjectsView({
               </span>
               <span className="text-[#6B7771]" aria-hidden="true">·</span>
               <span className="text-[#98A49E]">{OBJECT_ICON_META[getEffectiveObjectIcon(activeObj)].label}</span>
+              {activeObj.buildingState && (
+                <>
+                  <span className="text-[#6B7771]" aria-hidden="true">·</span>
+                  <span className={`inline-flex items-center gap-1.5 font-medium ${BUILDING_STATE_META[activeObj.buildingState].textClass}`}>
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: BUILDING_STATE_META[activeObj.buildingState].colorHex }}
+                    />
+                    <span>{BUILDING_STATE_META[activeObj.buildingState].label}</span>
+                  </span>
+                </>
+              )}
               <span className="text-[#6B7771]" aria-hidden="true">·</span>
               <span className="text-[#98A49E] font-mono tabular-nums">
                 Обновлён {formatShortDate(activeObj.updatedAt)}
@@ -598,33 +615,81 @@ export default function ObjectsView({
                 );
               })()}
 
-              <div className="space-y-1.5">
-                {editorEnabled ? (
-                  <UrbexSelect
-                    label="Статус достоверности"
-                    value={activeObj.status}
-                    onChange={(st) => void onUpdateStatus(activeObj, st)}
-                    options={(
-                      ['verified', 'unverified', 'contested', 'hazardous'] as ReliabilityStatus[]
-                    ).map((st) => ({
-                      value: st,
-                      label: STATUS_META[st].label,
-                      dotColor: STATUS_META[st].colorHex,
-                    }))}
-                  />
-                ) : (
-                  <>
-                    <div className="text-xs font-medium text-[#98A49E]">
-                      Статус достоверности
-                    </div>
-                    <div className="px-3 py-2 rounded-lg bg-[#0C0F0E] border border-[#252E2A] text-xs font-medium text-[#E6EBE8] inline-flex items-center gap-1.5">
-                      <span style={{ color: STATUS_META[activeObj.status].colorHex }}>
-                        {STATUS_META[activeObj.status].glyph}
-                      </span>
-                      <span>{STATUS_META[activeObj.status].label}</span>
-                    </div>
-                  </>
-                )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1.5">
+                  {editorEnabled ? (
+                    <UrbexSelect
+                      label="Статус достоверности"
+                      value={activeObj.status}
+                      onChange={(st) => void onUpdateStatus(activeObj, st)}
+                      options={(
+                        ['verified', 'unverified', 'contested', 'hazardous'] as ReliabilityStatus[]
+                      ).map((st) => ({
+                        value: st,
+                        label: STATUS_META[st].label,
+                        dotColor: STATUS_META[st].colorHex,
+                      }))}
+                    />
+                  ) : (
+                    <>
+                      <div className="text-xs font-medium text-[#98A49E]">
+                        Статус достоверности
+                      </div>
+                      <div className="w-full px-3 py-2 rounded-lg bg-[#0C0F0E] border border-[#252E2A] text-xs font-medium text-[#E6EBE8] inline-flex items-center gap-1.5">
+                        <span style={{ color: STATUS_META[activeObj.status].colorHex }}>
+                          {STATUS_META[activeObj.status].glyph}
+                        </span>
+                        <span className="truncate">{STATUS_META[activeObj.status].label}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  {editorEnabled && onUpdateBuildingState ? (
+                    <UrbexSelect
+                      label="Состояние здания"
+                      value={activeObj.buildingState ?? ''}
+                      onChange={(val) =>
+                        void onUpdateBuildingState(
+                          activeObj,
+                          val ? (val as BuildingState) : undefined
+                        )
+                      }
+                      options={[
+                        { value: '', label: 'Не указано' },
+                        ...BUILDING_STATE_ORDER.map((bs) => ({
+                          value: bs,
+                          label: BUILDING_STATE_META[bs].label,
+                          dotColor: BUILDING_STATE_META[bs].colorHex,
+                        })),
+                      ]}
+                    />
+                  ) : (
+                    <>
+                      <div className="text-xs font-medium text-[#98A49E]">
+                        Состояние здания
+                      </div>
+                      <div className="w-full px-3 py-2 rounded-lg bg-[#0C0F0E] border border-[#252E2A] text-xs font-medium text-[#E6EBE8] inline-flex items-center gap-1.5">
+                        {activeObj.buildingState ? (
+                          <>
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: BUILDING_STATE_META[activeObj.buildingState].colorHex,
+                              }}
+                            />
+                            <span className={`truncate ${BUILDING_STATE_META[activeObj.buildingState].textClass}`}>
+                              {BUILDING_STATE_META[activeObj.buildingState].label}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[#6B7771]">Не указано</span>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -680,6 +745,20 @@ export default function ObjectsView({
                   <div>
                     <div className="text-[#6B7771] mb-0.5">Этажи / глубина</div>
                     <div className="text-[#E6EBE8] font-medium">{activeObj.floorsOrDepth}</div>
+                  </div>
+                )}
+                {activeObj.buildingState && (
+                  <div className="col-span-2 sm:col-span-3">
+                    <div className="text-[#6B7771] mb-0.5">Состояние здания</div>
+                    <div className="inline-flex items-center gap-1.5 font-medium">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: BUILDING_STATE_META[activeObj.buildingState].colorHex }}
+                      />
+                      <span className={BUILDING_STATE_META[activeObj.buildingState].textClass}>
+                        {BUILDING_STATE_META[activeObj.buildingState].label}
+                      </span>
+                    </div>
                   </div>
                 )}
               </div>
@@ -767,30 +846,32 @@ export default function ObjectsView({
           transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           className="space-y-2.5 sm:space-y-3.5"
         >
-          {/* Search, View Mode Switcher, Create CTA & Status Filter */}
+          {/* Search, View Mode Switcher & Status Filter */}
           <motion.div
             {...tileEnterMotion(0, 8)}
-            className="bg-[#131816] border border-[#252E2A] rounded-xl p-2 sm:p-2.5 space-y-2"
+            className="bg-[#131816] border border-[#252E2A] rounded-xl p-2 sm:p-2.5 space-y-1.5"
           >
-            <div className="flex flex-col [@media(orientation:landscape)_and_(min-width:560px)]:flex-row [@media(orientation:landscape)_and_(min-width:560px)]:items-center gap-2">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-4 h-4 text-[#6B7771] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  aria-label="Поиск объектов по названию и заметкам"
-                  placeholder="Поиск по названию, описанию, подходу..."
-                  className="w-full h-9 lg:h-10 pl-8 pr-3 rounded-lg bg-[#0C0F0E] border border-[#252E2A] text-xs sm:text-sm text-[#E6EBE8] placeholder:text-[#6B7771] focus:outline-none focus:border-[#5B9D72]"
-                />
-              </div>
+            {/* Row 1: Search Input */}
+            <div className="relative w-full">
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#6B7771] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Поиск объектов по названию и заметкам"
+                placeholder="Поиск по названию, подходу..."
+                className="w-full h-[34px] sm:h-9 pl-8 pr-2.5 rounded-lg bg-[#0C0F0E] border border-[#252E2A] text-xs sm:text-sm text-[#E6EBE8] placeholder:text-[#6B7771] focus:outline-none focus:border-[#5B9D72]"
+              />
+            </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0">
+            {/* Row 2 (Desktop combines View + Status + Count; Mobile splits View+Count and full-width Status) */}
+            <div className="flex flex-col md:flex-row md:items-center gap-1.5">
+              <div className="flex items-center justify-between gap-1.5 shrink-0">
                 {/* 3-Mode View Selector: Список / Компакт / Карточки */}
                 <div
                   role="group"
                   aria-label="Режим отображения объектов"
-                  className="flex items-center gap-0.5 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A]"
+                  className="flex-1 md:flex-none flex items-center gap-0.5 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A]"
                 >
                   {VIEW_MODES.map((m) => {
                     const Icon = m.icon;
@@ -802,7 +883,7 @@ export default function ObjectsView({
                         type="button"
                         onClick={() => setViewMode(m.id)}
                         aria-pressed={active}
-                        className={`relative min-h-[30px] lg:min-h-[34px] px-2 lg:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap flex items-center gap-1 transition-colors ${
+                        className={`relative flex-1 md:flex-none min-h-[28px] px-2 lg:px-2.5 py-0.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1 transition-colors ${
                           active
                             ? 'text-[#E6EBE8]'
                             : 'text-[#98A49E] hover:text-[#E6EBE8]'
@@ -815,60 +896,57 @@ export default function ObjectsView({
                             className="absolute inset-0 rounded-md bg-[#1A201E] border border-[#5B9D72]"
                           />
                         )}
-                        <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                        <Icon className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                         <span className="relative z-10">{m.label}</span>
                       </motion.button>
                     );
                   })}
                 </div>
 
-                {editorEnabled && (
-                  <motion.button
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.96 }}
-                    type="button"
-                    onClick={onCreateNew}
-                    className="min-h-[36px] lg:min-h-[40px] px-3 lg:px-4 py-1.5 rounded-lg bg-[#5B9D72] text-[#0C0F0E] text-xs sm:text-sm font-semibold hover:bg-[#6DB386] transition-colors flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    <span className="lg:hidden">Объект</span>
-                    <span className="hidden lg:inline">Добавить объект</span>
-                  </motion.button>
-                )}
+                <span
+                  aria-label={`Найдено объектов: ${filtered.length}`}
+                  className="md:hidden min-w-[28px] h-[30px] inline-flex items-center justify-center rounded-lg bg-[#0C0F0E] border border-[#252E2A] px-2 text-[11px] font-mono tabular-nums text-[#98A49E] shrink-0"
+                >
+                  {filtered.length}
+                </span>
               </div>
-            </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A] overflow-x-auto max-w-full">
-                {STATUS_FILTERS.map((f) => {
-                  const active = statusFilter === f.id;
-                  return (
-                    <motion.button
-                      key={f.id}
-                      whileTap={{ scale: 0.96 }}
-                      type="button"
-                      onClick={() => setStatusFilter(f.id)}
-                      className={`relative min-h-[28px] lg:min-h-[32px] px-2.5 py-0.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                        active
-                          ? 'text-[#E6EBE8]'
-                          : 'text-[#98A49E] hover:text-[#E6EBE8]'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="objects-status-filter"
-                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                          className="absolute inset-0 rounded-md bg-[#1A201E] border border-[#323E39]"
-                        />
-                      )}
-                      <span className="relative z-10">{f.label}</span>
-                    </motion.button>
-                  );
-                })}
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <div className="w-full md:flex-1 flex items-center gap-1 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A] overflow-x-auto">
+                  {STATUS_FILTERS.map((f) => {
+                    const active = statusFilter === f.id;
+                    return (
+                      <motion.button
+                        key={f.id}
+                        whileTap={{ scale: 0.96 }}
+                        type="button"
+                        onClick={() => setStatusFilter(f.id)}
+                        className={`relative min-h-[26px] px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          active
+                            ? 'text-[#E6EBE8]'
+                            : 'text-[#98A49E] hover:text-[#E6EBE8]'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="objects-status-filter"
+                            transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                            className="absolute inset-0 rounded-md bg-[#1A201E] border border-[#323E39]"
+                          />
+                        )}
+                        <span className="relative z-10">{f.label}</span>
+                      </motion.button>
+                    );
+                  })}
+                </div>
+
+                <span
+                  aria-label={`Найдено объектов: ${filtered.length}`}
+                  className="hidden md:inline-flex min-w-[30px] h-[30px] items-center justify-center rounded-lg bg-[#0C0F0E] border border-[#252E2A] px-2 text-[11px] font-mono tabular-nums text-[#98A49E] shrink-0"
+                >
+                  {filtered.length}
+                </span>
               </div>
-              <span className="text-[11px] font-mono tabular-nums text-[#6B7771] shrink-0 px-1">
-                {filtered.length}
-              </span>
             </div>
           </motion.div>
 
@@ -1052,6 +1130,17 @@ export default function ObjectsView({
                         <h3 className="text-xs sm:text-sm font-semibold text-[#E6EBE8] truncate mt-0.5">
                           {obj.title}
                         </h3>
+                        {obj.buildingState && (
+                          <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: BUILDING_STATE_META[obj.buildingState].colorHex }}
+                            />
+                            <span className={BUILDING_STATE_META[obj.buildingState].textClass}>
+                              {BUILDING_STATE_META[obj.buildingState].label}
+                            </span>
+                          </div>
+                        )}
                         <p className="text-[11px] sm:text-xs text-[#98A49E] line-clamp-1 mt-0.5">
                           {obj.description}
                         </p>
@@ -1202,6 +1291,17 @@ export default function ObjectsView({
                         <h3 className="text-sm sm:text-base font-semibold text-[#E6EBE8] leading-snug line-clamp-1">
                           {obj.title}
                         </h3>
+                        {obj.buildingState && (
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-medium">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: BUILDING_STATE_META[obj.buildingState].colorHex }}
+                            />
+                            <span className={BUILDING_STATE_META[obj.buildingState].textClass}>
+                              {BUILDING_STATE_META[obj.buildingState].label}
+                            </span>
+                          </div>
+                        )}
                         <p className="text-xs text-[#98A49E] line-clamp-2 leading-relaxed">
                           {obj.description}
                         </p>

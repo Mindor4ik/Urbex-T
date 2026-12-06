@@ -66,19 +66,27 @@ export function createZonePatternFill(
   colorHex: string,
   pattern: ZonePattern
 ): CanvasPattern | null {
-  if (pattern === 'none' || typeof document === 'undefined') return null;
+  if (pattern === 'none' || pattern === 'no_fill' || typeof document === 'undefined') return null;
   const cacheKey = `${pattern}:${colorHex}`;
   let tile = PATTERN_TILE_CACHE.get(cacheKey);
   if (!tile) {
     tile = document.createElement('canvas');
     const size =
-      pattern === 'hazard_stripes'
+      pattern === 'hazard_stripes' || pattern === 'brick' || pattern === 'waves'
         ? 16
-        : pattern === 'dots' || pattern === 'grid'
-          ? 12
-          : 10;
+        : pattern === 'hex_grid'
+          ? 18
+          : pattern === 'chevrons'
+            ? 14
+            : pattern === 'dots' || pattern === 'grid'
+              ? 12
+              : pattern === 'dense_dots'
+                ? 8
+                : 10;
     tile.width = size;
-    tile.height = size;
+    tile.height = pattern === 'hex_grid' ? 16 : size;
+    const w = tile.width;
+    const h = tile.height;
     const tctx = tile.getContext('2d');
     if (!tctx) return null;
     tctx.strokeStyle = colorHex;
@@ -89,69 +97,132 @@ export function createZonePatternFill(
       tctx.beginPath();
       tctx.moveTo(-2, 2);
       tctx.lineTo(2, -2);
-      tctx.moveTo(-2, size + 2);
-      tctx.lineTo(size + 2, -2);
-      tctx.moveTo(size - 2, size + 2);
-      tctx.lineTo(size + 2, size - 2);
+      tctx.moveTo(-2, h + 2);
+      tctx.lineTo(w + 2, -2);
+      tctx.moveTo(w - 2, h + 2);
+      tctx.lineTo(w + 2, h - 2);
+      tctx.stroke();
+    } else if (pattern === 'reverse_hatch') {
+      tctx.lineWidth = 1.6;
+      tctx.beginPath();
+      tctx.moveTo(-2, h - 2);
+      tctx.lineTo(2, h + 2);
+      tctx.moveTo(-2, -2);
+      tctx.lineTo(w + 2, h + 2);
+      tctx.moveTo(w - 2, -2);
+      tctx.lineTo(w + 2, 2);
       tctx.stroke();
     } else if (pattern === 'cross_hatch') {
       tctx.lineWidth = 1.4;
       tctx.beginPath();
       tctx.moveTo(-2, 2);
       tctx.lineTo(2, -2);
-      tctx.moveTo(-2, size + 2);
-      tctx.lineTo(size + 2, -2);
-      tctx.moveTo(size - 2, size + 2);
-      tctx.lineTo(size + 2, size - 2);
-      tctx.moveTo(-2, size - 2);
-      tctx.lineTo(2, size + 2);
+      tctx.moveTo(-2, h + 2);
+      tctx.lineTo(w + 2, -2);
+      tctx.moveTo(w - 2, h + 2);
+      tctx.lineTo(w + 2, h - 2);
+      tctx.moveTo(-2, h - 2);
+      tctx.lineTo(2, h + 2);
       tctx.moveTo(-2, -2);
-      tctx.lineTo(size + 2, size + 2);
-      tctx.moveTo(size - 2, -2);
-      tctx.lineTo(size + 2, 2);
+      tctx.lineTo(w + 2, h + 2);
+      tctx.moveTo(w - 2, -2);
+      tctx.lineTo(w + 2, 2);
       tctx.stroke();
     } else if (pattern === 'grid') {
       tctx.lineWidth = 1.25;
       tctx.beginPath();
       tctx.moveTo(0.5, 0);
-      tctx.lineTo(0.5, size);
+      tctx.lineTo(0.5, h);
       tctx.moveTo(0, 0.5);
-      tctx.lineTo(size, 0.5);
+      tctx.lineTo(w, 0.5);
       tctx.stroke();
     } else if (pattern === 'dots') {
       tctx.beginPath();
       tctx.arc(3, 3, 1.6, 0, Math.PI * 2);
       tctx.arc(9, 9, 1.6, 0, Math.PI * 2);
       tctx.fill();
+    } else if (pattern === 'dense_dots') {
+      tctx.beginPath();
+      tctx.arc(2, 2, 1.25, 0, Math.PI * 2);
+      tctx.arc(6, 6, 1.25, 0, Math.PI * 2);
+      tctx.fill();
     } else if (pattern === 'vertical') {
       tctx.lineWidth = 1.6;
       tctx.beginPath();
       tctx.moveTo(2.5, 0);
-      tctx.lineTo(2.5, size);
+      tctx.lineTo(2.5, h);
       tctx.moveTo(7.5, 0);
-      tctx.lineTo(7.5, size);
+      tctx.lineTo(7.5, h);
       tctx.stroke();
     } else if (pattern === 'horizontal') {
       tctx.lineWidth = 1.6;
       tctx.beginPath();
       tctx.moveTo(0, 2.5);
-      tctx.lineTo(size, 2.5);
+      tctx.lineTo(w, 2.5);
       tctx.moveTo(0, 7.5);
-      tctx.lineTo(size, 7.5);
+      tctx.lineTo(w, 7.5);
+      tctx.stroke();
+    } else if (pattern === 'brick') {
+      tctx.lineWidth = 1.2;
+      tctx.beginPath();
+      tctx.moveTo(0, 0.5);
+      tctx.lineTo(w, 0.5);
+      tctx.moveTo(0, 8.5);
+      tctx.lineTo(w, 8.5);
+      tctx.moveTo(4.5, 0);
+      tctx.lineTo(4.5, 8.5);
+      tctx.moveTo(12.5, 8.5);
+      tctx.lineTo(12.5, h);
+      tctx.stroke();
+    } else if (pattern === 'hex_grid') {
+      tctx.lineWidth = 1.2;
+      tctx.beginPath();
+      tctx.moveTo(0, 8);
+      tctx.lineTo(3, 8);
+      tctx.lineTo(6, 0);
+      tctx.lineTo(12, 0);
+      tctx.lineTo(15, 8);
+      tctx.lineTo(18, 8);
+      tctx.moveTo(3, 8);
+      tctx.lineTo(6, 16);
+      tctx.lineTo(12, 16);
+      tctx.lineTo(15, 8);
+      tctx.stroke();
+    } else if (pattern === 'waves') {
+      tctx.lineWidth = 1.3;
+      tctx.lineCap = 'round';
+      [4, 12].forEach((y) => {
+        tctx.beginPath();
+        tctx.moveTo(0, y);
+        tctx.quadraticCurveTo(4, y - 3, 8, y);
+        tctx.quadraticCurveTo(12, y + 3, 16, y);
+        tctx.stroke();
+      });
+    } else if (pattern === 'chevrons') {
+      tctx.lineWidth = 1.3;
+      tctx.lineCap = 'round';
+      tctx.lineJoin = 'round';
+      tctx.beginPath();
+      tctx.moveTo(1.5, 2);
+      tctx.lineTo(6, 7);
+      tctx.lineTo(1.5, 12);
+      tctx.moveTo(8.5, 2);
+      tctx.lineTo(13, 7);
+      tctx.lineTo(8.5, 12);
       tctx.stroke();
     } else if (pattern === 'hazard_stripes') {
       tctx.lineWidth = 4.6;
       tctx.beginPath();
       tctx.moveTo(-4, 4);
       tctx.lineTo(4, -4);
-      tctx.moveTo(-4, size + 4);
-      tctx.lineTo(size + 4, -4);
-      tctx.moveTo(size - 4, size + 4);
-      tctx.lineTo(size + 4, size - 4);
+      tctx.moveTo(-4, h + 4);
+      tctx.lineTo(w + 4, -4);
+      tctx.moveTo(w - 4, h + 4);
+      tctx.lineTo(w + 4, h - 4);
       tctx.stroke();
     }
 
-    if (PATTERN_TILE_CACHE.size >= 96) {
+    if (PATTERN_TILE_CACHE.size >= 140) {
       const oldest = PATTERN_TILE_CACHE.keys().next().value;
       if (oldest) PATTERN_TILE_CACHE.delete(oldest);
     }
@@ -203,8 +274,13 @@ export function drawStyledZonePolygon(
   }
 
   ctx.lineJoin = 'round';
-  if (opts.style === 'glow') {
-    ctx.setLineDash([]);
+  if (opts.style === 'glow' || opts.style === 'glow_outline' || opts.style === 'neon_dash') {
+    if (opts.style === 'neon_dash') {
+      ctx.setLineDash([10, 5]);
+      ctx.lineCap = 'round';
+    } else {
+      ctx.setLineDash([]);
+    }
     ctx.globalAlpha = opts.strokeAlpha * 0.34;
     ctx.strokeStyle = opts.colorHex;
     ctx.lineWidth = opts.lineWidth * 3.4;
@@ -213,8 +289,16 @@ export function drawStyledZonePolygon(
     ctx.globalAlpha = opts.strokeAlpha;
     ctx.lineWidth = opts.lineWidth * 1.25;
     ctx.stroke();
-  } else if (opts.style === 'double_line') {
-    ctx.setLineDash([]);
+  } else if (
+    opts.style === 'double_line' ||
+    opts.style === 'double_outline' ||
+    opts.style === 'double_dashed'
+  ) {
+    if (opts.style === 'double_dashed') {
+      ctx.setLineDash([9, 5]);
+    } else {
+      ctx.setLineDash([]);
+    }
     ctx.globalAlpha = opts.strokeAlpha;
     ctx.strokeStyle = opts.colorHex;
     ctx.lineWidth = opts.lineWidth * 2.2;
@@ -230,11 +314,16 @@ export function drawStyledZonePolygon(
     ctx.lineWidth = opts.style === 'bold' ? opts.lineWidth * 1.85 : opts.lineWidth;
     if (opts.style === 'dashed' || opts.style === 'dashed_outline') {
       ctx.setLineDash([9, 5]);
+    } else if (opts.style === 'dense_dash') {
+      ctx.setLineDash([4.5, 3]);
     } else if (opts.style === 'dotted') {
       ctx.setLineDash([2.5, 4.5]);
       ctx.lineCap = 'round';
     } else if (opts.style === 'dash_dot') {
       ctx.setLineDash([12, 4, 2.5, 4]);
+      ctx.lineCap = 'round';
+    } else if (opts.style === 'morse') {
+      ctx.setLineDash([12, 3.5, 2.5, 3.5, 2.5, 3.5]);
       ctx.lineCap = 'round';
     } else if (opts.style === 'long_dash') {
       ctx.setLineDash([18, 7]);

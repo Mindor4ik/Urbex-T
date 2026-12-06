@@ -101,6 +101,7 @@ function normalizeSettings(loadedSettings: AppSettings): AppSettings {
     showObjectLabels: loadedSettings.showObjectLabels ?? true,
     showMapGrid: loadedSettings.showMapGrid ?? true,
     showCompassHud: loadedSettings.showCompassHud ?? true,
+    mapLoadAnimationEnabled: loadedSettings.mapLoadAnimationEnabled ?? true,
     defaultObjectsView: loadedSettings.defaultObjectsView ?? 'cards',
     autoCenterGps: loadedSettings.autoCenterGps ?? false,
     keepScreenAwake: loadedSettings.keepScreenAwake ?? false,

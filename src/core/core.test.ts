@@ -235,10 +235,11 @@ test('geo: computes polygon zone area, perimeter, hit-testing, circle, and simpl
   assert.equal(simplified.length, 3);
 });
 
-test('urbexdb: preserves PDA mode and orientation settings across export and import', () => {
+test('urbexdb: preserves PDA mode, orientation, and mapLoadAnimationEnabled across export and import', () => {
   const payload = makeSamplePayload();
   payload.settings.pdaModeEnabled = true;
   payload.settings.pdaOrientation = 'landscape';
+  payload.settings.mapLoadAnimationEnabled = false;
   payload.settings.updatedAt = 8000;
 
   const serialized = serializeUrbexDb(payload, '!a1b2c3d4', 9000);
@@ -247,12 +248,14 @@ test('urbexdb: preserves PDA mode and orientation settings across export and imp
   if (parsed.ok) {
     assert.equal(parsed.bundle.payload.settings.pdaModeEnabled, true);
     assert.equal(parsed.bundle.payload.settings.pdaOrientation, 'landscape');
+    assert.equal(parsed.bundle.payload.settings.mapLoadAnimationEnabled, false);
   }
 
   const current = makeSamplePayload();
   const merged = mergeUrbexDbPayloads(current, payload, 'keep_newer');
   assert.equal(merged.payload.settings.pdaModeEnabled, true);
   assert.equal(merged.payload.settings.pdaOrientation, 'landscape');
+  assert.equal(merged.payload.settings.mapLoadAnimationEnabled, false);
 });
 
 test('urbexdb: parses manual code template and normalizes Android photoUri compatibility', async () => {
@@ -296,7 +299,7 @@ test('urbexdb: parses manual code template and normalizes Android photoUri compa
   }
 });
 
-test('labels: normalizes zone colors, 10 zone styles, 8 zone patterns, and legacy zoneHatched compatibility', async () => {
+test('labels: normalizes zone colors, 16 zone styles, 15 zone patterns, and legacy zoneHatched compatibility', async () => {
   const {
     ZONE_COLOR_PRESETS,
     ZONE_PATTERN_LABELS,
@@ -306,12 +309,13 @@ test('labels: normalizes zone colors, 10 zone styles, 8 zone patterns, and legac
     getEffectiveZoneColor,
     getEffectiveZonePattern,
     getObjectPhotos,
+    isOutlineOnlyZoneStyle,
     normalizeZoneColor,
     normalizeZonePattern,
     normalizeZoneStyle,
   } = await import('./labels');
 
-  assert.equal(ZONE_STYLE_ORDER.length, 10);
+  assert.equal(ZONE_STYLE_ORDER.length, 16);
   for (const st of ZONE_STYLE_ORDER) {
     assert.ok(ZONE_STYLE_LABELS[st]?.length > 0);
     assert.equal(normalizeZoneStyle(st.toUpperCase()), st);
@@ -320,10 +324,17 @@ test('labels: normalizes zone colors, 10 zone styles, 8 zone patterns, and legac
   assert.equal(normalizeZoneStyle('LONG-DASH'), 'long_dash');
   assert.equal(normalizeZoneStyle('double'), 'double_line');
   assert.equal(normalizeZoneStyle('dashed-outline'), 'dashed_outline');
+  assert.equal(normalizeZoneStyle('double-dashed'), 'double_dashed');
+  assert.equal(normalizeZoneStyle('glow-outline'), 'glow_outline');
   assert.equal(normalizeZoneStyle('DOTTED'), 'dotted');
   assert.equal(normalizeZoneStyle('unknown'), 'solid');
+  assert.equal(isOutlineOnlyZoneStyle('outline'), true);
+  assert.equal(isOutlineOnlyZoneStyle('dashed_outline'), true);
+  assert.equal(isOutlineOnlyZoneStyle('double_outline'), true);
+  assert.equal(isOutlineOnlyZoneStyle('glow_outline'), true);
+  assert.equal(isOutlineOnlyZoneStyle('double_dashed'), false);
 
-  assert.equal(ZONE_PATTERN_ORDER.length, 9);
+  assert.equal(ZONE_PATTERN_ORDER.length, 15);
   for (const pat of ZONE_PATTERN_ORDER) {
     assert.ok(ZONE_PATTERN_LABELS[pat]?.length > 0);
     assert.equal(normalizeZonePattern(pat.toUpperCase()), pat);
@@ -332,6 +343,8 @@ test('labels: normalizes zone colors, 10 zone styles, 8 zone patterns, and legac
   assert.equal(ZONE_PATTERN_LABELS.no_fill, 'Без заливки');
   assert.equal(normalizeZonePattern('cross-hatch'), 'cross_hatch');
   assert.equal(normalizeZonePattern('hazard-stripes'), 'hazard_stripes');
+  assert.equal(normalizeZonePattern('hex-grid'), 'hex_grid');
+  assert.equal(normalizeZonePattern('reverse-hatch'), 'reverse_hatch');
   assert.equal(normalizeZonePattern(undefined, true), 'hatch');
   assert.equal(normalizeZonePattern(undefined, false), 'none');
   assert.equal(getEffectiveZonePattern({ zonePattern: undefined, zoneHatched: true }), 'hatch');
@@ -661,7 +674,7 @@ test('geo: offsetCoordinate moves coordinates accurately and translateZone shift
   assert.equal(translateZone(undefined, dLat, dLon), undefined);
 });
 
-test('labels & urbexdb: normalizes 72 object icons, 12 structure categories, subtype presets, and roundtrips .urbexdb', async () => {
+test('labels & urbexdb: normalizes 96 object icons, 12 structure categories, subtype presets, and roundtrips .urbexdb', async () => {
   const {
     CATEGORY_LABELS,
     CATEGORY_DEFAULT_ICON,
@@ -674,7 +687,7 @@ test('labels & urbexdb: normalizes 72 object icons, 12 structure categories, sub
     normalizeObjectSubtype,
   } = await import('./labels');
 
-  assert.equal(OBJECT_ICONS.length, 72);
+  assert.equal(OBJECT_ICONS.length, 96);
   for (const id of OBJECT_ICONS) {
     assert.ok(OBJECT_ICON_META[id]?.label.length > 0);
   }
@@ -683,7 +696,7 @@ test('labels & urbexdb: normalizes 72 object icons, 12 structure categories, sub
   for (const cat of categoryKeys) {
     assert.ok(CATEGORY_LABELS[cat].length > 0);
     assert.ok(OBJECT_ICON_META[CATEGORY_DEFAULT_ICON[cat]]?.label.length > 0);
-    assert.ok(CATEGORY_SUBTYPES[cat].length >= 4);
+    assert.ok(CATEGORY_SUBTYPES[cat].length >= 5);
     for (const preset of CATEGORY_SUBTYPES[cat]) {
       assert.ok(preset.label.trim().length > 0);
       assert.ok(OBJECT_ICON_META[preset.icon]?.label.length > 0);
@@ -694,6 +707,9 @@ test('labels & urbexdb: normalizes 72 object icons, 12 structure categories, sub
   assert.equal(normalizeObjectCategory('unknown_cat'), 'industrial');
   assert.equal(normalizeObjectIcon('  RADIATION '), 'radiation');
   assert.equal(normalizeObjectIcon('  SILO '), 'silo');
+  assert.equal(normalizeObjectIcon('  WATER-TOWER '), 'water_tower');
+  assert.equal(normalizeObjectIcon('  SIREN '), 'siren');
+  assert.equal(normalizeObjectIcon('  ALARM-POST '), 'alarm_post');
   assert.equal(normalizeObjectIcon('  SUB-STATION '), undefined);
   assert.equal(normalizeObjectIcon('bridge-rail'), 'bridge_rail');
   assert.equal(normalizeObjectIcon('  CATACOMB '), 'catacomb');
@@ -853,4 +869,68 @@ test('map zoneRenderUtils: filters hidden/invalid zones, resolves draft colors, 
   });
 });
 
+test('labels & urbexdb: normalizes 16 BuildingState statuses and roundtrips .urbexdb safely', async () => {
+  const {
+    BUILDING_STATE_META,
+    BUILDING_STATE_ORDER,
+    normalizeBuildingState,
+  } = await import('./labels');
+
+  assert.equal(BUILDING_STATE_ORDER.length, 16);
+  for (const state of BUILDING_STATE_ORDER) {
+    assert.ok(BUILDING_STATE_META[state]?.label.length > 0);
+    assert.match(BUILDING_STATE_META[state].colorHex, /^#[0-9A-F]{6}$/i);
+    assert.equal(normalizeBuildingState(state.toUpperCase()), state);
+  }
+  assert.equal(normalizeBuildingState('mothballed'), 'mothballed');
+  assert.equal(normalizeBuildingState('partially-damaged'), 'partially_damaged');
+  assert.equal(normalizeBuildingState('  UNDER-DEMOLITION '), 'under_demolition');
+  assert.equal(normalizeBuildingState(''), undefined);
+  assert.equal(normalizeBuildingState('unknown-state'), undefined);
+
+  const manualJson = JSON.stringify({
+    manifest: { format: 'urbex-t-db', version: '1.0.0', checksum: 'manual' },
+    payload: {
+      objects: [
+        {
+          id: 'bs-1',
+          title: 'Корпус на консервации',
+          lat: 55.75,
+          lon: 37.62,
+          buildingState: 'MOTHBALLED',
+        },
+        {
+          id: 'bs-2',
+          title: 'Аварийный цех (дефис)',
+          lat: 55.76,
+          lon: 37.63,
+          buildingState: 'abandoned-solid',
+        },
+        {
+          id: 'bs-3',
+          title: 'Старый объект без статуса здания',
+          lat: 55.77,
+          lon: 37.64,
+        },
+      ],
+    },
+  });
+
+  const parsed = parseAndVerifyUrbexDb(manualJson);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.bundle.payload.objects[0].buildingState, 'mothballed');
+    assert.equal(parsed.bundle.payload.objects[1].buildingState, 'abandoned_solid');
+    assert.equal(parsed.bundle.payload.objects[2].buildingState, undefined);
+  }
+
+  const payload = makeSamplePayload();
+  payload.objects[0].buildingState = 'collapsed';
+  const serialized = serializeUrbexDb(payload, '!a1b2c3d4', 15000);
+  const roundtrip = parseAndVerifyUrbexDb(serialized);
+  assert.equal(roundtrip.ok, true);
+  if (roundtrip.ok) {
+    assert.equal(roundtrip.bundle.payload.objects[0].buildingState, 'collapsed');
+  }
+});
 

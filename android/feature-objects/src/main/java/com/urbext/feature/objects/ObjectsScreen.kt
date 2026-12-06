@@ -49,7 +49,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -102,7 +101,6 @@ import com.urbext.core.ui.UrbexColors
 import com.urbext.core.ui.UrbexCompactInputField
 import com.urbext.core.ui.UrbexDropdownField
 import com.urbext.core.ui.UrbexDropdownOption
-import com.urbext.core.ui.UrbexFilledButton
 import com.urbext.core.ui.UrbexOutlineButton
 import com.urbext.core.ui.color
 import com.urbext.core.ui.urbexBounceClick
@@ -111,6 +109,7 @@ import com.urbext.core.ui.urbexGlow
 import com.urbext.core.ui.urbexTileEnter
 import com.urbext.core.ui.vector
 import com.urbext.domain.model.AppSettings
+import com.urbext.domain.model.BuildingState
 import com.urbext.domain.model.ObjectIcon
 import com.urbext.domain.model.ObjectsViewMode
 import com.urbext.domain.model.OperatorRole
@@ -231,6 +230,7 @@ fun ObjectsScreen(
                         item.description.lowercase(Locale.getDefault()).contains(trimmed) ||
                         item.accessNotes.lowercase(Locale.getDefault()).contains(trimmed) ||
                         item.subtype?.lowercase(Locale.getDefault())?.contains(trimmed) == true ||
+                        item.buildingState?.label?.lowercase(Locale.getDefault())?.contains(trimmed) == true ||
                         item.category.label.lowercase(Locale.getDefault()).contains(trimmed)
                     if (!match) return@filter false
                 }
@@ -715,37 +715,98 @@ fun ObjectsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (settings.editorEnabled) {
-                                UrbexDropdownField(
-                                    selectedValue = obj.status,
-                                    label = "Статус достоверности",
-                                    compact = true,
-                                    options = ReliabilityStatus.entries.map { st ->
-                                        UrbexDropdownOption(
-                                            value = st,
-                                            label = st.label,
-                                            accentColor = st.color()
-                                        )
-                                    },
-                                    onSelect = { st ->
-                                        val updated = obj.copy(status = st, updatedAt = System.currentTimeMillis())
-                                        scope.launch { objectRepository.upsertObject(updated) }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    UrbexDropdownField(
+                                        selectedValue = obj.status,
+                                        label = "Статус достоверности",
+                                        compact = true,
+                                        options = ReliabilityStatus.entries.map { st ->
+                                            UrbexDropdownOption(
+                                                value = st,
+                                                label = st.label,
+                                                accentColor = st.color()
+                                            )
+                                        },
+                                        onSelect = { st ->
+                                            val updated = obj.copy(status = st, updatedAt = System.currentTimeMillis())
+                                            scope.launch { objectRepository.upsertObject(updated) }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    UrbexDropdownField<BuildingState?>(
+                                        selectedValue = obj.buildingState,
+                                        label = "Состояние здания",
+                                        placeholder = "Не указано",
+                                        compact = true,
+                                        options = listOf(
+                                            UrbexDropdownOption<BuildingState?>(
+                                                value = null,
+                                                label = "Не указано"
+                                            )
+                                        ) + BuildingState.entries.map { bs ->
+                                            UrbexDropdownOption<BuildingState?>(
+                                                value = bs,
+                                                label = bs.label,
+                                                accentColor = bs.color()
+                                            )
+                                        },
+                                        onSelect = { bs ->
+                                            val updated = obj.copy(buildingState = bs, updatedAt = System.currentTimeMillis())
+                                            scope.launch { objectRepository.upsertObject(updated) }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             } else {
-                                Text("Статус достоверности", color = UrbexColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = "${obj.status.glyph} ${obj.status.label}",
-                                    color = obj.status.color(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .urbexGlow(obj.status.color(), radius = 10.dp, cornerRadius = 8.dp, alpha = 0.20f)
-                                        .background(UrbexColors.Surface, RoundedCornerShape(8.dp))
-                                        .border(1.dp, obj.status.color().copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text("Статус достоверности", color = UrbexColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            text = "${obj.status.glyph} ${obj.status.label}",
+                                            color = obj.status.color(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .urbexGlow(obj.status.color(), radius = 10.dp, cornerRadius = 8.dp, alpha = 0.20f)
+                                                .background(UrbexColors.Surface, RoundedCornerShape(8.dp))
+                                                .border(1.dp, obj.status.color().copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text("Состояние здания", color = UrbexColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        val bs = obj.buildingState
+                                        val bsColor = bs?.color() ?: UrbexColors.TextDim
+                                        Text(
+                                            text = bs?.label ?: "Не указано",
+                                            color = if (bs != null) bsColor else UrbexColors.TextDim,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(UrbexColors.Surface, RoundedCornerShape(8.dp))
+                                                .border(1.dp, if (bs != null) bsColor.copy(alpha = 0.55f) else UrbexColors.Border, RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             Column(
@@ -884,6 +945,12 @@ fun ObjectsScreen(
                                 Column {
                                     Text("Этажи / глубина", color = UrbexColors.TextDim, fontSize = 10.sp)
                                     Text(obj.floorsOrDepth.orEmpty(), color = UrbexColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            obj.buildingState?.let { bs ->
+                                Column {
+                                    Text("Состояние здания", color = UrbexColors.TextDim, fontSize = 10.sp)
+                                    Text(bs.label, color = bs.color(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                             if (obj.customParams.isNotEmpty()) {
@@ -1033,38 +1100,98 @@ fun ObjectsScreen(
                         onMovePointOnMap = { onMovePointOnMap(obj) }
                     )
 
-                    // Reliability Status Selector (interactive in Editor Mode, read-only badge otherwise)
+                    // Reliability Status & Building State Selectors
                     if (settings.editorEnabled) {
-                        UrbexDropdownField(
-                            selectedValue = obj.status,
-                            label = "Статус достоверности",
-                            options = ReliabilityStatus.entries.map { st ->
-                                UrbexDropdownOption(
-                                    value = st,
-                                    label = st.label,
-                                    accentColor = st.color()
-                                )
-                            },
-                            onSelect = { st ->
-                                val updated = obj.copy(status = st, updatedAt = System.currentTimeMillis())
-                                scope.launch { objectRepository.upsertObject(updated) }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            UrbexDropdownField(
+                                selectedValue = obj.status,
+                                label = "Статус достоверности",
+                                options = ReliabilityStatus.entries.map { st ->
+                                    UrbexDropdownOption(
+                                        value = st,
+                                        label = st.label,
+                                        accentColor = st.color()
+                                    )
+                                },
+                                onSelect = { st ->
+                                    val updated = obj.copy(status = st, updatedAt = System.currentTimeMillis())
+                                    scope.launch { objectRepository.upsertObject(updated) }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            UrbexDropdownField<BuildingState?>(
+                                selectedValue = obj.buildingState,
+                                label = "Состояние здания",
+                                placeholder = "Не указано",
+                                options = listOf(
+                                    UrbexDropdownOption<BuildingState?>(
+                                        value = null,
+                                        label = "Не указано"
+                                    )
+                                ) + BuildingState.entries.map { bs ->
+                                    UrbexDropdownOption<BuildingState?>(
+                                        value = bs,
+                                        label = bs.label,
+                                        accentColor = bs.color()
+                                    )
+                                },
+                                onSelect = { bs ->
+                                    val updated = obj.copy(buildingState = bs, updatedAt = System.currentTimeMillis())
+                                    scope.launch { objectRepository.upsertObject(updated) }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     } else {
-                        Text("Статус достоверности", color = UrbexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            text = "${obj.status.glyph} ${obj.status.label}",
-                            color = obj.status.color(),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .urbexGlow(obj.status.color(), radius = 10.dp, cornerRadius = 8.dp, alpha = 0.20f)
-                                .background(UrbexColors.Surface, RoundedCornerShape(8.dp))
-                                .border(1.dp, obj.status.color().copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Статус достоверности", color = UrbexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "${obj.status.glyph} ${obj.status.label}",
+                                    color = obj.status.color(),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .urbexGlow(obj.status.color(), radius = 10.dp, cornerRadius = 8.dp, alpha = 0.20f)
+                                        .background(UrbexColors.Surface, RoundedCornerShape(8.dp))
+                                        .border(1.dp, obj.status.color().copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Состояние здания", color = UrbexColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                val bs = obj.buildingState
+                                val bsColor = bs?.color() ?: UrbexColors.TextDim
+                                Text(
+                                    text = bs?.label ?: "Не указано",
+                                    color = if (bs != null) bsColor else UrbexColors.TextDim,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(UrbexColors.Surface, RoundedCornerShape(8.dp))
+                                        .border(1.dp, if (bs != null) bsColor.copy(alpha = 0.55f) else UrbexColors.Border, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
                     }
 
                     Text("Описание и состояние конструкций", color = UrbexColors.TextSecondary, fontSize = 12.sp)
@@ -1102,6 +1229,12 @@ fun ObjectsScreen(
                             Column {
                                 Text("Этажи / глубина", color = UrbexColors.TextDim, fontSize = 11.sp)
                                 Text(obj.floorsOrDepth.orEmpty(), color = UrbexColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        obj.buildingState?.let { bs ->
+                            Column {
+                                Text("Состояние здания", color = UrbexColors.TextDim, fontSize = 11.sp)
+                                Text(bs.label, color = bs.color(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                         if (obj.customParams.isNotEmpty()) {
@@ -1237,8 +1370,8 @@ fun ObjectsScreen(
                         .urbexTileEnter(0, offsetDp = 8.dp)
                         .background(UrbexColors.Surface, RoundedCornerShape(12.dp))
                         .border(1.dp, UrbexColors.Border, RoundedCornerShape(12.dp))
-                        .padding(top = if (isLandscape) 8.dp else 12.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 8.dp)
+                        .padding(top = 8.dp, bottom = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 5.dp)
                 ) {
                     if (isLandscape) {
                         // Compact 2-row Landscape Toolbar
@@ -1284,19 +1417,6 @@ fun ObjectsScreen(
                                     )
                                 }
                             }
-
-                            if (settings.editorEnabled) {
-                                UrbexFilledButton(
-                                    onClick = { showCreateDialog = true },
-                                    height = 36.dp,
-                                    cornerRadius = 9.dp,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, tint = UrbexColors.Background, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Объект", color = UrbexColors.Background, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                                }
-                            }
                         }
 
                         Row(
@@ -1338,19 +1458,20 @@ fun ObjectsScreen(
                             )
                         }
                     } else {
+                        // Compact 3-row Portrait Toolbar (Search, View Switcher + Count, Full-width Filter Chips)
                         UrbexCompactInputField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = "Поиск по названию, описанию, подходу...",
+                            placeholder = "Поиск по названию, подходу...",
                             leadingIcon = Icons.Default.Search,
                             showClearButton = true,
-                            minHeight = 40.dp,
+                            minHeight = 36.dp,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = innerH)
                         )
 
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = innerH),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
@@ -1358,7 +1479,7 @@ fun ObjectsScreen(
                                     .weight(1f)
                                     .background(UrbexColors.Background, RoundedCornerShape(8.dp))
                                     .border(1.dp, UrbexColors.Border, RoundedCornerShape(8.dp))
-                                    .padding(3.dp),
+                                    .padding(2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 ObjectsViewMode.entries.forEach { mode ->
@@ -1376,61 +1497,44 @@ fun ObjectsScreen(
                                             .urbexGlow(UrbexColors.GreenBright, radius = 8.dp, cornerRadius = 6.dp, alpha = 0.16f, enabled = active)
                                             .background(if (active) UrbexColors.Elevated else Color.Transparent, RoundedCornerShape(6.dp))
                                             .urbexBounceClick(0.96f) { setViewModeOverride(mode) }
-                                            .padding(horizontal = 6.dp, vertical = 7.dp)
+                                            .padding(horizontal = 6.dp, vertical = 5.dp)
                                     )
                                 }
                             }
-                        }
 
-                        if (settings.editorEnabled) {
-                            UrbexFilledButton(
-                                onClick = { showCreateDialog = true },
-                                height = 40.dp,
-                                cornerRadius = 9.dp,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = innerH)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, tint = UrbexColors.Background, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Добавить объект", color = UrbexColors.Background, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(end = innerH),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LazyRow(
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(start = innerH, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                item(key = "all") {
-                                    FilterChipButton(
-                                        label = "Все",
-                                        selected = statusFilter == null,
-                                        onClick = { setStatusFilter(null) }
-                                    )
-                                }
-                                items(ReliabilityStatus.entries, key = { it.name }) { status ->
-                                    FilterChipButton(
-                                        label = "${status.glyph} ${status.label}",
-                                        selected = statusFilter == status,
-                                        onClick = { setStatusFilter(status) }
-                                    )
-                                }
-                            }
                             Text(
                                 text = "${objects.size}",
                                 color = UrbexColors.TextSecondary,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 modifier = Modifier
-                                    .background(UrbexColors.Background, RoundedCornerShape(6.dp))
-                                    .border(1.dp, UrbexColors.Border, RoundedCornerShape(6.dp))
+                                    .background(UrbexColors.Background, RoundedCornerShape(7.dp))
+                                    .border(1.dp, UrbexColors.Border, RoundedCornerShape(7.dp))
                                     .padding(horizontal = 8.dp, vertical = 5.dp)
                             )
+                        }
+
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = innerH, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            item(key = "all") {
+                                FilterChipButton(
+                                    label = "Все",
+                                    selected = statusFilter == null,
+                                    compact = true,
+                                    onClick = { setStatusFilter(null) }
+                                )
+                            }
+                            items(ReliabilityStatus.entries, key = { it.name }) { status ->
+                                FilterChipButton(
+                                    label = "${status.glyph} ${status.label}",
+                                    selected = statusFilter == status,
+                                    compact = true,
+                                    onClick = { setStatusFilter(status) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1761,6 +1865,27 @@ fun ObjectsScreen(
                                                     modifier = Modifier.size(15.dp)
                                                 )
                                                 Text(item.title, color = UrbexColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            item.buildingState?.let { bs ->
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(bs.color())
+                                                    )
+                                                    Text(
+                                                        text = bs.label,
+                                                        color = bs.color(),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                             Text(item.description, color = UrbexColors.TextSecondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             Row(

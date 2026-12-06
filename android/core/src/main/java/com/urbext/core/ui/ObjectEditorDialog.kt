@@ -79,6 +79,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.urbext.core.geo.GeoUtils
 import com.urbext.core.media.PhotoStorage
+import com.urbext.domain.model.BuildingState
 import com.urbext.domain.model.EntryDifficulty
 import com.urbext.domain.model.GeoPoint
 import com.urbext.domain.model.ObjectCategory
@@ -108,6 +109,7 @@ data class ObjectEditorDraft(
     val subtype: String = "",
     val icon: ObjectIcon?,
     val status: ReliabilityStatus,
+    val buildingState: BuildingState? = null,
     val securityLevel: SecurityLevel,
     val entryDifficulty: EntryDifficulty,
     val floorsOrDepth: String,
@@ -168,6 +170,11 @@ fun ObjectEditorDialog(
     }
     var status by remember(draftSeedKey) {
         mutableStateOf(initialDraft?.status ?: resolvedEditing?.status ?: ReliabilityStatus.UNVERIFIED)
+    }
+    var buildingState by remember(draftSeedKey) {
+        mutableStateOf(
+            if (initialDraft != null) initialDraft.buildingState else resolvedEditing?.buildingState
+        )
     }
     var securityLevel by remember(draftSeedKey) {
         mutableStateOf(initialDraft?.securityLevel ?: resolvedEditing?.securityLevel ?: SecurityLevel.NONE)
@@ -298,7 +305,8 @@ fun ObjectEditorDialog(
             updatedAt = now,
             authorNodeId = resolvedEditing?.authorNodeId ?: authorNodeId,
             icon = selectedIcon,
-            subtype = normalizeObjectSubtype(subtype)
+            subtype = normalizeObjectSubtype(subtype),
+            buildingState = buildingState
         )
     }
 
@@ -308,6 +316,7 @@ fun ObjectEditorDialog(
         subtype = subtype,
         icon = selectedIcon,
         status = status,
+        buildingState = buildingState,
         securityLevel = securityLevel,
         entryDifficulty = entryDifficulty,
         floorsOrDepth = floorsOrDepth,
@@ -582,6 +591,27 @@ fun ObjectEditorDialog(
                         )
                     }
 
+                    UrbexDropdownField<BuildingState?>(
+                        selectedValue = buildingState,
+                        label = "Состояние здания",
+                        placeholder = "Не указано",
+                        compact = true,
+                        options = listOf(
+                            UrbexDropdownOption<BuildingState?>(
+                                value = null,
+                                label = "Не указано"
+                            )
+                        ) + BuildingState.entries.map { bs ->
+                            UrbexDropdownOption<BuildingState?>(
+                                value = bs,
+                                label = bs.label,
+                                accentColor = bs.color()
+                            )
+                        },
+                        onSelect = { buildingState = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     if (!isLandscape) {
                         UrbexCompactInputField(
                             value = floorsOrDepth,
@@ -679,7 +709,7 @@ fun ObjectEditorDialog(
                         }
                     }
 
-                    // Object Icon Picker (Auto + 72 Icons)
+                    // Object Icon Picker (Auto + 96 Icons)
                     val effectivePreviewIcon = selectedIcon ?: category.defaultIcon()
                     Column(
                         modifier = Modifier
