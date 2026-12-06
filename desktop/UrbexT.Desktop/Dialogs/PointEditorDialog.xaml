@@ -7,7 +7,10 @@
         WindowStartupLocation="CenterOwner"
         Background="#0C0F0E"
         Foreground="#E6EBE8">
-    <Grid Margin="18">
+    <Grid x:Name="DialogRootGrid" Margin="18">
+        <Grid.LayoutTransform>
+            <ScaleTransform x:Name="DialogScaleTransform" ScaleX="1" ScaleY="1"/>
+        </Grid.LayoutTransform>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>

@@ -8,7 +8,7 @@
         </Grid.RowDefinitions>
 
         <!-- Search & status filters (No +Object button and no counter per user preference) -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
+        <Grid x:Name="FilterBarGrid" Grid.Row="0" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="320"/>
                 <ColumnDefinition Width="12"/>
@@ -34,7 +34,7 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8">
+            <Border x:Name="ObjectsListCard" Grid.Column="0" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8">
                 <ListBox x:Name="ObjectsList"
                          Background="Transparent" BorderThickness="0"
                          VirtualizingPanel.IsVirtualizing="True"
@@ -87,7 +87,7 @@
             </Border>
 
             <!-- Inspector pane -->
-            <Border Grid.Column="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="18">
+            <Border x:Name="InspectorCard" Grid.Column="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="18">
                 <Grid>
                     <TextBlock x:Name="EmptySelectionText"
                                Text="Выберите объект из списка слева для просмотра деталей, состояния здания и фотографий."

@@ -475,6 +475,9 @@ public sealed class AppSettings
     [JsonPropertyName("offlineSectors")]
     public List<OfflineMapSector> OfflineSectors { get; set; } = new();
 
+    [JsonPropertyName("uiScalePercent")]
+    public int UiScalePercent { get; set; } = 100;
+
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
 }

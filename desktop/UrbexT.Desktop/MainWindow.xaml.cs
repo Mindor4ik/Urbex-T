@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using UrbexT.Core.Models;
 using UrbexT.Core.Storage;
@@ -11,6 +13,17 @@ namespace UrbexT.Desktop;
 
 public partial class MainWindow : Window
 {
+    private static readonly Dictionary<string, int> ModuleRank = new(StringComparer.Ordinal)
+    {
+        ["map"] = 0,
+        ["objects"] = 1,
+        ["base"] = 2,
+        ["archive"] = 3,
+        ["comms"] = 4,
+        ["profile"] = 5,
+        ["settings"] = 6,
+    };
+
     private readonly WorkspaceStore _store = new();
     private readonly TileCacheService _tiles;
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(15) };
@@ -25,8 +38,9 @@ public partial class MainWindow : Window
 
         WireEvents();
         RefreshAllViews();
-        SwitchTab("map");
+        SwitchTab("map", animate: false);
 
+        PreviewKeyDown += OnMainPreviewKeyDown;
         UpdateClock();
         _clockTimer.Tick += (_, _) => UpdateClock();
         _clockTimer.Start();
@@ -75,6 +89,9 @@ public partial class MainWindow : Window
         var mountedObjects = _store.GetMountedObjects();
         var settings = active.Payload.Settings;
 
+        TacticalMotion.AnimationsEnabled = settings.MapLoadAnimationEnabled;
+        ApplyUiScale(settings.UiScalePercent, animate: TacticalMotion.AnimationsEnabled);
+
         RailWorkspaceName.Text = active.Meta.Name;
         NavCommsBtn.Visibility = (settings.MeshEnabled || settings.RadioChannelsTabEnabled)
             ? Visibility.Visible
@@ -89,13 +106,76 @@ public partial class MainWindow : Window
         SettingsView.BindState(_store, _tiles);
     }
 
+    private void ApplyUiScale(int scalePercent, bool animate)
+    {
+        var clamped = Math.Clamp(scalePercent, 75, 160);
+        var factor = clamped / 100.0;
+        if (Math.Abs(UiScaleTransform.ScaleX - factor) < 0.001) return;
+
+        if (!animate)
+        {
+            UiScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            UiScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            UiScaleTransform.ScaleX = factor;
+            UiScaleTransform.ScaleY = factor;
+            return;
+        }
+
+        var dur = TimeSpan.FromMilliseconds(160);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        UiScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(factor, dur) { EasingFunction = ease });
+        UiScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(factor, dur) { EasingFunction = ease });
+    }
+
+    private void OnMainPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+
+        int? delta = e.Key switch
+        {
+            Key.OemPlus or Key.Add => 5,
+            Key.OemMinus or Key.Subtract => -5,
+            _ => null,
+        };
+
+        if (e.Key is Key.D0 or Key.NumPad0)
+        {
+            var s = _store.ActiveWorkspace.Payload.Settings;
+            if (s.UiScalePercent != 100)
+            {
+                s.UiScalePercent = 100;
+                s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                SaveAndRefresh();
+            }
+            e.Handled = true;
+            return;
+        }
+
+        if (delta.HasValue)
+        {
+            var s = _store.ActiveWorkspace.Payload.Settings;
+            var next = Math.Clamp(s.UiScalePercent + delta.Value, 75, 160);
+            if (next != s.UiScalePercent)
+            {
+                s.UiScalePercent = next;
+                s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                SaveAndRefresh();
+            }
+            e.Handled = true;
+        }
+    }
+
     private void OnNavClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string tab) SwitchTab(tab);
     }
 
-    private void SwitchTab(string tab)
+    private void SwitchTab(string tab, bool animate = true)
     {
+        var prevRank = ModuleRank.GetValueOrDefault(_activeTab, 0);
+        var nextRank = ModuleRank.GetValueOrDefault(tab, 0);
+        var direction = tab == _activeTab ? 0 : Math.Sign(nextRank - prevRank);
+
         _activeTab = tab;
         MapView.Visibility = tab == "map" ? Visibility.Visible : Visibility.Collapsed;
         ObjectsView.Visibility = tab == "objects" ? Visibility.Visible : Visibility.Collapsed;
@@ -122,6 +202,41 @@ public partial class MainWindow : Window
             kv.Value.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(109, 179, 134)) : Brushes.Transparent;
             kv.Value.Foreground = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(152, 164, 158));
         }
+
+        if (animate)
+        {
+            switch (tab)
+            {
+                case "map":
+                    TacticalMotion.AnimateModuleEnter(MapView, direction);
+                    MapView.PlayEnterAnimation();
+                    break;
+                case "objects":
+                    TacticalMotion.AnimateModuleEnter(ObjectsView, direction);
+                    ObjectsView.PlayEnterAnimation();
+                    break;
+                case "base":
+                    TacticalMotion.AnimateModuleEnter(BaseView, direction);
+                    BaseView.PlayEnterAnimation();
+                    break;
+                case "archive":
+                    TacticalMotion.AnimateModuleEnter(ArchiveView, direction);
+                    ArchiveView.PlayEnterAnimation();
+                    break;
+                case "comms":
+                    TacticalMotion.AnimateModuleEnter(CommsView, direction);
+                    CommsView.PlayEnterAnimation();
+                    break;
+                case "profile":
+                    TacticalMotion.AnimateModuleEnter(ProfileView, direction);
+                    ProfileView.PlayEnterAnimation();
+                    break;
+                case "settings":
+                    TacticalMotion.AnimateModuleEnter(SettingsView, direction);
+                    SettingsView.PlayEnterAnimation();
+                    break;
+            }
+        }
     }
 
     private void OnQuickAddPointClick(object sender, RoutedEventArgs e) =>
@@ -137,7 +252,8 @@ public partial class MainWindow : Window
             active.Payload.Profile.NodeId,
             existing: null,
             initialLat: lat,
-            initialLon: lon)
+            initialLon: lon,
+            uiScalePercent: active.Payload.Settings.UiScalePercent)
         {
             Owner = this,
         };
@@ -157,7 +273,8 @@ public partial class MainWindow : Window
             MapView.CenterLon,
             active.Payload.Settings.DefaultZoneRadiusM,
             active.Payload.Profile.NodeId,
-            existing: target)
+            existing: target,
+            uiScalePercent: active.Payload.Settings.UiScalePercent)
         {
             Owner = this,
         };

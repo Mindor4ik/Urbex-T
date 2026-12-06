@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Models;
 using UrbexT.Desktop.Dialogs;
+using UrbexT.Desktop.Services;
 
 namespace UrbexT.Desktop.Views;
 
@@ -19,6 +20,12 @@ public partial class BaseViewControl : UserControl
         SectionBox.ItemsSource = Catalogs.BaseSectionLabels.Select(kv => new SelectItem(kv.Key, kv.Value)).ToList();
         SectionBox.DisplayMemberPath = nameof(SelectItem.Label);
         SectionBox.SelectedValuePath = nameof(SelectItem.Id);
+    }
+
+    public void PlayEnterAnimation()
+    {
+        TacticalMotion.AnimateTileCascade([BaseTopBar, ArticlesListCard, BaseEditorCard], offsetY: 12);
+        TacticalMotion.AnimateListBoxItems(ArticlesList, offsetY: 8);
     }
 
     public void BindState(List<BaseArticle> articles)

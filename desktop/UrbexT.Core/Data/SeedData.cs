@@ -81,6 +81,7 @@ public static class SeedData
                         CachedAt = now - 64_800_000,
                     },
                 ],
+                UiScalePercent = 100,
                 UpdatedAt = now - 3_600_000,
             },
             Objects =

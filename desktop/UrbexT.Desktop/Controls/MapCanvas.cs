@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Geo;
 using UrbexT.Core.Models;
@@ -29,6 +31,15 @@ public sealed class MapCanvas : FrameworkElement
     private readonly Typeface _uiTypeface = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private readonly Typeface _monoTypeface = new(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     private readonly Dictionary<string, Brush> _patternBrushCache = new();
+    private readonly Dictionary<string, long> _tileSeenTicks = new();
+
+    private bool _isGliding;
+    private double _glideStartLat;
+    private double _glideStartLon;
+    private double _glideTargetLat;
+    private double _glideTargetLon;
+    private long _glideStartTicks;
+    private const double GlideDurationMs = 240.0;
 
     public double CenterLat { get; private set; } = 55.751244;
     public double CenterLon { get; private set; } = 37.618423;
@@ -54,6 +65,7 @@ public sealed class MapCanvas : FrameworkElement
         ClipToBounds = true;
         Focusable = true;
         Cursor = Cursors.Hand;
+        Unloaded += (_, _) => StopGlide();
     }
 
     public void AttachTileService(TileCacheService service)
@@ -65,11 +77,66 @@ public sealed class MapCanvas : FrameworkElement
 
     public void SetCamera(double lat, double lon, int zoom)
     {
+        StopGlide();
         CenterLat = Math.Clamp(lat, -85.0, 85.0);
         CenterLon = Math.Clamp(lon, -179.999999, 179.999999);
         ZoomLevel = Math.Clamp(zoom, 3, 18);
         InvalidateVisual();
         CameraChanged?.Invoke(CenterLat, CenterLon, ZoomLevel);
+    }
+
+    public void GlideToCamera(double targetLat, double targetLon, int targetZoom)
+    {
+        var clampedLat = Math.Clamp(targetLat, -85.0, 85.0);
+        var clampedLon = Math.Clamp(targetLon, -179.999999, 179.999999);
+        var clampedZoom = Math.Clamp(targetZoom, 3, 18);
+
+        if (!TacticalMotion.AnimationsEnabled ||
+            (Math.Abs(CenterLat - clampedLat) < 0.00001 && Math.Abs(CenterLon - clampedLon) < 0.00001))
+        {
+            SetCamera(clampedLat, clampedLon, clampedZoom);
+            return;
+        }
+
+        _glideStartLat = CenterLat;
+        _glideStartLon = CenterLon;
+        _glideTargetLat = clampedLat;
+        _glideTargetLon = clampedLon;
+        ZoomLevel = clampedZoom;
+        _glideStartTicks = Stopwatch.GetTimestamp();
+
+        if (!_isGliding)
+        {
+            _isGliding = true;
+            CompositionTarget.Rendering += OnGlideFrame;
+        }
+        InvalidateVisual();
+    }
+
+    private void StopGlide()
+    {
+        if (_isGliding)
+        {
+            _isGliding = false;
+            CompositionTarget.Rendering -= OnGlideFrame;
+        }
+    }
+
+    private void OnGlideFrame(object? sender, EventArgs e)
+    {
+        var elapsedMs = (Stopwatch.GetTimestamp() - _glideStartTicks) * 1000.0 / Stopwatch.Frequency;
+        var t = Math.Clamp(elapsedMs / GlideDurationMs, 0.0, 1.0);
+        var ease = 1.0 - Math.Pow(1.0 - t, 3.0);
+
+        CenterLat = _glideStartLat + (_glideTargetLat - _glideStartLat) * ease;
+        CenterLon = _glideStartLon + (_glideTargetLon - _glideStartLon) * ease;
+        InvalidateVisual();
+        CameraChanged?.Invoke(CenterLat, CenterLon, ZoomLevel);
+
+        if (t >= 1.0)
+        {
+            StopGlide();
+        }
     }
 
     public void UpdateScene(
@@ -222,6 +289,8 @@ public sealed class MapCanvas : FrameworkElement
             var maxTx = (int)Math.Floor((topLeftWorldX + w) / tileSize);
             var minTy = (int)Math.Floor(topLeftWorldY / tileSize);
             var maxTy = (int)Math.Floor((topLeftWorldY + h) / tileSize);
+            var nowTicks = Stopwatch.GetTimestamp();
+            var anyTileFading = false;
 
             for (var ty = minTy; ty <= maxTy; ty++)
             {
@@ -232,7 +301,27 @@ public sealed class MapCanvas : FrameworkElement
                     var sy = ty * tileSize - topLeftWorldY;
                     if (img is not null)
                     {
-                        dc.DrawImage(img, new Rect(sx, sy, tileSize + 0.5, tileSize + 0.5));
+                        var tileKey = $"{ZoomLevel}/{tx}/{ty}";
+                        if (!_tileSeenTicks.TryGetValue(tileKey, out var firstSeen))
+                        {
+                            firstSeen = nowTicks;
+                            if (_tileSeenTicks.Count > 800) _tileSeenTicks.Clear();
+                            _tileSeenTicks[tileKey] = firstSeen;
+                        }
+
+                        var ageMs = (nowTicks - firstSeen) * 1000.0 / Stopwatch.Frequency;
+                        if (TacticalMotion.AnimationsEnabled && ageMs < 200.0)
+                        {
+                            anyTileFading = true;
+                            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
+                            dc.PushOpacity(Math.Clamp(ageMs / 200.0, 0.05, 1.0));
+                            dc.DrawImage(img, new Rect(sx, sy, tileSize + 0.5, tileSize + 0.5));
+                            dc.Pop();
+                        }
+                        else
+                        {
+                            dc.DrawImage(img, new Rect(sx, sy, tileSize + 0.5, tileSize + 0.5));
+                        }
                     }
                     else
                     {
@@ -240,6 +329,10 @@ public sealed class MapCanvas : FrameworkElement
                         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
                     }
                 }
+            }
+            if (anyTileFading)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, InvalidateVisual);
             }
             // Subtle tactical dark tint over bright imagery so markers & HUD pop sharply
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(42, 8, 12, 10)), null, new Rect(0, 0, w, h));

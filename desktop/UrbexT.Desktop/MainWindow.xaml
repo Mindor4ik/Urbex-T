@@ -8,7 +8,10 @@
         Icon="pack://application:,,,/Assets/icon.ico"
         WindowStartupLocation="CenterScreen"
         Background="#0C0F0E">
-    <Grid>
+    <Grid x:Name="RootScaleHost">
+        <Grid.LayoutTransform>
+            <ScaleTransform x:Name="UiScaleTransform" ScaleX="1" ScaleY="1"/>
+        </Grid.LayoutTransform>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="210"/>
             <ColumnDefinition Width="*"/>
@@ -16,6 +19,9 @@
 
         <!-- Left Navigation Rail -->
         <Border Grid.Column="0" Background="#101513" BorderBrush="#252E2A" BorderThickness="0,0,1,0" Padding="12,14">
+            <Border.Effect>
+                <DropShadowEffect Color="#5B9D72" BlurRadius="22" ShadowDepth="0" Opacity="0.1"/>
+            </Border.Effect>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -59,7 +65,7 @@
         </Border>
 
         <!-- Active Module Host -->
-        <Grid Grid.Column="1">
+        <Grid Grid.Column="1" ClipToBounds="True">
             <views:MapViewControl x:Name="MapView" Visibility="Visible"/>
             <views:ObjectsViewControl x:Name="ObjectsView" Visibility="Collapsed"/>
             <views:BaseViewControl x:Name="BaseView" Visibility="Collapsed"/>

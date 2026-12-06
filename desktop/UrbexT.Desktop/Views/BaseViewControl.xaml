@@ -14,7 +14,7 @@
                 <RowDefinition Height="10"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Grid>
+            <Grid x:Name="BaseTopBar">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="8"/>
@@ -23,7 +23,7 @@
                 <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}" TextChanged="OnSearchChanged"/>
                 <Button Grid.Column="2" Content="+ Статья" Style="{StaticResource PrimaryButton}" Click="OnNewArticleClick"/>
             </Grid>
-            <Border Grid.Row="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8">
+            <Border x:Name="ArticlesListCard" Grid.Row="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8">
                 <ListBox x:Name="ArticlesList" Background="Transparent" BorderThickness="0" SelectionChanged="OnArticleSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
@@ -37,7 +37,7 @@
             </Border>
         </Grid>
 
-        <Border Grid.Column="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="18">
+        <Border x:Name="BaseEditorCard" Grid.Column="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="18">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>

@@ -584,6 +584,8 @@ public static class UrbexDbCodec
             ? JsonSerializer.Deserialize<List<OfflineMapSector>>(osEl.GetRawText(), CompactJson) ?? []
             : fallback.OfflineSectors;
 
+        var uiScale = Math.Clamp((int)(GetLong(el, "uiScalePercent") ?? fallback.UiScalePercent), 75, 160);
+
         return new AppSettings
         {
             Id = "primary",
@@ -616,6 +618,7 @@ public static class UrbexDbCodec
             RadioChannels = radio,
             CloudSync = cloudSync,
             OfflineSectors = offlineSectors,
+            UiScalePercent = uiScale,
             UpdatedAt = GetLong(el, "updatedAt") ?? now,
         };
     }

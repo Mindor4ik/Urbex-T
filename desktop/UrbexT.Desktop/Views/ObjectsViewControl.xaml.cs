@@ -26,6 +26,7 @@ public partial class ObjectsViewControl : UserControl
     private AppSettings _settings = new();
     private string _statusFilter = "all";
     private UrbexObject? _selected;
+    private string? _lastDetailId;
     private bool _suppressComboEvents;
     private IReadOnlyList<string> _photos = [];
     private int _photoIndex;
@@ -50,14 +51,20 @@ public partial class ObjectsViewControl : UserControl
         QuickBuildingStateCombo.SelectedValuePath = nameof(SelectItem.Id);
     }
 
+    public void PlayEnterAnimation()
+    {
+        TacticalMotion.AnimateTileCascade([FilterBarGrid, ObjectsListCard, InspectorCard], offsetY: 12);
+        TacticalMotion.AnimateListBoxItems(ObjectsList, offsetY: 8);
+    }
+
     public void BindState(IReadOnlyList<UrbexObject> objects, AppSettings settings, string? selectObjectId = null)
     {
         _allObjects = objects;
         _settings = settings;
-        ApplyFilters(selectObjectId ?? _selected?.Id);
+        ApplyFilters(selectObjectId ?? _selected?.Id, animateList: false);
     }
 
-    private void ApplyFilters(string? preferredId)
+    private void ApplyFilters(string? preferredId, bool animateList = true)
     {
         var q = SearchBox.Text.Trim().ToLowerInvariant();
         var filtered = _allObjects.Where(obj =>
@@ -89,6 +96,7 @@ public partial class ObjectsViewControl : UserControl
         }).ToList();
 
         ObjectsList.ItemsSource = filtered;
+        if (animateList) TacticalMotion.AnimateListBoxItems(ObjectsList, offsetY: 8);
 
         var match = preferredId is not null ? filtered.FirstOrDefault(r => r.Model.Id == preferredId) : filtered.FirstOrDefault();
         ObjectsList.SelectedItem = match;
@@ -100,13 +108,19 @@ public partial class ObjectsViewControl : UserControl
     {
         if (_selected is null)
         {
+            _lastDetailId = null;
             EmptySelectionText.Visibility = Visibility.Visible;
             DetailScroller.Visibility = Visibility.Collapsed;
             return;
         }
 
+        var animateReveal = _lastDetailId != _selected.Id || DetailScroller.Visibility != Visibility.Visible;
+        _lastDetailId = _selected.Id;
         EmptySelectionText.Visibility = Visibility.Collapsed;
-        DetailScroller.Visibility = Visibility.Visible;
+        if (animateReveal)
+            TacticalMotion.AnimateCardShow(DetailScroller, offsetY: 8);
+        else
+            DetailScroller.Visibility = Visibility.Visible;
 
         DetailTitle.Text = $"{Catalogs.GetEffectiveGlyph(_selected)}  {_selected.Title}";
         var cat = Catalogs.CategoryLabels.TryGetValue(_selected.Category, out var cLbl) ? cLbl : _selected.Category;

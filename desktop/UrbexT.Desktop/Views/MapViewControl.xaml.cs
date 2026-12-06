@@ -16,6 +16,7 @@ public partial class MapViewControl : UserControl
     private IReadOnlyList<UrbexObject> _objects = [];
     private AppSettings _settings = new();
     private UrbexObject? _selectedObject;
+    private string? _lastCardObjectId;
     private CancellationTokenSource? _searchCts;
 
     public double CenterLat => Canvas.CenterLat;
@@ -34,6 +35,15 @@ public partial class MapViewControl : UserControl
         Canvas.CoordinatePicked += OnCanvasCoordinatePicked;
     }
 
+    public void PlayEnterAnimation()
+    {
+        TacticalMotion.AnimateTileCascade([SearchBarCard, MapToolsCard], offsetY: 10);
+        if (_selectedObject is not null && SelectedCard.Visibility == Visibility.Visible)
+        {
+            TacticalMotion.AnimateCardShow(SelectedCard, offsetY: 10);
+        }
+    }
+
     public void AttachTileService(TileCacheService tileService) => Canvas.AttachTileService(tileService);
 
     public void BindState(IReadOnlyList<UrbexObject> objects, AppSettings settings, UrbexObject? focusObject = null)
@@ -43,7 +53,7 @@ public partial class MapViewControl : UserControl
         if (focusObject is not null)
         {
             _selectedObject = focusObject;
-            Canvas.SetCamera(focusObject.Lat, focusObject.Lon, Math.Max(Canvas.ZoomLevel, 15));
+            Canvas.GlideToCamera(focusObject.Lat, focusObject.Lon, Math.Max(Canvas.ZoomLevel, 15));
         }
         else if (_selectedObject is not null)
         {
@@ -58,7 +68,7 @@ public partial class MapViewControl : UserControl
     public void FocusObject(UrbexObject obj)
     {
         _selectedObject = obj;
-        Canvas.SetCamera(obj.Lat, obj.Lon, Math.Max(Canvas.ZoomLevel, 15));
+        Canvas.GlideToCamera(obj.Lat, obj.Lon, Math.Max(Canvas.ZoomLevel, 15));
         RenderScene();
         RefreshSelectedCard();
     }
@@ -66,7 +76,7 @@ public partial class MapViewControl : UserControl
     public void StartPickCoordinateMode()
     {
         Canvas.PickMode = true;
-        PickBanner.Visibility = Visibility.Visible;
+        TacticalMotion.AnimateCardShow(PickBanner, offsetY: -8);
     }
 
     private void RenderScene()
@@ -98,7 +108,7 @@ public partial class MapViewControl : UserControl
     private void OnCanvasCoordinatePicked(double lat, double lon)
     {
         Canvas.PickMode = false;
-        PickBanner.Visibility = Visibility.Collapsed;
+        TacticalMotion.AnimateCardHide(PickBanner, offsetY: -6);
         CreatePointAtRequested?.Invoke(lat, lon);
     }
 
@@ -106,11 +116,17 @@ public partial class MapViewControl : UserControl
     {
         if (_selectedObject is null)
         {
-            SelectedCard.Visibility = Visibility.Collapsed;
+            _lastCardObjectId = null;
+            TacticalMotion.AnimateCardHide(SelectedCard, offsetY: 10);
             return;
         }
 
-        SelectedCard.Visibility = Visibility.Visible;
+        var shouldPop = SelectedCard.Visibility != Visibility.Visible || _lastCardObjectId != _selectedObject.Id;
+        _lastCardObjectId = _selectedObject.Id;
+        if (shouldPop)
+        {
+            TacticalMotion.AnimateCardShow(SelectedCard, offsetY: 12);
+        }
         SelTitleText.Text = $"{Catalogs.GetEffectiveGlyph(_selectedObject)}  {_selectedObject.Title}";
         var cat = Catalogs.CategoryLabels.TryGetValue(_selectedObject.Category, out var cLbl) ? cLbl : _selectedObject.Category;
         var st = Catalogs.StatusMap.TryGetValue(_selectedObject.Status, out var stMeta) ? stMeta.Label : _selectedObject.Status;
@@ -179,7 +195,7 @@ public partial class MapViewControl : UserControl
     private void OnSearchResultSelected(object sender, SelectionChangedEventArgs e)
     {
         if (SearchResultsList.SelectedItem is not MapSearchResult res) return;
-        Canvas.SetCamera(res.Lat, res.Lon, res.ZoomLevel);
+        Canvas.GlideToCamera(res.Lat, res.Lon, res.ZoomLevel);
         if (!string.IsNullOrEmpty(res.ObjectId))
         {
             _selectedObject = _objects.FirstOrDefault(o => o.Id == res.ObjectId);
@@ -222,7 +238,7 @@ public partial class MapViewControl : UserControl
     private void OnCancelPickClick(object sender, RoutedEventArgs e)
     {
         Canvas.PickMode = false;
-        PickBanner.Visibility = Visibility.Collapsed;
+        TacticalMotion.AnimateCardHide(PickBanner, offsetY: -6);
     }
 
     private void OnCloseSelectedClick(object sender, RoutedEventArgs e)

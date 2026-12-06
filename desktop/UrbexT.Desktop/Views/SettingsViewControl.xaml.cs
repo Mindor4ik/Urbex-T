@@ -2,9 +2,11 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Storage;
+using UrbexT.Desktop.Controls;
 using UrbexT.Desktop.Dialogs;
 using UrbexT.Desktop.Services;
 
@@ -58,6 +60,29 @@ public partial class SettingsViewControl : UserControl
         MapLayerBox.SelectedValuePath = nameof(SelectItem.Id);
     }
 
+    public void PlayEnterAnimation()
+    {
+        switch (SettingsTabControl.SelectedIndex)
+        {
+            case 0:
+                TacticalMotion.AnimateTileCascade([DbListCard, DbImportCard]);
+                TacticalMotion.AnimateListBoxItems(WorkspacesList, 8.0);
+                break;
+            case 1:
+                TacticalMotion.AnimateTileCascade([MapSettingsCard, TileCacheBox]);
+                break;
+            case 2:
+                TacticalMotion.AnimateTileCascade([UiScaleCard, UiSettingsCard]);
+                break;
+        }
+    }
+
+    private void OnSettingsTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || !ReferenceEquals(e.Source, SettingsTabControl)) return;
+        PlayEnterAnimation();
+    }
+
     public void BindState(WorkspaceStore store, TileCacheService tiles)
     {
         _store = store;
@@ -67,17 +92,45 @@ public partial class SettingsViewControl : UserControl
         var s = store.ActiveWorkspace.Payload.Settings;
         CoordFormatBox.SelectedValue = s.CoordinateFormat;
         MapLayerBox.SelectedValue = s.MapLayer;
-        ShowZonesCheck.IsChecked = s.ShowObjectZones;
-        ShowLabelsCheck.IsChecked = s.ShowObjectLabels;
-        ShowGridCheck.IsChecked = s.ShowMapGrid;
-        MaskCoordsCheck.IsChecked = s.MaskCoordinatesOnScreen;
-        ConfirmDeleteCheck.IsChecked = s.ConfirmBeforeDelete;
-        MeshEnabledCheck.IsChecked = s.MeshEnabled;
-        RadioTabCheck.IsChecked = s.RadioChannelsTabEnabled;
+        ShowZonesSwitch.SetCheckedSilently(s.ShowObjectZones);
+        ShowLabelsSwitch.SetCheckedSilently(s.ShowObjectLabels);
+        ShowGridSwitch.SetCheckedSilently(s.ShowMapGrid);
+        AnimationsSwitch.SetCheckedSilently(s.MapLoadAnimationEnabled);
+        MaskCoordsSwitch.SetCheckedSilently(s.MaskCoordinatesOnScreen);
+        ConfirmDeleteSwitch.SetCheckedSilently(s.ConfirmBeforeDelete);
+        MeshEnabledSwitch.SetCheckedSilently(s.MeshEnabled);
+        RadioTabSwitch.SetCheckedSilently(s.RadioChannelsTabEnabled);
+
+        var scale = Math.Clamp(s.UiScalePercent, 75, 160);
+        UiScaleSlider.Value = scale;
+        UpdateUiScaleVisuals(scale);
 
         RefreshWorkspacesList();
         RefreshTileStats();
         _suppress = false;
+    }
+
+    private void UpdateUiScaleVisuals(int scalePercent)
+    {
+        UiScaleValueText.Text = $"{scalePercent}%";
+        var primaryStyle = TryFindResource("PrimaryButton") as Style;
+        var tacticalStyle = TryFindResource("TacticalButton") as Style;
+        Button[] presets =
+        [
+            ScalePreset80Btn,
+            ScalePreset90Btn,
+            ScalePreset100Btn,
+            ScalePreset110Btn,
+            ScalePreset125Btn,
+            ScalePreset150Btn,
+        ];
+        foreach (var btn in presets)
+        {
+            if (btn.Tag is string raw && int.TryParse(raw, out var val))
+            {
+                btn.Style = val == scalePercent ? primaryStyle : tacticalStyle;
+            }
+        }
     }
 
     private void RefreshWorkspacesList()
@@ -104,19 +157,56 @@ public partial class SettingsViewControl : UserControl
         TileCacheInfoText.Text = $"В кэше на диске: {count} тайлов ({Catalogs.FormatBytes(bytes)})";
     }
 
+    private void OnToggleRowClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is SparkSwitch sw)
+        {
+            sw.ToggleFromUser();
+            e.Handled = true;
+        }
+    }
+
+    private void OnUiScaleSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        var next = Math.Clamp((int)Math.Round(e.NewValue), 75, 160);
+        UpdateUiScaleVisuals(next);
+        if (_suppress || _store is null) return;
+
+        var s = _store.ActiveWorkspace.Payload.Settings;
+        if (s.UiScalePercent == next) return;
+        s.UiScalePercent = next;
+        s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        SettingsUpdated?.Invoke();
+    }
+
+    private void OnUiScalePresetClick(object sender, RoutedEventArgs e)
+    {
+        if (_store is null || sender is not Button btn || btn.Tag is not string raw || !int.TryParse(raw, out var pct)) return;
+        pct = Math.Clamp(pct, 75, 160);
+        var s = _store.ActiveWorkspace.Payload.Settings;
+        s.UiScalePercent = pct;
+        s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        UiScaleSlider.Value = pct;
+        UpdateUiScaleVisuals(pct);
+        SettingsUpdated?.Invoke();
+    }
+
     private void OnSettingChanged(object sender, RoutedEventArgs e)
     {
         if (_suppress || _store is null) return;
         var s = _store.ActiveWorkspace.Payload.Settings;
         s.CoordinateFormat = CoordFormatBox.SelectedValue as string ?? "dd";
         s.MapLayer = MapLayerBox.SelectedValue as string ?? "satellite";
-        s.ShowObjectZones = ShowZonesCheck.IsChecked == true;
-        s.ShowObjectLabels = ShowLabelsCheck.IsChecked == true;
-        s.ShowMapGrid = ShowGridCheck.IsChecked == true;
-        s.MaskCoordinatesOnScreen = MaskCoordsCheck.IsChecked == true;
-        s.ConfirmBeforeDelete = ConfirmDeleteCheck.IsChecked == true;
-        s.MeshEnabled = MeshEnabledCheck.IsChecked == true;
-        s.RadioChannelsTabEnabled = RadioTabCheck.IsChecked == true;
+        s.ShowObjectZones = ShowZonesSwitch.IsChecked;
+        s.ShowObjectLabels = ShowLabelsSwitch.IsChecked;
+        s.ShowMapGrid = ShowGridSwitch.IsChecked;
+        s.MapLoadAnimationEnabled = AnimationsSwitch.IsChecked;
+        s.MaskCoordinatesOnScreen = MaskCoordsSwitch.IsChecked;
+        s.ConfirmBeforeDelete = ConfirmDeleteSwitch.IsChecked;
+        s.MeshEnabled = MeshEnabledSwitch.IsChecked;
+        s.RadioChannelsTabEnabled = RadioTabSwitch.IsChecked;
+        s.UiScalePercent = Math.Clamp((int)Math.Round(UiScaleSlider.Value), 75, 160);
         s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         SettingsUpdated?.Invoke();
     }

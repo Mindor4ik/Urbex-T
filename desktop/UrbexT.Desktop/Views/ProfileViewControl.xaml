@@ -2,12 +2,14 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="20">
-        <Border MaxWidth="680" HorizontalAlignment="Left" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="22">
+        <Border x:Name="ProfileCard" MaxWidth="680" HorizontalAlignment="Left" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="22">
             <StackPanel Width="620">
-                <TextBlock Text="Профиль оператора" FontSize="19" FontWeight="Bold" Margin="0,0,0,4"/>
-                <TextBlock Text="Идентификация узла при экспорте .urbexdb, постановке точек и работе в журнале Mesh" Foreground="#6B7771" FontSize="12" Margin="0,0,0,16"/>
+                <StackPanel x:Name="ProfileHeaderBlock">
+                    <TextBlock Text="Профиль оператора" FontSize="19" FontWeight="Bold" Margin="0,0,0,4"/>
+                    <TextBlock Text="Идентификация узла при экспорте .urbexdb, постановке точек и работе в журнале Mesh" Foreground="#6B7771" FontSize="12" Margin="0,0,0,16"/>
+                </StackPanel>
 
-                <Grid Margin="0,0,0,12">
+                <Grid x:Name="ProfileRow1" Margin="0,0,0,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="12"/>
@@ -23,7 +25,7 @@
                     </StackPanel>
                 </Grid>
 
-                <Grid Margin="0,0,0,12">
+                <Grid x:Name="ProfileRow2" Margin="0,0,0,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="220"/>
                         <ColumnDefinition Width="12"/>
@@ -39,10 +41,12 @@
                     </StackPanel>
                 </Grid>
 
-                <TextBlock Text="Специализация и заметка" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                <TextBox x:Name="BioBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="90" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                <StackPanel x:Name="ProfileBioBlock">
+                    <TextBlock Text="Специализация и заметка" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                    <TextBox x:Name="BioBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="90" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                </StackPanel>
 
-                <StackPanel Orientation="Horizontal">
+                <StackPanel x:Name="ProfileActionsRow" Orientation="Horizontal">
                     <Button Content="Сохранить профиль" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
                     <TextBlock x:Name="SavedBadge" Text="Сохранено" Foreground="#6DB386" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
                 </StackPanel>

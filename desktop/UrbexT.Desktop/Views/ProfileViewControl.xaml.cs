@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Models;
 using UrbexT.Desktop.Dialogs;
+using UrbexT.Desktop.Services;
 
 namespace UrbexT.Desktop.Views;
 
@@ -17,6 +18,11 @@ public partial class ProfileViewControl : UserControl
         RoleBox.ItemsSource = Catalogs.RoleLabels.Select(kv => new SelectItem(kv.Key, kv.Value)).ToList();
         RoleBox.DisplayMemberPath = nameof(SelectItem.Label);
         RoleBox.SelectedValuePath = nameof(SelectItem.Id);
+    }
+
+    public void PlayEnterAnimation()
+    {
+        TacticalMotion.AnimateTileCascade([ProfileCard, ProfileHeaderBlock, ProfileRow1, ProfileRow2, ProfileBioBlock, ProfileActionsRow], offsetY: 10);
     }
 
     public void BindState(UserProfile profile)
@@ -39,6 +45,6 @@ public partial class ProfileViewControl : UserControl
         _profile.Bio = BioBox.Text.Trim();
         _profile.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         ProfileChanged?.Invoke();
-        SavedBadge.Visibility = Visibility.Visible;
+        TacticalMotion.AnimateCardShow(SavedBadge, offsetY: 4);
     }
 }

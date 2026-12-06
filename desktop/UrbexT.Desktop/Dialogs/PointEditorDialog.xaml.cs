@@ -28,9 +28,16 @@ public partial class PointEditorDialog : Window
         string authorNodeId,
         UrbexObject? existing = null,
         double? initialLat = null,
-        double? initialLon = null)
+        double? initialLon = null,
+        int uiScalePercent = 100)
     {
         InitializeComponent();
+        var scale = Math.Clamp(uiScalePercent, 75, 160) / 100.0;
+        DialogScaleTransform.ScaleX = scale;
+        DialogScaleTransform.ScaleY = scale;
+        Width = Math.Round(760 * scale);
+        Height = Math.Round(700 * scale);
+
         _mapCenterLat = mapCenterLat;
         _mapCenterLon = mapCenterLon;
         _existing = existing;
@@ -39,6 +46,7 @@ public partial class PointEditorDialog : Window
 
         PopulateDropdowns();
         LoadInitialValues(existing, initialLat ?? mapCenterLat, initialLon ?? mapCenterLon);
+        Loaded += (_, _) => TacticalMotion.AnimateCardShow(DialogRootGrid, offsetY: 10);
     }
 
     private void PopulateDropdowns()

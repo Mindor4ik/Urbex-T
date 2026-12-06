@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 using UrbexT.Core.Models;
 using UrbexT.Core.Radio;
+using UrbexT.Desktop.Services;
 
 namespace UrbexT.Desktop.Views;
 
@@ -25,6 +26,25 @@ public partial class CommsViewControl : UserControl
         ToneModeBox.ItemsSource = RadioTools.ToneModes;
         PowerBox.ItemsSource = RadioTools.PowerLevels;
         EncBox.ItemsSource = RadioTools.EncryptionTypes;
+    }
+
+    public void PlayEnterAnimation()
+    {
+        if (CommsTabControl.SelectedIndex == 0)
+        {
+            TacticalMotion.AnimateTileCascade([RadioTopBar, ChannelsListCard, ChannelEditorCard], offsetY: 12);
+            TacticalMotion.AnimateListBoxItems(ChannelsList, offsetY: 8);
+        }
+        else
+        {
+            TacticalMotion.AnimateTileCascade([MeshLogCard, MeshInputBar], offsetY: 12);
+            TacticalMotion.AnimateListBoxItems(MeshLogList, offsetY: 8);
+        }
+    }
+
+    private void OnCommsTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source == CommsTabControl && IsLoaded) PlayEnterAnimation();
     }
 
     public void BindState(AppSettings settings, UserProfile profile, List<MeshMessage> messages)

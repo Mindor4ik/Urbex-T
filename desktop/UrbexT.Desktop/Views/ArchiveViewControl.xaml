@@ -14,11 +14,11 @@
                 <RowDefinition Height="10"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <StackPanel Orientation="Horizontal">
+            <StackPanel x:Name="ArchiveTopBar" Orientation="Horizontal">
                 <Button Content="+ Фото/файл" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="OnImportFileClick"/>
                 <Button Content="+ Заметка" Style="{StaticResource TacticalButton}" Click="OnNewNoteClick"/>
             </StackPanel>
-            <Border Grid.Row="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8">
+            <Border x:Name="ArchiveListCard" Grid.Row="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8">
                 <ListBox x:Name="ArchiveList" Background="Transparent" BorderThickness="0" SelectionChanged="OnItemSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
@@ -32,7 +32,7 @@
             </Border>
         </Grid>
 
-        <Border Grid.Column="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="18">
+        <Border x:Name="ArchiveDetailCard" Grid.Column="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="18">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>

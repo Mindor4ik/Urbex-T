@@ -20,6 +20,12 @@ public partial class ArchiveViewControl : UserControl
         InitializeComponent();
     }
 
+    public void PlayEnterAnimation()
+    {
+        TacticalMotion.AnimateTileCascade([ArchiveTopBar, ArchiveListCard, ArchiveDetailCard], offsetY: 12);
+        TacticalMotion.AnimateListBoxItems(ArchiveList, offsetY: 8);
+    }
+
     public void BindState(List<ArchiveItem> items)
     {
         _items = items;
