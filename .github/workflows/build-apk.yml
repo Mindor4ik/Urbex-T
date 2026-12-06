@@ -16,6 +16,10 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    outputs:
+      apk_filename: ${{ steps.apk_meta.outputs.apk_filename }}
+      apk_sha256: ${{ steps.apk_meta.outputs.apk_sha256 }}
+      apk_bytes: ${{ steps.apk_meta.outputs.apk_bytes }}
 
     steps:
       - name: Checkout repository
@@ -101,6 +105,7 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon --no-configuration-cache
 
       - name: Verify APK Alignment (16KB), Manifest Badging & Signature
+        id: apk_meta
         working-directory: ${{ steps.locate.outputs.dir }}
         run: |
           BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
@@ -118,6 +123,9 @@ jobs:
           APK_BYTES=$(wc -c < "${URBEX_APK_FILENAME}")
           APK_SHA256=$(sha256sum "${URBEX_APK_FILENAME}" | awk '{print $1}')
           echo "${URBEX_APK_FILENAME} bytes=${APK_BYTES} sha256=${APK_SHA256}"
+          echo "apk_filename=${URBEX_APK_FILENAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_bytes=${APK_BYTES}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           {
             echo "### Urbex-T Release APK"
             echo "- File: \`${URBEX_APK_FILENAME}\`"
@@ -141,10 +149,46 @@ jobs:
             --title "Urbex-T v${URBEX_VERSION_NAME}" \
             --notes "Автосборка APK v${URBEX_VERSION_NAME} (коммит ${GITHUB_SHA}). При обновлении без постоянного ключа подписи сначала экспортируйте .urbexdb и удалите старую версию приложения." \
             "${URBEX_APK_FILENAME}"
+          mkdir -p /tmp/release-verify
+          gh release download latest --repo "$GITHUB_REPOSITORY" --pattern "${URBEX_APK_FILENAME}" --dir /tmp/release-verify
+          REL_SHA256=$(sha256sum "/tmp/release-verify/${URBEX_APK_FILENAME}" | awk '{print $1}')
+          if [ "$REL_SHA256" != "${{ steps.apk_meta.outputs.apk_sha256 }}" ]; then
+            echo "Release asset SHA-256 mismatch: $REL_SHA256 != ${{ steps.apk_meta.outputs.apk_sha256 }}" >&2
+            exit 1
+          fi
+          echo "Verified GitHub Release asset SHA-256: $REL_SHA256"
 
-      - name: Upload Release APK Archive (zip fallback)
+      - name: Upload Release APK Archive (uncompressed zip wrapper)
         uses: actions/upload-artifact@v7
         with:
           name: urbex-t-release-apk
           path: ${{ steps.locate.outputs.dir }}/${{ env.URBEX_APK_FILENAME }}
+          compression-level: 0
           if-no-files-found: error
+
+  verify-artifact:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download uploaded APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: urbex-t-release-apk
+          path: downloaded-apk
+
+      - name: Verify downloaded APK matches SHA-256 and ZIP integrity
+        run: |
+          APK_FILE="downloaded-apk/${{ needs.build-apk.outputs.apk_filename }}"
+          ls -la downloaded-apk
+          ACTUAL_BYTES=$(wc -c < "$APK_FILE")
+          ACTUAL_SHA256=$(sha256sum "$APK_FILE" | awk '{print $1}')
+          if [ "$ACTUAL_BYTES" != "${{ needs.build-apk.outputs.apk_bytes }}" ]; then
+            echo "Artifact byte size mismatch: $ACTUAL_BYTES != ${{ needs.build-apk.outputs.apk_bytes }}" >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_SHA256" != "${{ needs.build-apk.outputs.apk_sha256 }}" ]; then
+            echo "Artifact SHA-256 mismatch: $ACTUAL_SHA256 != ${{ needs.build-apk.outputs.apk_sha256 }}" >&2
+            exit 1
+          fi
+          unzip -tq "$APK_FILE"
+          echo "Verified artifact archive roundtrip: ${ACTUAL_BYTES} bytes, sha256=${ACTUAL_SHA256}"
