@@ -12,12 +12,15 @@ android {
         applicationId = "com.urbext.pda"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = System.getenv("URBEX_VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        versionName = System.getenv("URBEX_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
     }
 
     signingConfigs {
         create("release") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
             val keystorePath = System.getenv("URBEX_KEYSTORE_PATH")
             if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
                 storeFile = file(keystorePath)
@@ -65,6 +68,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }

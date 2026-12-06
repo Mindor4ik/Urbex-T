@@ -59,37 +59,61 @@ jobs:
         working-directory: ${{ steps.locate.outputs.dir }}
         run: gradle :core:testReleaseUnitTest :domain:testReleaseUnitTest --no-daemon
 
-      - name: Prepare Release Keystore
+      - name: Prepare Release Keystore & Versioning
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.URBEX_KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASS: ${{ secrets.URBEX_KEYSTORE_PASS }}
+          SECRET_KEY_ALIAS: ${{ secrets.URBEX_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.URBEX_KEY_PASS }}
         run: |
           KEYSTORE_PATH="${{ runner.temp }}/urbex-release.jks"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE_PATH" \
-            -storetype PKCS12 \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -alias "urbex-release" \
-            -storepass "urbext-release-keystore" \
-            -keypass "urbext-release-keystore" \
-            -dname "CN=Urbex-T, OU=FieldPDA, O=Urbex-T, L=Field, C=RU"
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "$SECRET_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "URBEX_KEYSTORE_PASS=${SECRET_KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            echo "URBEX_KEY_ALIAS=${SECRET_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "URBEX_KEY_PASS=${SECRET_KEY_PASS}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "urbex-release" \
+              -storepass "urbext-release-keystore" \
+              -keypass "urbext-release-keystore" \
+              -dname "CN=Urbex-T, OU=FieldPDA, O=Urbex-T, L=Field, C=RU"
+            echo "URBEX_KEYSTORE_PASS=urbext-release-keystore" >> "$GITHUB_ENV"
+            echo "URBEX_KEY_ALIAS=urbex-release" >> "$GITHUB_ENV"
+            echo "URBEX_KEY_PASS=urbext-release-keystore" >> "$GITHUB_ENV"
+          fi
           echo "URBEX_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "URBEX_KEYSTORE_PASS=urbext-release-keystore" >> "$GITHUB_ENV"
-          echo "URBEX_KEY_ALIAS=urbex-release" >> "$GITHUB_ENV"
-          echo "URBEX_KEY_PASS=urbext-release-keystore" >> "$GITHUB_ENV"
+          echo "URBEX_VERSION_CODE=${GITHUB_RUN_NUMBER:-1}" >> "$GITHUB_ENV"
+          echo "URBEX_VERSION_NAME=1.0.${GITHUB_RUN_NUMBER:-0}" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
         working-directory: ${{ steps.locate.outputs.dir }}
         run: gradle :app:assembleRelease --no-daemon
 
-      - name: Verify Release APK Signature
+      - name: Verify APK Alignment, Manifest Badging & Signature
         working-directory: ${{ steps.locate.outputs.dir }}
         run: |
-          APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" verify --verbose app/build/outputs/apk/release/*.apk
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
+          RAW_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" ! -name "*unsigned*" | head -n 1)
+          if [ -z "$RAW_APK" ] || [ ! -s "$RAW_APK" ]; then
+            echo "Signed release APK not found in app/build/outputs/apk/release" >&2
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
+          cp "$RAW_APK" Urbex-T-release.apk
+          "${BUILD_TOOLS}/zipalign" -c -v -p 4 Urbex-T-release.apk
+          "${BUILD_TOOLS}/apksigner" verify --verbose --print-certs Urbex-T-release.apk
+          "${BUILD_TOOLS}/aapt2" dump badging Urbex-T-release.apk | head -n 40
+          ls -lh Urbex-T-release.apk
 
-      - name: Upload Signed Release APK artifact
+      - name: Upload Raw Release APK (direct .apk, no zip archive)
         uses: actions/upload-artifact@v7
         with:
-          name: urbex-t-release-apk
-          path: ${{ steps.locate.outputs.dir }}/app/build/outputs/apk/release/*.apk
+          path: ${{ steps.locate.outputs.dir }}/Urbex-T-release.apk
+          archive: false
           if-no-files-found: error

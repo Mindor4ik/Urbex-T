@@ -433,7 +433,7 @@ private fun UrbexMainWorkspace(
     // Toggle Home Launcher alias dynamically when PDA mode is enabled/disabled
     LaunchedEffect(settings.pdaModeEnabled) {
         runCatching {
-            val component = ComponentName(context, "com.urbext.app.PdaHomeLauncher")
+            val component = ComponentName(context, "${context.packageName}.PdaHomeLauncher")
             val desiredState = if (settings.pdaModeEnabled) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             } else {
