@@ -1,0 +1,219 @@
+<Window x:Class="UrbexT.Desktop.Dialogs.PointEditorDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Карточка точки / объекта"
+        Width="760" Height="700"
+        MinWidth="640" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="#0C0F0E"
+        Foreground="#E6EBE8">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock x:Name="HeaderTitle" Text="Новая точка на карте" FontSize="17" FontWeight="Bold" Foreground="#E6EBE8"/>
+            <TextBlock Text="Полная карточка объекта с координатами, статусом достоверности, состоянием здания, фото и зоной периметра"
+                       FontSize="11.5" Foreground="#6B7771" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+            <StackPanel>
+                <TextBlock Text="Название объекта *" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                <TextBox x:Name="TitleBox" Style="{StaticResource TacticalTextBox}" Margin="0,0,0,10"/>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Категория" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="CategoryBox" Style="{StaticResource TacticalComboBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Подтип" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="SubtypeBox" Style="{StaticResource TacticalTextBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="Иконка (96)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="IconBox" Style="{StaticResource TacticalComboBox}"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Статус достоверности" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="StatusBox" Style="{StaticResource TacticalComboBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Состояние здания (16 вариантов)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="BuildingStateBox" Style="{StaticResource TacticalComboBox}"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="100"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Широта (Lat)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="LatBox" Style="{StaticResource TacticalTextBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Долгота (Lon)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="LonBox" Style="{StaticResource TacticalTextBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="Высота (м)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="ElevBox" Style="{StaticResource TacticalTextBox}"/>
+                    </StackPanel>
+                    <Button Grid.Column="6" VerticalAlignment="Bottom" Content="Центр карты"
+                            Style="{StaticResource TacticalButton}" Click="OnUseMapCenterClick"/>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Охрана" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="SecurityBox" Style="{StaticResource TacticalComboBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Сложность входа" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="DifficultyBox" Style="{StaticResource TacticalComboBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="Этажи / глубина" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="FloorsBox" Style="{StaticResource TacticalTextBox}"/>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="Описание объекта" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                <TextBox x:Name="DescBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="64" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                <TextBlock Text="Заметки по доступу и подходам" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                <TextBox x:Name="AccessBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="52" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Опасности (через запятую)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="HazardsBox" Style="{StaticResource TacticalTextBox}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Доп. параметры (Ключ: Значение, по строкам)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="ParamsBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="46" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Photos -->
+                <Border Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PhotosSummaryText" Text="Фотографии: 0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                            <Button Grid.Column="1" Content="+ Файл с ПК" Style="{StaticResource TacticalButton}" Margin="0,0,8,0" Click="OnAddPhotoFileClick"/>
+                            <Button Grid.Column="2" Content="Очистить фото" Style="{StaticResource TacticalButton}" Click="OnClearPhotosClick"/>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="PhotoUrlInput" Style="{StaticResource TacticalTextBox}" ToolTip="Вставьте HTTPS-ссылку или Data URI"/>
+                            <Button Grid.Column="2" Content="+ URL фото" Style="{StaticResource TacticalButton}" Click="OnAddPhotoUrlClick"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Zone configuration -->
+                <Border Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ZoneStatusText" Text="Зона периметра: не задана" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                            <Button Grid.Column="1" Content="Создать зону по радиусу" Style="{StaticResource TacticalButton}" Click="OnBuildZoneCircleClick"/>
+                            <Button Grid.Column="3" Content="Убрать зону" Style="{StaticResource TacticalButton}" Click="OnClearZoneClick"/>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="95"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Радиус (м)" FontSize="11" Foreground="#98A49E" Margin="0,0,0,3"/>
+                                <TextBox x:Name="ZoneRadiusBox" Text="80" Style="{StaticResource TacticalTextBox}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Цвет зоны" FontSize="11" Foreground="#98A49E" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="ZoneColorBox" Style="{StaticResource TacticalComboBox}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="Стиль границы" FontSize="11" Foreground="#98A49E" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="ZoneStyleBox" Style="{StaticResource TacticalComboBox}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Text="Узор заливки" FontSize="11" Foreground="#98A49E" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="ZonePatternBox" Style="{StaticResource TacticalComboBox}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="ErrorText" Foreground="#DC6860" VerticalAlignment="Center" FontSize="12"/>
+            <Button Grid.Column="1" Content="Отмена" Style="{StaticResource TacticalButton}" Click="OnCancelClick"/>
+            <Button Grid.Column="3" Content="Сохранить объект" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
+        </Grid>
+    </Grid>
+</Window>

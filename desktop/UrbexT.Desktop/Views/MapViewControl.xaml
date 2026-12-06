@@ -1,0 +1,82 @@
+<UserControl x:Class="UrbexT.Desktop.Views.MapViewControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:UrbexT.Desktop.Controls">
+    <Grid>
+        <controls:MapCanvas x:Name="Canvas"/>
+
+        <!-- Top search bar -->
+        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14" Width="390"
+                Background="#E8121715" BorderBrush="#2A3530" BorderThickness="1" CornerRadius="8" Padding="10">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}"
+                             ToolTip="Поиск объектов, городов или координат (напр. 57.1522, 65.5272)"
+                             TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown"/>
+                    <Button Grid.Column="2" Content="Найти" Style="{StaticResource PrimaryButton}" Click="OnOnlineSearchClick"/>
+                </Grid>
+                <ListBox x:Name="SearchResultsList" Visibility="Collapsed" MaxHeight="220" Margin="0,8,0,0"
+                         Background="#0E1311" BorderBrush="#252E2A" BorderThickness="1"
+                         SelectionChanged="OnSearchResultSelected">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="4,3">
+                                <TextBlock Text="{Binding Title}" Foreground="#E6EBE8" FontWeight="SemiBold" FontSize="12.5"/>
+                                <TextBlock Text="{Binding Subtitle}" Foreground="#6B7771" FontSize="11"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </Border>
+
+        <!-- Pick-mode banner -->
+        <Border x:Name="PickBanner" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="14"
+                Background="#F01B2922" BorderBrush="#DF9E43" BorderThickness="1" CornerRadius="8" Padding="14,8">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Режим постановки точки: кликните по карте или нажмите ПКМ" Foreground="#DF9E43" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Button Content="Отмена" Style="{StaticResource TacticalButton}" Margin="12,0,0,0" Padding="8,4" Click="OnCancelPickClick"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Right map tools -->
+        <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14"
+                Background="#E8121715" BorderBrush="#2A3530" BorderThickness="1" CornerRadius="8" Padding="8">
+            <StackPanel>
+                <Button Content="+" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnZoomInClick" ToolTip="Приблизить"/>
+                <Button Content="−" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,10" Click="OnZoomOutClick" ToolTip="Отдалить"/>
+                <Button x:Name="LayerToggleBtn" Content="СПТ" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnToggleLayerClick" ToolTip="Переключить Спутник / Офлайн-вектор"/>
+                <Button x:Name="GridToggleBtn" Content="СЕТ" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnToggleGridClick" ToolTip="Сетка"/>
+                <Button x:Name="ZonesToggleBtn" Content="ЗОН" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnToggleZonesClick" ToolTip="Зоны периметра"/>
+                <Button Content="⌖" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Click="OnPickModeClick" ToolTip="Выбрать точку кликом на карте"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Selected object floating HUD card -->
+        <Border x:Name="SelectedCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="14" Width="360"
+                Background="#F0121715" BorderBrush="#34413B" BorderThickness="1" CornerRadius="10" Padding="14">
+            <StackPanel>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="SelTitleText" FontSize="14.5" FontWeight="Bold" Foreground="#E6EBE8" TextWrapping="Wrap"/>
+                    <Button Grid.Column="1" Content="✕" Style="{StaticResource TacticalButton}" Padding="7,2" Click="OnCloseSelectedClick"/>
+                </Grid>
+                <TextBlock x:Name="SelMetaText" FontSize="12" Foreground="#98A49E" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                <TextBlock x:Name="SelBuildingStateText" FontSize="12" Foreground="#38BDF8" Margin="0,0,0,4"/>
+                <TextBlock x:Name="SelCoordsText" FontFamily="Consolas" FontSize="11.5" Foreground="#6DB386" Margin="0,0,0,10"/>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Открыть в реестре" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="OnOpenInRegistryClick"/>
+                    <Button Content="Редактировать" Style="{StaticResource TacticalButton}" Click="OnEditSelectedClick"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,194 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using UrbexT.Core.Models;
+using UrbexT.Core.Storage;
+using UrbexT.Desktop.Dialogs;
+using UrbexT.Desktop.Services;
+
+namespace UrbexT.Desktop;
+
+public partial class MainWindow : Window
+{
+    private readonly WorkspaceStore _store = new();
+    private readonly TileCacheService _tiles;
+    private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    private string _activeTab = "map";
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _store.Initialize();
+        _tiles = new TileCacheService(_store.TilesDirectory);
+        MapView.AttachTileService(_tiles);
+
+        WireEvents();
+        RefreshAllViews();
+        SwitchTab("map");
+
+        UpdateClock();
+        _clockTimer.Tick += (_, _) => UpdateClock();
+        _clockTimer.Start();
+    }
+
+    private void WireEvents()
+    {
+        MapView.OpenObjectInRegistryRequested += obj =>
+        {
+            ObjectsView.BindState(_store.GetMountedObjects(), _store.ActiveWorkspace.Payload.Settings, obj.Id);
+            SwitchTab("objects");
+        };
+        MapView.EditObjectRequested += OpenEditObjectDialog;
+        MapView.CreatePointAtRequested += (lat, lon) => OpenCreateObjectDialog(lat, lon);
+        MapView.SettingsChanged += SaveAndRefresh;
+
+        ObjectsView.ShowOnMapRequested += obj =>
+        {
+            SwitchTab("map");
+            MapView.FocusObject(obj);
+        };
+        ObjectsView.EditObjectRequested += OpenEditObjectDialog;
+        ObjectsView.DeleteObjectRequested += DeleteObject;
+        ObjectsView.ObjectMutated += SaveAndRefresh;
+
+        BaseView.ArticlesChanged += SaveAndRefresh;
+        ArchiveView.ArchiveChanged += SaveAndRefresh;
+        CommsView.CommsChanged += SaveAndRefresh;
+        ProfileView.ProfileChanged += SaveAndRefresh;
+
+        SettingsView.SettingsUpdated += SaveAndRefresh;
+        SettingsView.StateReloaded += RefreshAllViews;
+    }
+
+    private void UpdateClock() => RailClockText.Text = DateTime.Now.ToString("HH:mm · dd.MM");
+
+    private void SaveAndRefresh()
+    {
+        _store.SaveActiveWorkspace();
+        RefreshAllViews();
+    }
+
+    private void RefreshAllViews()
+    {
+        var active = _store.ActiveWorkspace;
+        var mountedObjects = _store.GetMountedObjects();
+        var settings = active.Payload.Settings;
+
+        RailWorkspaceName.Text = active.Meta.Name;
+        NavCommsBtn.Visibility = (settings.MeshEnabled || settings.RadioChannelsTabEnabled)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        MapView.BindState(mountedObjects, settings);
+        ObjectsView.BindState(mountedObjects, settings);
+        BaseView.BindState(active.Payload.BaseArticles);
+        ArchiveView.BindState(active.Payload.ArchiveItems);
+        CommsView.BindState(settings, active.Payload.Profile, active.Payload.MeshMessages);
+        ProfileView.BindState(active.Payload.Profile);
+        SettingsView.BindState(_store, _tiles);
+    }
+
+    private void OnNavClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tab) SwitchTab(tab);
+    }
+
+    private void SwitchTab(string tab)
+    {
+        _activeTab = tab;
+        MapView.Visibility = tab == "map" ? Visibility.Visible : Visibility.Collapsed;
+        ObjectsView.Visibility = tab == "objects" ? Visibility.Visible : Visibility.Collapsed;
+        BaseView.Visibility = tab == "base" ? Visibility.Visible : Visibility.Collapsed;
+        ArchiveView.Visibility = tab == "archive" ? Visibility.Visible : Visibility.Collapsed;
+        CommsView.Visibility = tab == "comms" ? Visibility.Visible : Visibility.Collapsed;
+        ProfileView.Visibility = tab == "profile" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsView.Visibility = tab == "settings" ? Visibility.Visible : Visibility.Collapsed;
+
+        var navMap = new Dictionary<string, Button>
+        {
+            ["map"] = NavMapBtn,
+            ["objects"] = NavObjectsBtn,
+            ["base"] = NavBaseBtn,
+            ["archive"] = NavArchiveBtn,
+            ["comms"] = NavCommsBtn,
+            ["profile"] = NavProfileBtn,
+            ["settings"] = NavSettingsBtn,
+        };
+        foreach (var kv in navMap)
+        {
+            var active = kv.Key == tab;
+            kv.Value.Background = active ? new SolidColorBrush(Color.FromRgb(27, 46, 36)) : Brushes.Transparent;
+            kv.Value.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(109, 179, 134)) : Brushes.Transparent;
+            kv.Value.Foreground = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(152, 164, 158));
+        }
+    }
+
+    private void OnQuickAddPointClick(object sender, RoutedEventArgs e) =>
+        OpenCreateObjectDialog(MapView.CenterLat, MapView.CenterLon);
+
+    private void OpenCreateObjectDialog(double lat, double lon)
+    {
+        var active = _store.ActiveWorkspace;
+        var dlg = new PointEditorDialog(
+            MapView.CenterLat,
+            MapView.CenterLon,
+            active.Payload.Settings.DefaultZoneRadiusM,
+            active.Payload.Profile.NodeId,
+            existing: null,
+            initialLat: lat,
+            initialLon: lon)
+        {
+            Owner = this,
+        };
+        if (dlg.ShowDialog() == true && dlg.ResultObject is not null)
+        {
+            active.Payload.Objects.Insert(0, dlg.ResultObject);
+            SaveAndRefresh();
+            MapView.FocusObject(dlg.ResultObject);
+        }
+    }
+
+    private void OpenEditObjectDialog(UrbexObject target)
+    {
+        var active = _store.ActiveWorkspace;
+        var dlg = new PointEditorDialog(
+            MapView.CenterLat,
+            MapView.CenterLon,
+            active.Payload.Settings.DefaultZoneRadiusM,
+            active.Payload.Profile.NodeId,
+            existing: target)
+        {
+            Owner = this,
+        };
+        if (dlg.ShowDialog() == true && dlg.ResultObject is not null)
+        {
+            var ownerWs = _store.Workspaces.FirstOrDefault(w => w.Payload.Objects.Any(o => o.Id == target.Id)) ?? active;
+            var idx = ownerWs.Payload.Objects.FindIndex(o => o.Id == target.Id);
+            if (idx >= 0) ownerWs.Payload.Objects[idx] = dlg.ResultObject;
+            _store.SaveActiveWorkspace();
+            RefreshAllViews();
+            if (_activeTab == "objects")
+                ObjectsView.BindState(_store.GetMountedObjects(), _store.ActiveWorkspace.Payload.Settings, dlg.ResultObject.Id);
+        }
+    }
+
+    private void DeleteObject(UrbexObject target)
+    {
+        if (_store.ActiveWorkspace.Payload.Settings.ConfirmBeforeDelete)
+        {
+            var ans = MessageBox.Show(
+                $"Удалить объект «{target.Title}»?",
+                "Удаление объекта",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (ans != MessageBoxResult.Yes) return;
+        }
+
+        foreach (var ws in _store.Workspaces)
+        {
+            ws.Payload.Objects.RemoveAll(o => o.Id == target.Id);
+        }
+        SaveAndRefresh();
+    }
+}

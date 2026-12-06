@@ -1,17 +1,11 @@
-name: Build Urbex-T (APK & Windows EXE)
+name: Build Urbex-T (Android APK & Native Windows EXE)
 
 on:
   push:
     branches: [ main, master ]
     paths:
       - 'android/**'
-      - 'src/**'
       - 'desktop/**'
-      - 'public/**'
-      - 'package.json'
-      - 'index.html'
-      - 'vite.config.ts'
-      - 'tsconfig.json'
       - '.github/workflows/build-apk.yml'
       - 'app/**'
       - 'settings.gradle.kts'
@@ -136,11 +130,10 @@ jobs:
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           echo "version_name=${URBEX_VERSION_NAME}" >> "$GITHUB_OUTPUT"
           {
-            echo "### Urbex-T Release APK"
+            echo "### Urbex-T Android APK"
             echo "- File: \`${URBEX_APK_FILENAME}\`"
             echo "- Bytes: \`${APK_BYTES}\`"
             echo "- SHA-256: \`${APK_SHA256}\`"
-            echo "- Direct APK download (Releases): https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${URBEX_APK_FILENAME}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Release APK Archive (uncompressed zip wrapper)
@@ -154,104 +147,75 @@ jobs:
   build-exe:
     runs-on: windows-latest
     outputs:
-      setup_filename: ${{ steps.exe_meta.outputs.setup_filename }}
-      setup_bytes: ${{ steps.exe_meta.outputs.setup_bytes }}
-      setup_sha256: ${{ steps.exe_meta.outputs.setup_sha256 }}
-      portable_filename: ${{ steps.exe_meta.outputs.portable_filename }}
-      portable_bytes: ${{ steps.exe_meta.outputs.portable_bytes }}
-      portable_sha256: ${{ steps.exe_meta.outputs.portable_sha256 }}
+      exe_filename: ${{ steps.exe_meta.outputs.exe_filename }}
+      exe_bytes: ${{ steps.exe_meta.outputs.exe_bytes }}
+      exe_sha256: ${{ steps.exe_meta.outputs.exe_sha256 }}
       version_name: ${{ steps.exe_meta.outputs.version_name }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
         with:
-          node-version: '22'
+          dotnet-version: '8.0.x'
 
-      - name: Install web dependencies, run tests & build Vite bundle
+      - name: Run C# Core unit tests
         shell: bash
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci --legacy-peer-deps --no-audit --no-fund
-          else
-            npm install --legacy-peer-deps --no-audit --no-fund
-          fi
-          npx tsx --test src/core/core.test.ts src/core/mapSearch.test.ts
-          npm run lint
-          npm run build
+        run: dotnet run --project desktop/UrbexT.Tests/UrbexT.Tests.csproj -c Release
 
-      - name: Install desktop Electron dependencies & run desktop tests
-        shell: bash
-        working-directory: desktop
-        run: |
-          npm install --no-audit --no-fund
-          node --test desktop.test.mjs
-
-      - name: Prepare desktop web-dist & package Windows x64 EXE (Setup + Portable)
+      - name: Build & publish native WPF single-file Windows x64 EXE
         id: exe_meta
         shell: bash
-        working-directory: desktop
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           APP_VERSION="1.0.${GITHUB_RUN_NUMBER:-0}"
-          node -e "
-            const fs = require('node:fs');
-            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            pkg.version = process.argv[1];
-            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
-          " "$APP_VERSION"
+          EXE_NAME="Urbex-T-v${APP_VERSION}-win-x64.exe"
+          dotnet publish desktop/UrbexT.Desktop/UrbexT.Desktop.csproj \
+            -c Release \
+            -r win-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:Version="${APP_VERSION}" \
+            -o desktop/publish
 
-          npm run prepare:web
-          if [ -d "web-dist/assets/aistudio" ]; then
-            echo "Forbidden assets/aistudio directory survived prepare:web" >&2
+          RAW_EXE="desktop/publish/Urbex-T.exe"
+          TARGET_EXE="desktop/publish/${EXE_NAME}"
+          if [ ! -s "$RAW_EXE" ]; then
+            echo "Expected native EXE not found at $RAW_EXE" >&2
+            ls -la desktop/publish || true
+            exit 1
+          fi
+          mv "$RAW_EXE" "$TARGET_EXE"
+
+          EXE_BYTES=$(wc -c < "$TARGET_EXE")
+          EXE_SHA256=$(sha256sum "$TARGET_EXE" | awk '{print $1}')
+
+          MAGIC=$(od -An -tx1 -N2 "$TARGET_EXE" | tr -d ' \r\n')
+          if [ "$MAGIC" != "4d5a" ]; then
+            echo "Invalid PE header (expected 4d5a MZ, got '$MAGIC')" >&2
             exit 1
           fi
 
-          npx electron-builder --win --x64 --publish never
-
-          SETUP_NAME="Urbex-T-Setup-v${APP_VERSION}-win-x64.exe"
-          PORTABLE_NAME="Urbex-T-Portable-v${APP_VERSION}-win-x64.exe"
-          SETUP_PATH="release/${SETUP_NAME}"
-          PORTABLE_PATH="release/${PORTABLE_NAME}"
-
-          for FILE_PATH in "$SETUP_PATH" "$PORTABLE_PATH"; do
-            if [ ! -s "$FILE_PATH" ]; then
-              echo "Expected Windows EXE not found or empty: $FILE_PATH" >&2
-              ls -la release || true
-              exit 1
-            fi
-          done
-
-          SETUP_BYTES=$(node -e "console.log(require('node:fs').statSync(process.argv[1]).size)" "$SETUP_PATH")
-          SETUP_SHA256=$(node -e "const fs=require('node:fs'),c=require('node:crypto');console.log(c.createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "$SETUP_PATH")
-          PORTABLE_BYTES=$(node -e "console.log(require('node:fs').statSync(process.argv[1]).size)" "$PORTABLE_PATH")
-          PORTABLE_SHA256=$(node -e "const fs=require('node:fs'),c=require('node:crypto');console.log(c.createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "$PORTABLE_PATH")
-
-          echo "setup_filename=${SETUP_NAME}" >> "$GITHUB_OUTPUT"
-          echo "setup_bytes=${SETUP_BYTES}" >> "$GITHUB_OUTPUT"
-          echo "setup_sha256=${SETUP_SHA256}" >> "$GITHUB_OUTPUT"
-          echo "portable_filename=${PORTABLE_NAME}" >> "$GITHUB_OUTPUT"
-          echo "portable_bytes=${PORTABLE_BYTES}" >> "$GITHUB_OUTPUT"
-          echo "portable_sha256=${PORTABLE_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "exe_filename=${EXE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "exe_bytes=${EXE_BYTES}" >> "$GITHUB_OUTPUT"
+          echo "exe_sha256=${EXE_SHA256}" >> "$GITHUB_OUTPUT"
           echo "version_name=${APP_VERSION}" >> "$GITHUB_OUTPUT"
 
           {
-            echo "### Urbex-T Windows PC (.exe)"
-            echo "- Setup Installer: \`${SETUP_NAME}\` (\`${SETUP_BYTES}\` bytes, sha256=\`${SETUP_SHA256}\`)"
-            echo "- Portable EXE: \`${PORTABLE_NAME}\` (\`${PORTABLE_BYTES}\` bytes, sha256=\`${PORTABLE_SHA256}\`)"
+            echo "### Urbex-T Native Windows PC (.exe, .NET 8 WPF)"
+            echo "- File: \`${EXE_NAME}\`"
+            echo "- Bytes: \`${EXE_BYTES}\`"
+            echo "- SHA-256: \`${EXE_SHA256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Windows EXE Artifacts
+      - name: Upload Native Windows EXE Artifact
         uses: actions/upload-artifact@v7
         with:
           name: urbex-t-windows-exe
-          path: |
-            desktop/release/${{ steps.exe_meta.outputs.setup_filename }}
-            desktop/release/${{ steps.exe_meta.outputs.portable_filename }}
+          path: desktop/publish/${{ steps.exe_meta.outputs.exe_filename }}
           compression-level: 0
           if-no-files-found: error
 
@@ -292,37 +256,22 @@ jobs:
           name: urbex-t-windows-exe
           path: downloaded-exe
 
-      - name: Verify downloaded Windows EXE files match SHA-256 and MZ PE header
+      - name: Verify downloaded native Windows EXE matches SHA-256 and MZ PE header
         run: |
           ls -la downloaded-exe
-          SETUP_FILE="downloaded-exe/${{ needs.build-exe.outputs.setup_filename }}"
-          PORTABLE_FILE="downloaded-exe/${{ needs.build-exe.outputs.portable_filename }}"
-
-          SETUP_BYTES=$(wc -c < "$SETUP_FILE")
-          SETUP_SHA256=$(sha256sum "$SETUP_FILE" | awk '{print $1}')
-          PORTABLE_BYTES=$(wc -c < "$PORTABLE_FILE")
-          PORTABLE_SHA256=$(sha256sum "$PORTABLE_FILE" | awk '{print $1}')
-
-          if [ "$SETUP_BYTES" != "${{ needs.build-exe.outputs.setup_bytes }}" ] || [ "$SETUP_SHA256" != "${{ needs.build-exe.outputs.setup_sha256 }}" ]; then
-            echo "Setup EXE artifact mismatch" >&2
+          EXE_FILE="downloaded-exe/${{ needs.build-exe.outputs.exe_filename }}"
+          ACTUAL_BYTES=$(wc -c < "$EXE_FILE")
+          ACTUAL_SHA256=$(sha256sum "$EXE_FILE" | awk '{print $1}')
+          if [ "$ACTUAL_BYTES" != "${{ needs.build-exe.outputs.exe_bytes }}" ] || [ "$ACTUAL_SHA256" != "${{ needs.build-exe.outputs.exe_sha256 }}" ]; then
+            echo "Native EXE artifact mismatch: bytes=${ACTUAL_BYTES}, sha256=${ACTUAL_SHA256}" >&2
             exit 1
           fi
-          if [ "$PORTABLE_BYTES" != "${{ needs.build-exe.outputs.portable_bytes }}" ] || [ "$PORTABLE_SHA256" != "${{ needs.build-exe.outputs.portable_sha256 }}" ]; then
-            echo "Portable EXE artifact mismatch" >&2
-            exit 1
-          fi
-
           node -e "
             const fs = require('node:fs');
-            for (const f of process.argv.slice(1)) {
-              const hdr = fs.readFileSync(f).subarray(0, 2).toString('ascii');
-              if (hdr !== 'MZ') {
-                throw new Error('Invalid PE header in ' + f + ': ' + hdr);
-              }
-            }
-          " "$SETUP_FILE" "$PORTABLE_FILE"
-
-          echo "Verified Windows EXE artifact roundtrip: setup=${SETUP_BYTES}B, portable=${PORTABLE_BYTES}B"
+            const hdr = fs.readFileSync(process.argv[1]).subarray(0, 2).toString('ascii');
+            if (hdr !== 'MZ') throw new Error('Invalid PE header: ' + hdr);
+          " "$EXE_FILE"
+          echo "Verified native Windows EXE roundtrip: ${ACTUAL_BYTES} bytes, sha256=${ACTUAL_SHA256}"
 
   publish-release:
     needs: [ build-apk, build-exe ]
@@ -331,16 +280,15 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Download APK & Windows EXE artifacts
+      - name: Download APK & native Windows EXE artifacts
         uses: actions/download-artifact@v8
         with:
           path: release-assets
 
-      - name: Publish combined APK + EXE binaries to GitHub Releases (latest)
+      - name: Publish combined APK + native Windows EXE to GitHub Releases (latest)
         run: |
           APK_FILE="release-assets/urbex-t-release-apk/${{ needs.build-apk.outputs.apk_filename }}"
-          SETUP_FILE="release-assets/urbex-t-windows-exe/${{ needs.build-exe.outputs.setup_filename }}"
-          PORTABLE_FILE="release-assets/urbex-t-windows-exe/${{ needs.build-exe.outputs.portable_filename }}"
+          EXE_FILE="release-assets/urbex-t-windows-exe/${{ needs.build-exe.outputs.exe_filename }}"
 
           gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || true
           git push origin --delete latest || true
@@ -348,9 +296,9 @@ jobs:
           gh release create latest \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Urbex-T v${{ needs.build-apk.outputs.version_name }} (Android APK + Windows PC EXE)" \
-            --notes "Автосборка v${{ needs.build-apk.outputs.version_name }} (коммит ${GITHUB_SHA}): Android APK (${{ needs.build-apk.outputs.apk_filename }}), Windows установщик (${{ needs.build-exe.outputs.setup_filename }}) и портативная версия для ПК (${{ needs.build-exe.outputs.portable_filename }}). На Android при обновлении без постоянного ключа подписи сначала экспортируйте .urbexdb и удалите старую версию." \
-            "$APK_FILE" "$SETUP_FILE" "$PORTABLE_FILE"
+            --title "Urbex-T v${{ needs.build-apk.outputs.version_name }} (Android APK + Native Windows EXE)" \
+            --notes "Автосборка v${{ needs.build-apk.outputs.version_name }} (коммит ${GITHUB_SHA}): Android APK (${{ needs.build-apk.outputs.apk_filename }}) и нативная программа для Windows (.NET 8 WPF, ${EXE_FILE##*/})." \
+            "$APK_FILE" "$EXE_FILE"
 
           mkdir -p /tmp/release-verify
           gh release download latest --repo "$GITHUB_REPOSITORY" --dir /tmp/release-verify
@@ -368,12 +316,10 @@ jobs:
           }
 
           check_sha "${{ needs.build-apk.outputs.apk_filename }}" "${{ needs.build-apk.outputs.apk_sha256 }}"
-          check_sha "${{ needs.build-exe.outputs.setup_filename }}" "${{ needs.build-exe.outputs.setup_sha256 }}"
-          check_sha "${{ needs.build-exe.outputs.portable_filename }}" "${{ needs.build-exe.outputs.portable_sha256 }}"
+          check_sha "${{ needs.build-exe.outputs.exe_filename }}" "${{ needs.build-exe.outputs.exe_sha256 }}"
 
           {
-            echo "### GitHub Releases (прямые ссылки без обёртки GitHub Artifacts)"
+            echo "### GitHub Releases (прямые ссылки)"
             echo "- Android APK: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-apk.outputs.apk_filename }}"
-            echo "- Windows Setup (.exe): https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-exe.outputs.setup_filename }}"
-            echo "- Windows Portable (.exe): https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-exe.outputs.portable_filename }}"
+            echo "- Windows Native EXE: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-exe.outputs.exe_filename }}"
           } >> "$GITHUB_STEP_SUMMARY"
