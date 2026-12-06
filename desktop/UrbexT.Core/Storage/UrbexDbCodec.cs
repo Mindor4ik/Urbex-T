@@ -225,12 +225,27 @@ public static class UrbexDbCodec
                 string.Equals(rawChecksum, "manual", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(rawChecksum, "auto", StringComparison.OrdinalIgnoreCase);
 
+            UrbexDbPayload? rawDeserialized = null;
+            try
+            {
+                rawDeserialized = JsonSerializer.Deserialize<UrbexDbPayload>(payloadEl.GetRawText(), CompactJson);
+            }
+            catch
+            {
+                // Hand-authored or legacy payloads with loose field types fall back to normalized checksum comparison.
+            }
+
+            var matchesRawChecksum = !isManual && rawDeserialized is not null &&
+                string.Equals(rawChecksum, ComputePayloadChecksum(rawDeserialized), StringComparison.Ordinal);
             var normalizedChecksum = ComputePayloadChecksum(normalizedPayload);
+            var matchesNormalizedChecksum = !isManual &&
+                string.Equals(rawChecksum, normalizedChecksum, StringComparison.Ordinal);
+
             if (isManual)
             {
                 warnings.Add("Импорт ручного шаблона .urbexdb (контрольная сумма пересчитана автоматически).");
             }
-            else if (!string.Equals(rawChecksum, normalizedChecksum, StringComparison.Ordinal))
+            else if (!matchesRawChecksum && !matchesNormalizedChecksum)
             {
                 warnings.Add("Контрольная сумма файла отличается от текущей схемы (база из другой версии или изменён файл) — данные нормализованы и хэш пересчитан автоматически.");
             }
@@ -325,9 +340,25 @@ public static class UrbexDbCodec
             }
 
             var photos = ExtractPhotoList(el);
-            var legacyHatched = GetBool(el, "zoneHatched") ?? false;
-            var zonePattern = Catalogs.Catalogs.NormalizeZonePattern(GetString(el, "zonePattern"), legacyHatched);
+            var rawZoneStyle = GetString(el, "zoneStyle");
+            var rawZonePattern = GetString(el, "zonePattern");
+            var legacyHatched = GetBool(el, "zoneHatched");
             var zonePts = ExtractZone(el);
+            var hasZone = zonePts is { Count: >= 3 };
+
+            string? zonePattern = null;
+            bool? zoneHatched = null;
+            if (rawZonePattern is not null || legacyHatched is not null || hasZone)
+            {
+                zonePattern = Catalogs.Catalogs.NormalizeZonePattern(rawZonePattern, legacyHatched ?? false);
+                zoneHatched = zonePattern is not ("none" or "no_fill");
+            }
+
+            string? zoneStyle = null;
+            if (rawZoneStyle is not null || hasZone)
+            {
+                zoneStyle = Catalogs.Catalogs.NormalizeZoneStyle(rawZoneStyle);
+            }
 
             var sec = (GetString(el, "securityLevel") ?? "none").Trim().ToLowerInvariant();
             if (sec is not ("none" or "low" or "medium" or "high")) sec = "none";
@@ -356,11 +387,11 @@ public static class UrbexDbCodec
                 EntryDifficulty = diff,
                 FloorsOrDepth = GetString(el, "floorsOrDepth")?.Trim() is { Length: > 0 } fd ? fd : null,
                 CustomParams = ExtractParams(el),
-                Zone = zonePts is { Count: >= 3 } ? zonePts : null,
+                Zone = hasZone ? zonePts : null,
                 ZoneColor = Catalogs.Catalogs.NormalizeZoneColor(GetString(el, "zoneColor")),
-                ZoneStyle = Catalogs.Catalogs.NormalizeZoneStyle(GetString(el, "zoneStyle")),
+                ZoneStyle = zoneStyle,
                 ZonePattern = zonePattern,
-                ZoneHatched = zonePattern is not ("none" or "no_fill"),
+                ZoneHatched = zoneHatched,
                 CreatedAt = GetLong(el, "createdAt") ?? now,
                 UpdatedAt = GetLong(el, "updatedAt") ?? now,
                 AuthorNodeId = GetString(el, "authorNodeId")?.Trim() is { Length: > 0 } node ? node : "!manual00",
@@ -534,10 +565,24 @@ public static class UrbexDbCodec
         var layer = (GetString(el, "mapLayer") ?? fallback.MapLayer).Trim().ToLowerInvariant().Replace('-', '_');
         if (layer is not ("satellite" or "offline_vector")) layer = "satellite";
 
+        var defaultObjView = (GetString(el, "defaultObjectsView") ?? fallback.DefaultObjectsView).Trim().ToLowerInvariant();
+        if (defaultObjView is not ("list" or "compact" or "cards")) defaultObjView = "cards";
+
+        var pdaOrientation = (GetString(el, "pdaOrientation") ?? fallback.PdaOrientation).Trim().ToLowerInvariant();
+        if (pdaOrientation is not ("auto" or "portrait" or "landscape")) pdaOrientation = "landscape";
+
         var radio = el.TryGetProperty("radioChannels", out var rEl) && rEl.ValueKind == JsonValueKind.Array
             ? JsonSerializer.Deserialize<List<RadioChannelPreset>>(rEl.GetRawText(), CompactJson) ?? []
             : [];
         if (radio.Count == 0) radio = RadioTools.CreateDefaultChannels(now);
+
+        var cloudSync = el.TryGetProperty("cloudSync", out var csEl) && csEl.ValueKind == JsonValueKind.Object
+            ? NormalizeCloudSync(csEl)
+            : fallback.CloudSync;
+
+        var offlineSectors = el.TryGetProperty("offlineSectors", out var osEl) && osEl.ValueKind == JsonValueKind.Array
+            ? JsonSerializer.Deserialize<List<OfflineMapSector>>(osEl.GetRawText(), CompactJson) ?? []
+            : fallback.OfflineSectors;
 
         return new AppSettings
         {
@@ -557,14 +602,52 @@ public static class UrbexDbCodec
             ShowMapGrid = GetBool(el, "showMapGrid") ?? fallback.ShowMapGrid,
             ShowCompassHud = GetBool(el, "showCompassHud") ?? fallback.ShowCompassHud,
             MapLoadAnimationEnabled = GetBool(el, "mapLoadAnimationEnabled") ?? fallback.MapLoadAnimationEnabled,
-            DefaultObjectsView = GetString(el, "defaultObjectsView") ?? fallback.DefaultObjectsView,
+            DefaultObjectsView = defaultObjView,
+            AutoCenterGps = GetBool(el, "autoCenterGps") ?? fallback.AutoCenterGps,
+            KeepScreenAwake = GetBool(el, "keepScreenAwake") ?? fallback.KeepScreenAwake,
             DefaultZoneRadiusM = (int)(GetLong(el, "defaultZoneRadiusM") ?? fallback.DefaultZoneRadiusM),
+            HazardProximityAlertM = (int)(GetLong(el, "hazardProximityAlertM") ?? fallback.HazardProximityAlertM),
             ConfirmBeforeDelete = GetBool(el, "confirmBeforeDelete") ?? fallback.ConfirmBeforeDelete,
+            HapticFeedback = GetBool(el, "hapticFeedback") ?? fallback.HapticFeedback,
             MaskCoordinatesOnScreen = GetBool(el, "maskCoordinatesOnScreen") ?? fallback.MaskCoordinatesOnScreen,
+            PdaModeEnabled = GetBool(el, "pdaModeEnabled") ?? fallback.PdaModeEnabled,
+            PdaOrientation = pdaOrientation,
+            EditorEnabled = GetBool(el, "editorEnabled") ?? fallback.EditorEnabled,
             RadioChannels = radio,
-            CloudSync = fallback.CloudSync,
-            OfflineSectors = fallback.OfflineSectors,
+            CloudSync = cloudSync,
+            OfflineSectors = offlineSectors,
             UpdatedAt = GetLong(el, "updatedAt") ?? now,
+        };
+    }
+
+    private static CloudSyncConfig NormalizeCloudSync(JsonElement el)
+    {
+        var provider = (GetString(el, "provider") ?? "none").Trim().ToLowerInvariant();
+        if (provider is not ("none" or "github_gist" or "webdav" or "custom_http")) provider = "none";
+
+        var conflict = (GetString(el, "conflictStrategy") ?? "keep_newer").Trim().ToLowerInvariant();
+        if (conflict is not ("keep_newer" or "overwrite" or "skip_existing")) conflict = "keep_newer";
+
+        var lastStatus = GetString(el, "lastSyncStatus")?.Trim().ToLowerInvariant();
+
+        return new CloudSyncConfig
+        {
+            Enabled = GetBool(el, "enabled") ?? false,
+            Provider = provider,
+            AutoSyncOnChange = GetBool(el, "autoSyncOnChange") ?? false,
+            AutoSyncIntervalMin = (int)(GetLong(el, "autoSyncIntervalMin") ?? 15),
+            WifiOnly = GetBool(el, "wifiOnly") ?? true,
+            EncryptBeforeUpload = GetBool(el, "encryptBeforeUpload") ?? true,
+            EncryptionPassphrase = GetString(el, "encryptionPassphrase") ?? string.Empty,
+            ConflictStrategy = conflict,
+            RemoteEndpoint = GetString(el, "remoteEndpoint") ?? string.Empty,
+            AuthToken = GetString(el, "authToken") ?? string.Empty,
+            Username = GetString(el, "username") ?? string.Empty,
+            GistId = GetString(el, "gistId") ?? string.Empty,
+            RemoteFileName = GetString(el, "remoteFileName")?.Trim() is { Length: > 0 } rfn ? rfn : "urbex-t-sync.urbexdb",
+            LastSyncAt = GetLong(el, "lastSyncAt"),
+            LastSyncStatus = lastStatus,
+            LastSyncMessage = GetString(el, "lastSyncMessage"),
         };
     }
 
@@ -609,6 +692,13 @@ public static class UrbexDbCodec
 
     private static long? GetLong(JsonElement obj, string prop)
     {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.Number)
+        {
+            if (el.TryGetInt64(out var l)) return l;
+            if (el.TryGetDouble(out var num) && double.IsFinite(num)) return (long)Math.Round(num);
+            return null;
+        }
         var d = GetDouble(obj, prop);
         return d is not null && double.IsFinite(d.Value) ? (long)Math.Round(d.Value) : null;
     }

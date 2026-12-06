@@ -72,6 +72,7 @@ var tests = new List<(string Name, Action Run)>
         AssertTrue(res.Ok && res.Bundle is not null, res.Error ?? "parse failed");
         AssertEqual(res.Warnings.Count, 0, "Zero warnings on clean roundtrip");
         AssertEqual(res.Bundle!.Payload.Objects.Count, seed.Objects.Count, "Object count");
+        AssertEqual(res.Bundle!.Payload.Settings.OfflineSectors[0].CachedAt, seed.Settings.OfflineSectors[0].CachedAt, "OfflineSectors timestamp preserved");
     }),
 
     ("UrbexDbCodec: tolerates cross-version checksums, comments & Android fields", () =>
