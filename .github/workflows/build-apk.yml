@@ -1,10 +1,17 @@
-name: Build Urbex-T Android APK
+name: Build Urbex-T (APK & Windows EXE)
 
 on:
   push:
     branches: [ main, master ]
     paths:
       - 'android/**'
+      - 'src/**'
+      - 'desktop/**'
+      - 'public/**'
+      - 'package.json'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
       - '.github/workflows/build-apk.yml'
       - 'app/**'
       - 'settings.gradle.kts'
@@ -20,6 +27,7 @@ jobs:
       apk_filename: ${{ steps.apk_meta.outputs.apk_filename }}
       apk_sha256: ${{ steps.apk_meta.outputs.apk_sha256 }}
       apk_bytes: ${{ steps.apk_meta.outputs.apk_bytes }}
+      version_name: ${{ steps.apk_meta.outputs.version_name }}
 
     steps:
       - name: Checkout repository
@@ -126,43 +134,120 @@ jobs:
           echo "apk_filename=${URBEX_APK_FILENAME}" >> "$GITHUB_OUTPUT"
           echo "apk_bytes=${APK_BYTES}" >> "$GITHUB_OUTPUT"
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${URBEX_VERSION_NAME}" >> "$GITHUB_OUTPUT"
           {
             echo "### Urbex-T Release APK"
             echo "- File: \`${URBEX_APK_FILENAME}\`"
             echo "- Bytes: \`${APK_BYTES}\`"
             echo "- SHA-256: \`${APK_SHA256}\`"
             echo "- Direct APK download (Releases): https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${URBEX_APK_FILENAME}"
-            echo "- Note: If an older build signed with another key is already installed, export .urbexdb and uninstall the old app first."
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Publish Direct APK to GitHub Releases (latest)
-        working-directory: ${{ steps.locate.outputs.dir }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || true
-          git push origin --delete latest || true
-          gh release create latest \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Urbex-T v${URBEX_VERSION_NAME}" \
-            --notes "Автосборка APK v${URBEX_VERSION_NAME} (коммит ${GITHUB_SHA}). При обновлении без постоянного ключа подписи сначала экспортируйте .urbexdb и удалите старую версию приложения." \
-            "${URBEX_APK_FILENAME}"
-          mkdir -p /tmp/release-verify
-          gh release download latest --repo "$GITHUB_REPOSITORY" --pattern "${URBEX_APK_FILENAME}" --dir /tmp/release-verify
-          REL_SHA256=$(sha256sum "/tmp/release-verify/${URBEX_APK_FILENAME}" | awk '{print $1}')
-          if [ "$REL_SHA256" != "${{ steps.apk_meta.outputs.apk_sha256 }}" ]; then
-            echo "Release asset SHA-256 mismatch: $REL_SHA256 != ${{ steps.apk_meta.outputs.apk_sha256 }}" >&2
-            exit 1
-          fi
-          echo "Verified GitHub Release asset SHA-256: $REL_SHA256"
 
       - name: Upload Release APK Archive (uncompressed zip wrapper)
         uses: actions/upload-artifact@v7
         with:
           name: urbex-t-release-apk
           path: ${{ steps.locate.outputs.dir }}/${{ env.URBEX_APK_FILENAME }}
+          compression-level: 0
+          if-no-files-found: error
+
+  build-exe:
+    runs-on: windows-latest
+    outputs:
+      setup_filename: ${{ steps.exe_meta.outputs.setup_filename }}
+      setup_bytes: ${{ steps.exe_meta.outputs.setup_bytes }}
+      setup_sha256: ${{ steps.exe_meta.outputs.setup_sha256 }}
+      portable_filename: ${{ steps.exe_meta.outputs.portable_filename }}
+      portable_bytes: ${{ steps.exe_meta.outputs.portable_bytes }}
+      portable_sha256: ${{ steps.exe_meta.outputs.portable_sha256 }}
+      version_name: ${{ steps.exe_meta.outputs.version_name }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies, run tests & build Vite bundle
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npx tsx --test src/core/core.test.ts src/core/mapSearch.test.ts
+          npm run lint
+          npm run build
+
+      - name: Install desktop Electron dependencies & run desktop tests
+        shell: bash
+        working-directory: desktop
+        run: |
+          npm install
+          node --test desktop.test.mjs
+
+      - name: Prepare desktop web-dist & package Windows x64 EXE (Setup + Portable)
+        id: exe_meta
+        shell: bash
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          APP_VERSION="1.0.${GITHUB_RUN_NUMBER:-0}"
+          node -e "
+            const fs = require('node:fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            pkg.version = process.argv[1];
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          " "$APP_VERSION"
+
+          npm run prepare:web
+          if [ -d "web-dist/assets/aistudio" ]; then
+            echo "Forbidden assets/aistudio directory survived prepare:web" >&2
+            exit 1
+          fi
+
+          npx electron-builder --win --x64 --publish never
+
+          SETUP_NAME="Urbex-T-Setup-v${APP_VERSION}-win-x64.exe"
+          PORTABLE_NAME="Urbex-T-Portable-v${APP_VERSION}-win-x64.exe"
+          SETUP_PATH="release/${SETUP_NAME}"
+          PORTABLE_PATH="release/${PORTABLE_NAME}"
+
+          for FILE_PATH in "$SETUP_PATH" "$PORTABLE_PATH"; do
+            if [ ! -s "$FILE_PATH" ]; then
+              echo "Expected Windows EXE not found or empty: $FILE_PATH" >&2
+              ls -la release || true
+              exit 1
+            fi
+          done
+
+          SETUP_BYTES=$(node -e "console.log(require('node:fs').statSync(process.argv[1]).size)" "$SETUP_PATH")
+          SETUP_SHA256=$(node -e "const fs=require('node:fs'),c=require('node:crypto');console.log(c.createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "$SETUP_PATH")
+          PORTABLE_BYTES=$(node -e "console.log(require('node:fs').statSync(process.argv[1]).size)" "$PORTABLE_PATH")
+          PORTABLE_SHA256=$(node -e "const fs=require('node:fs'),c=require('node:crypto');console.log(c.createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "$PORTABLE_PATH")
+
+          echo "setup_filename=${SETUP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "setup_bytes=${SETUP_BYTES}" >> "$GITHUB_OUTPUT"
+          echo "setup_sha256=${SETUP_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "portable_filename=${PORTABLE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "portable_bytes=${PORTABLE_BYTES}" >> "$GITHUB_OUTPUT"
+          echo "portable_sha256=${PORTABLE_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Urbex-T Windows PC (.exe)"
+            echo "- Setup Installer: \`${SETUP_NAME}\` (\`${SETUP_BYTES}\` bytes, sha256=\`${SETUP_SHA256}\`)"
+            echo "- Portable EXE: \`${PORTABLE_NAME}\` (\`${PORTABLE_BYTES}\` bytes, sha256=\`${PORTABLE_SHA256}\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: urbex-t-windows-exe
+          path: |
+            desktop/release/${{ steps.exe_meta.outputs.setup_filename }}
+            desktop/release/${{ steps.exe_meta.outputs.portable_filename }}
           compression-level: 0
           if-no-files-found: error
 
@@ -191,4 +276,100 @@ jobs:
             exit 1
           fi
           unzip -tq "$APK_FILE"
-          echo "Verified artifact archive roundtrip: ${ACTUAL_BYTES} bytes, sha256=${ACTUAL_SHA256}"
+          echo "Verified APK artifact archive roundtrip: ${ACTUAL_BYTES} bytes, sha256=${ACTUAL_SHA256}"
+
+  verify-exe-artifact:
+    needs: build-exe
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download uploaded Windows EXE artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: urbex-t-windows-exe
+          path: downloaded-exe
+
+      - name: Verify downloaded Windows EXE files match SHA-256 and MZ PE header
+        run: |
+          ls -la downloaded-exe
+          SETUP_FILE="downloaded-exe/${{ needs.build-exe.outputs.setup_filename }}"
+          PORTABLE_FILE="downloaded-exe/${{ needs.build-exe.outputs.portable_filename }}"
+
+          SETUP_BYTES=$(wc -c < "$SETUP_FILE")
+          SETUP_SHA256=$(sha256sum "$SETUP_FILE" | awk '{print $1}')
+          PORTABLE_BYTES=$(wc -c < "$PORTABLE_FILE")
+          PORTABLE_SHA256=$(sha256sum "$PORTABLE_FILE" | awk '{print $1}')
+
+          if [ "$SETUP_BYTES" != "${{ needs.build-exe.outputs.setup_bytes }}" ] || [ "$SETUP_SHA256" != "${{ needs.build-exe.outputs.setup_sha256 }}" ]; then
+            echo "Setup EXE artifact mismatch" >&2
+            exit 1
+          fi
+          if [ "$PORTABLE_BYTES" != "${{ needs.build-exe.outputs.portable_bytes }}" ] || [ "$PORTABLE_SHA256" != "${{ needs.build-exe.outputs.portable_sha256 }}" ]; then
+            echo "Portable EXE artifact mismatch" >&2
+            exit 1
+          fi
+
+          node -e "
+            const fs = require('node:fs');
+            for (const f of process.argv.slice(1)) {
+              const hdr = fs.readFileSync(f).subarray(0, 2).toString('ascii');
+              if (hdr !== 'MZ') {
+                throw new Error('Invalid PE header in ' + f + ': ' + hdr);
+              }
+            }
+          " "$SETUP_FILE" "$PORTABLE_FILE"
+
+          echo "Verified Windows EXE artifact roundtrip: setup=${SETUP_BYTES}B, portable=${PORTABLE_BYTES}B"
+
+  publish-release:
+    needs: [ build-apk, build-exe ]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Download APK & Windows EXE artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+
+      - name: Publish combined APK + EXE binaries to GitHub Releases (latest)
+        run: |
+          APK_FILE="release-assets/urbex-t-release-apk/${{ needs.build-apk.outputs.apk_filename }}"
+          SETUP_FILE="release-assets/urbex-t-windows-exe/${{ needs.build-exe.outputs.setup_filename }}"
+          PORTABLE_FILE="release-assets/urbex-t-windows-exe/${{ needs.build-exe.outputs.portable_filename }}"
+
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || true
+          git push origin --delete latest || true
+
+          gh release create latest \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Urbex-T v${{ needs.build-apk.outputs.version_name }} (Android APK + Windows PC EXE)" \
+            --notes "Автосборка v${{ needs.build-apk.outputs.version_name }} (коммит ${GITHUB_SHA}): Android APK (${{ needs.build-apk.outputs.apk_filename }}), Windows установщик (${{ needs.build-exe.outputs.setup_filename }}) и портативная версия для ПК (${{ needs.build-exe.outputs.portable_filename }}). На Android при обновлении без постоянного ключа подписи сначала экспортируйте .urbexdb и удалите старую версию." \
+            "$APK_FILE" "$SETUP_FILE" "$PORTABLE_FILE"
+
+          mkdir -p /tmp/release-verify
+          gh release download latest --repo "$GITHUB_REPOSITORY" --dir /tmp/release-verify
+
+          check_sha() {
+            local name="$1"
+            local expected="$2"
+            local actual
+            actual=$(sha256sum "/tmp/release-verify/${name}" | awk '{print $1}')
+            if [ "$actual" != "$expected" ]; then
+              echo "Release asset SHA-256 mismatch for ${name}: ${actual} != ${expected}" >&2
+              exit 1
+            fi
+            echo "Verified Release asset ${name}: ${actual}"
+          }
+
+          check_sha "${{ needs.build-apk.outputs.apk_filename }}" "${{ needs.build-apk.outputs.apk_sha256 }}"
+          check_sha "${{ needs.build-exe.outputs.setup_filename }}" "${{ needs.build-exe.outputs.setup_sha256 }}"
+          check_sha "${{ needs.build-exe.outputs.portable_filename }}" "${{ needs.build-exe.outputs.portable_sha256 }}"
+
+          {
+            echo "### GitHub Releases (прямые ссылки без обёртки GitHub Artifacts)"
+            echo "- Android APK: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-apk.outputs.apk_filename }}"
+            echo "- Windows Setup (.exe): https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-exe.outputs.setup_filename }}"
+            echo "- Windows Portable (.exe): https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-exe.outputs.portable_filename }}"
+          } >> "$GITHUB_STEP_SUMMARY"

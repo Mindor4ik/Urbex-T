@@ -1,0 +1,63 @@
+{
+  "name": "urbex-t-desktop",
+  "productName": "Urbex-T",
+  "version": "1.0.0",
+  "description": "Автономный цифровой PDA Urbex-T для Windows",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "prepare:web": "node prepare-web.mjs",
+    "start": "npm run prepare:web && electron .",
+    "pack:win": "npm run prepare:web && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.urbext.pda",
+    "productName": "Urbex-T",
+    "asar": true,
+    "forceCodeSigning": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "resolveRequestPath.cjs",
+      "web-dist/**/*",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Urbex-T",
+      "artifactName": "Urbex-T-Setup-v${version}-win-x64.${ext}"
+    },
+    "portable": {
+      "artifactName": "Urbex-T-Portable-v${version}-win-x64.${ext}"
+    }
+  }
+}
