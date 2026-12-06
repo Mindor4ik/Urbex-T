@@ -10,6 +10,9 @@ on:
       - 'settings.gradle.kts'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -87,9 +90,11 @@ jobs:
             echo "URBEX_KEY_ALIAS=urbex-release" >> "$GITHUB_ENV"
             echo "URBEX_KEY_PASS=urbext-release-keystore" >> "$GITHUB_ENV"
           fi
+          APK_VERSION="1.0.${GITHUB_RUN_NUMBER:-0}"
           echo "URBEX_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "URBEX_VERSION_CODE=${GITHUB_RUN_NUMBER:-1}" >> "$GITHUB_ENV"
-          echo "URBEX_VERSION_NAME=1.0.${GITHUB_RUN_NUMBER:-0}" >> "$GITHUB_ENV"
+          echo "URBEX_VERSION_NAME=${APK_VERSION}" >> "$GITHUB_ENV"
+          echo "URBEX_APK_FILENAME=Urbex-T-v${APK_VERSION}.apk" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
         working-directory: ${{ steps.locate.outputs.dir }}
@@ -105,25 +110,41 @@ jobs:
             ls -la app/build/outputs/apk/release || true
             exit 1
           fi
-          cp "$RAW_APK" Urbex-T-release.apk
-          unzip -tq Urbex-T-release.apk
-          "${BUILD_TOOLS}/zipalign" -c -v -P 16 4 Urbex-T-release.apk
-          "${BUILD_TOOLS}/apksigner" verify --verbose --print-certs Urbex-T-release.apk
-          "${BUILD_TOOLS}/aapt2" dump badging Urbex-T-release.apk | head -n 40
-          APK_BYTES=$(wc -c < Urbex-T-release.apk)
-          APK_SHA256=$(sha256sum Urbex-T-release.apk | awk '{print $1}')
-          echo "Urbex-T-release.apk bytes=${APK_BYTES} sha256=${APK_SHA256}"
+          cp "$RAW_APK" "${URBEX_APK_FILENAME}"
+          unzip -tq "${URBEX_APK_FILENAME}"
+          "${BUILD_TOOLS}/zipalign" -c -v -P 16 4 "${URBEX_APK_FILENAME}"
+          "${BUILD_TOOLS}/apksigner" verify --verbose --print-certs "${URBEX_APK_FILENAME}"
+          "${BUILD_TOOLS}/aapt2" dump badging "${URBEX_APK_FILENAME}" | head -n 40
+          APK_BYTES=$(wc -c < "${URBEX_APK_FILENAME}")
+          APK_SHA256=$(sha256sum "${URBEX_APK_FILENAME}" | awk '{print $1}')
+          echo "${URBEX_APK_FILENAME} bytes=${APK_BYTES} sha256=${APK_SHA256}"
           {
             echo "### Urbex-T Release APK"
-            echo "- File: \`Urbex-T-release.apk\`"
+            echo "- File: \`${URBEX_APK_FILENAME}\`"
             echo "- Bytes: \`${APK_BYTES}\`"
             echo "- SHA-256: \`${APK_SHA256}\`"
-            echo "- Note: If an older build signed with another key is already installed, uninstall it first (after exporting .urbexdb)."
+            echo "- Direct APK download (Releases): https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${URBEX_APK_FILENAME}"
+            echo "- Note: If an older build signed with another key is already installed, export .urbexdb and uninstall the old app first."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Raw Release APK (direct .apk, no zip archive)
+      - name: Publish Direct APK to GitHub Releases (latest)
+        working-directory: ${{ steps.locate.outputs.dir }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || true
+          git push origin --delete latest || true
+          gh release create latest \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Urbex-T v${URBEX_VERSION_NAME}" \
+            --notes "Автосборка APK v${URBEX_VERSION_NAME} (коммит ${GITHUB_SHA}). При обновлении без постоянного ключа подписи сначала экспортируйте .urbexdb и удалите старую версию приложения." \
+            "${URBEX_APK_FILENAME}"
+
+      - name: Upload Release APK Archive (zip fallback)
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ steps.locate.outputs.dir }}/Urbex-T-release.apk
-          archive: false
+          name: urbex-t-release-apk
+          path: ${{ steps.locate.outputs.dir }}/${{ env.URBEX_APK_FILENAME }}
           if-no-files-found: error
