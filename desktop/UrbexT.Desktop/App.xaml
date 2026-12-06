@@ -62,10 +62,10 @@
                                     Padding="{TemplateBinding Padding}"
                                     RenderTransformOrigin="0.5,0.5">
                                 <Border.RenderTransform>
-                                    <ScaleTransform x:Name="BtnScale" ScaleX="1" ScaleY="1"/>
+                                    <ScaleTransform ScaleX="1" ScaleY="1"/>
                                 </Border.RenderTransform>
                                 <Border.Effect>
-                                    <DropShadowEffect x:Name="BtnGlow" Color="#5B9D72" BlurRadius="14" ShadowDepth="0" Opacity="0"/>
+                                    <DropShadowEffect Color="#5B9D72" BlurRadius="14" ShadowDepth="0" Opacity="0"/>
                                 </Border.Effect>
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
@@ -73,32 +73,32 @@
                                 <EventTrigger RoutedEvent="MouseEnter">
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnGlow" Storyboard.TargetProperty="Opacity" To="0.34" Duration="0:0:0.16"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.Opacity)" To="0.34" Duration="0:0:0.16"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </EventTrigger>
                                 <EventTrigger RoutedEvent="MouseLeave">
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnGlow" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.Opacity)" To="0" Duration="0:0:0.18"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </EventTrigger>
                                 <EventTrigger RoutedEvent="PreviewMouseLeftButtonDown">
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="0.965" Duration="0:0:0.08"/>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="0.965" Duration="0:0:0.08"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.965" Duration="0:0:0.08"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.965" Duration="0:0:0.08"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </EventTrigger>
                                 <EventTrigger RoutedEvent="PreviewMouseLeftButtonUp">
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="BtnScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </EventTrigger>
@@ -146,15 +146,16 @@
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="6">
-                                <Border.Effect>
-                                    <DropShadowEffect x:Name="FocusGlow" Color="#5B9D72" BlurRadius="12" ShadowDepth="0" Opacity="0"/>
-                                </Border.Effect>
                                 <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
                                     <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentGreenBrush}"/>
-                                    <Setter TargetName="FocusGlow" Property="Opacity" Value="0.34"/>
+                                    <Setter TargetName="Bd" Property="Effect">
+                                        <Setter.Value>
+                                            <DropShadowEffect Color="#5B9D72" BlurRadius="12" ShadowDepth="0" Opacity="0.34"/>
+                                        </Setter.Value>
+                                    </Setter>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -283,10 +284,10 @@
                                     Padding="{TemplateBinding Padding}"
                                     RenderTransformOrigin="0.5,0.5">
                                 <Border.RenderTransform>
-                                    <TranslateTransform x:Name="NavSlide" X="0"/>
+                                    <TranslateTransform X="0"/>
                                 </Border.RenderTransform>
                                 <Border.Effect>
-                                    <DropShadowEffect x:Name="NavGlow" Color="#5B9D72" BlurRadius="12" ShadowDepth="0" Opacity="0"/>
+                                    <DropShadowEffect Color="#5B9D72" BlurRadius="12" ShadowDepth="0" Opacity="0"/>
                                 </Border.Effect>
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
                             </Border>
@@ -294,16 +295,16 @@
                                 <EventTrigger RoutedEvent="MouseEnter">
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="NavSlide" Storyboard.TargetProperty="X" To="3" Duration="0:0:0.14"/>
-                                            <DoubleAnimation Storyboard.TargetName="NavGlow" Storyboard.TargetProperty="Opacity" To="0.22" Duration="0:0:0.14"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="3" Duration="0:0:0.14"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.Opacity)" To="0.22" Duration="0:0:0.14"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </EventTrigger>
                                 <EventTrigger RoutedEvent="MouseLeave">
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="NavSlide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16"/>
-                                            <DoubleAnimation Storyboard.TargetName="NavGlow" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.16"/>
+                                            <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.Opacity)" To="0" Duration="0:0:0.16"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </EventTrigger>
@@ -390,16 +391,17 @@
                                     CornerRadius="6"
                                     Padding="{TemplateBinding Padding}"
                                     Cursor="Hand">
-                                <Border.Effect>
-                                    <DropShadowEffect x:Name="TabGlow" Color="#5B9D72" BlurRadius="12" ShadowDepth="0" Opacity="0"/>
-                                </Border.Effect>
                                 <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="#1B3427"/>
                                     <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentGreenBrush}"/>
-                                    <Setter TargetName="TabGlow" Property="Opacity" Value="0.32"/>
+                                    <Setter TargetName="Bd" Property="Effect">
+                                        <Setter.Value>
+                                            <DropShadowEffect Color="#5B9D72" BlurRadius="12" ShadowDepth="0" Opacity="0.32"/>
+                                        </Setter.Value>
+                                    </Setter>
                                     <Setter Property="Foreground" Value="#E6EBE8"/>
                                 </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
