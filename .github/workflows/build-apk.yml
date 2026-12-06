@@ -174,7 +174,11 @@ jobs:
       - name: Install web dependencies, run tests & build Vite bundle
         shell: bash
         run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps --no-audit --no-fund
+          else
+            npm install --legacy-peer-deps --no-audit --no-fund
+          fi
           npx tsx --test src/core/core.test.ts src/core/mapSearch.test.ts
           npm run lint
           npm run build
@@ -183,7 +187,7 @@ jobs:
         shell: bash
         working-directory: desktop
         run: |
-          npm install
+          npm install --no-audit --no-fund
           node --test desktop.test.mjs
 
       - name: Prepare desktop web-dist & package Windows x64 EXE (Setup + Portable)
