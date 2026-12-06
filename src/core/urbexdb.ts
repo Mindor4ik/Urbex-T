@@ -80,11 +80,117 @@ export type ParseUrbexDbResult =
   | { ok: false; error: string; code: 'INVALID_JSON' | 'INVALID_SCHEMA' | 'UNSUPPORTED_VERSION' | 'CHECKSUM_MISMATCH' };
 
 type RawObjectCompat = Partial<UrbexObject> & {
-  photoUri?: string;
-  photoUrls?: string[];
-  photoUris?: string[];
+  photoUri?: string | null;
+  photoUrls?: Array<string | null>;
+  photoUris?: Array<string | null>;
 };
-type RawArchiveCompat = Partial<ArchiveItem> & { contentUri?: string };
+type RawArchiveCompat = Partial<ArchiveItem> & { contentUri?: string | null };
+
+function normalizeReliabilityStatus(raw?: unknown): UrbexObject['status'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'verified' || norm === 'unverified' || norm === 'contested' || norm === 'hazardous') {
+    return norm;
+  }
+  return 'unverified';
+}
+
+function normalizeSecurityLevel(raw?: unknown): NonNullable<UrbexObject['securityLevel']> {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'none' || norm === 'low' || norm === 'medium' || norm === 'high') {
+    return norm;
+  }
+  return 'none';
+}
+
+function normalizeEntryDifficulty(raw?: unknown): NonNullable<UrbexObject['entryDifficulty']> {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'easy' || norm === 'moderate' || norm === 'hard' || norm === 'technical') {
+    return norm;
+  }
+  return 'moderate';
+}
+
+function normalizeBaseSection(raw?: unknown): BaseArticle['section'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase().replace(/-/g, '_') : '';
+  if (
+    norm === 'safety' ||
+    norm === 'navigation' ||
+    norm === 'comms' ||
+    norm === 'architecture' ||
+    norm === 'field_note'
+  ) {
+    return norm;
+  }
+  return 'field_note';
+}
+
+function normalizeArchiveMediaType(raw?: unknown): ArchiveItem['type'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'photo' || norm === 'video' || norm === 'audio' || norm === 'note' || norm === 'document') {
+    return norm;
+  }
+  return 'note';
+}
+
+function normalizeMeshPacketKind(raw?: unknown): MeshMessage['kind'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'text' || norm === 'position' || norm === 'sos') {
+    return norm;
+  }
+  return 'text';
+}
+
+function normalizeOperatorRole(raw?: unknown): UrbexDbPayload['profile']['role'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'scout' || norm === 'cartographer' || norm === 'comms' || norm === 'archivist') {
+    return norm;
+  }
+  return 'scout';
+}
+
+function normalizePowerProfile(raw?: unknown): UrbexDbPayload['settings']['powerProfile'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'eco' || norm === 'balanced' || norm === 'precision' || norm === 'manual') {
+    return norm;
+  }
+  return 'balanced';
+}
+
+function normalizeCoordinateFormat(raw?: unknown): UrbexDbPayload['settings']['coordinateFormat'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'dd' || norm === 'dms' || norm === 'utm') {
+    return norm;
+  }
+  return 'dd';
+}
+
+function normalizeMapLayer(raw?: unknown): UrbexDbPayload['settings']['mapLayer'] {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase().replace(/-/g, '_') : '';
+  if (norm === 'satellite' || norm === 'offline_vector') {
+    return norm;
+  }
+  return 'satellite';
+}
+
+function normalizeObjectsViewMode(
+  raw?: unknown
+): NonNullable<UrbexDbPayload['settings']['defaultObjectsView']> {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'list' || norm === 'compact' || norm === 'cards') {
+    return norm;
+  }
+  return 'cards';
+}
+
+function normalizePdaOrientation(
+  raw?: unknown
+): NonNullable<UrbexDbPayload['settings']['pdaOrientation']> {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'auto' || norm === 'portrait' || norm === 'landscape') {
+    return norm;
+  }
+  return 'portrait';
+}
 
 function normalizePhotoList(o: RawObjectCompat): { photoUrl?: string; photos?: string[] } {
   const seen = new Set<string>();
@@ -111,37 +217,87 @@ function normalizeObjects(rawList: RawObjectCompat[]): UrbexObject[] {
     .filter((o) => o && typeof o.title === 'string' && typeof o.lat === 'number' && typeof o.lon === 'number')
     .map((o, idx) => {
       const normalizedPhotos = normalizePhotoList(o);
-      const zonePattern = normalizeZonePattern(o.zonePattern, Boolean(o.zoneHatched));
+      const zonePattern = normalizeZonePattern(o.zonePattern ?? undefined, Boolean(o.zoneHatched));
+      const cleanZone = Array.isArray(o.zone)
+        ? o.zone.filter(
+            (pt) =>
+              pt &&
+              typeof pt.lat === 'number' &&
+              Number.isFinite(pt.lat) &&
+              typeof pt.lon === 'number' &&
+              Number.isFinite(pt.lon)
+          )
+        : undefined;
       return {
-        id: o.id || `obj-manual-${now.toString(36)}-${idx}`,
+        id: typeof o.id === 'string' && o.id.trim() ? o.id.trim() : `obj-manual-${now.toString(36)}-${idx}`,
         title: o.title!.trim(),
-        category: normalizeObjectCategory(o.category),
-        subtype: normalizeObjectSubtype(o.subtype),
-        icon: normalizeObjectIcon(o.icon),
-        status: o.status ?? 'unverified',
-        buildingState: normalizeBuildingState(o.buildingState),
+        category: normalizeObjectCategory(o.category ?? undefined),
+        subtype: normalizeObjectSubtype(o.subtype ?? undefined),
+        icon: normalizeObjectIcon(o.icon ?? undefined),
+        status: normalizeReliabilityStatus(o.status),
+        buildingState: normalizeBuildingState(o.buildingState ?? undefined),
         lat: o.lat!,
         lon: o.lon!,
-        elevationM: typeof o.elevationM === 'number' ? Math.round(o.elevationM) : 0,
-        description: o.description ?? 'Импортированный объект.',
-        accessNotes: o.accessNotes ?? 'Подходы уточняются на местности.',
-        hazards: Array.isArray(o.hazards) ? o.hazards : [],
+        elevationM: typeof o.elevationM === 'number' && Number.isFinite(o.elevationM) ? Math.round(o.elevationM) : 0,
+        description: typeof o.description === 'string' && o.description.trim() ? o.description : 'Импортированный объект.',
+        accessNotes: typeof o.accessNotes === 'string' && o.accessNotes.trim() ? o.accessNotes : 'Подходы уточняются на местности.',
+        hazards: Array.isArray(o.hazards) ? o.hazards.filter((h): h is string => typeof h === 'string') : [],
         photoUrl: normalizedPhotos.photoUrl,
         photos: normalizedPhotos.photos,
-        securityLevel: o.securityLevel ?? 'none',
-        entryDifficulty: o.entryDifficulty ?? 'moderate',
-        floorsOrDepth: o.floorsOrDepth,
-        customParams: Array.isArray(o.customParams) ? o.customParams : [],
-        zone: Array.isArray(o.zone) ? o.zone : undefined,
-        zoneColor: normalizeZoneColor(o.zoneColor),
-        zoneStyle: normalizeZoneStyle(o.zoneStyle),
+        securityLevel: normalizeSecurityLevel(o.securityLevel),
+        entryDifficulty: normalizeEntryDifficulty(o.entryDifficulty),
+        floorsOrDepth: typeof o.floorsOrDepth === 'string' && o.floorsOrDepth.trim() ? o.floorsOrDepth : undefined,
+        customParams: Array.isArray(o.customParams)
+          ? o.customParams.filter(
+              (p): p is { key: string; value: string } =>
+                Boolean(p && typeof p.key === 'string' && typeof p.value === 'string')
+            )
+          : [],
+        zone: cleanZone && cleanZone.length >= 3 ? cleanZone : undefined,
+        zoneColor: normalizeZoneColor(o.zoneColor ?? undefined),
+        zoneStyle: normalizeZoneStyle(o.zoneStyle ?? undefined),
         zonePattern,
         zoneHatched: zonePattern !== 'none' && zonePattern !== 'no_fill',
-        createdAt: typeof o.createdAt === 'number' ? o.createdAt : now,
-        updatedAt: typeof o.updatedAt === 'number' ? o.updatedAt : now,
-        authorNodeId: o.authorNodeId ?? '!manual00',
+        createdAt: typeof o.createdAt === 'number' && Number.isFinite(o.createdAt) ? o.createdAt : now,
+        updatedAt: typeof o.updatedAt === 'number' && Number.isFinite(o.updatedAt) ? o.updatedAt : now,
+        authorNodeId: typeof o.authorNodeId === 'string' && o.authorNodeId.trim() ? o.authorNodeId : '!manual00',
       };
     });
+}
+
+function normalizeBaseArticles(rawList: Array<Partial<BaseArticle>>): BaseArticle[] {
+  const now = Date.now();
+  return rawList
+    .filter((a) => a && typeof a.title === 'string')
+    .map((a, idx) => ({
+      id: typeof a.id === 'string' && a.id.trim() ? a.id.trim() : `art-manual-${now.toString(36)}-${idx}`,
+      title: a.title!.trim(),
+      section: normalizeBaseSection(a.section),
+      summary: typeof a.summary === 'string' ? a.summary : '',
+      content: typeof a.content === 'string' ? a.content : '',
+      updatedAt: typeof a.updatedAt === 'number' && Number.isFinite(a.updatedAt) ? a.updatedAt : now,
+      pinned: Boolean(a.pinned),
+    }));
+}
+
+function normalizeMeshMessages(rawList: Array<Partial<MeshMessage>>): MeshMessage[] {
+  const now = Date.now();
+  return rawList
+    .filter((m) => m && typeof m.body === 'string')
+    .map((m, idx) => ({
+      id: typeof m.id === 'string' && m.id.trim() ? m.id.trim() : `msg-manual-${now.toString(36)}-${idx}`,
+      channelId: typeof m.channelId === 'string' && m.channelId.trim() ? m.channelId : 'ch-general',
+      senderNodeId: typeof m.senderNodeId === 'string' && m.senderNodeId.trim() ? m.senderNodeId : '!unknown',
+      senderCallsign: typeof m.senderCallsign === 'string' && m.senderCallsign.trim() ? m.senderCallsign : 'Узел',
+      kind: normalizeMeshPacketKind(m.kind),
+      body: m.body!,
+      lat: typeof m.lat === 'number' && Number.isFinite(m.lat) ? m.lat : undefined,
+      lon: typeof m.lon === 'number' && Number.isFinite(m.lon) ? m.lon : undefined,
+      timestamp: typeof m.timestamp === 'number' && Number.isFinite(m.timestamp) ? m.timestamp : now,
+      hopLimit: typeof m.hopLimit === 'number' && Number.isFinite(m.hopLimit) ? m.hopLimit : 3,
+      acknowledged: Boolean(m.acknowledged),
+      frameHex: typeof m.frameHex === 'string' ? m.frameHex : '',
+    }));
 }
 
 function normalizeArchive(rawList: RawArchiveCompat[]): ArchiveItem[] {
@@ -149,17 +305,17 @@ function normalizeArchive(rawList: RawArchiveCompat[]): ArchiveItem[] {
   return rawList
     .filter((a) => a && typeof a.title === 'string')
     .map((a, idx) => ({
-      id: a.id || `arch-manual-${now.toString(36)}-${idx}`,
+      id: typeof a.id === 'string' && a.id.trim() ? a.id.trim() : `arch-manual-${now.toString(36)}-${idx}`,
       title: a.title!.trim(),
-      type: a.type ?? 'note',
-      objectId: a.objectId,
-      mimeType: a.mimeType ?? 'text/plain',
-      sizeBytes: typeof a.sizeBytes === 'number' ? a.sizeBytes : 0,
-      dataUrl: a.dataUrl ?? a.contentUri,
-      textContent: a.textContent,
-      notes: a.notes ?? '',
-      createdAt: typeof a.createdAt === 'number' ? a.createdAt : now,
-      updatedAt: typeof a.updatedAt === 'number' ? a.updatedAt : now,
+      type: normalizeArchiveMediaType(a.type),
+      objectId: typeof a.objectId === 'string' && a.objectId.trim() ? a.objectId : undefined,
+      mimeType: typeof a.mimeType === 'string' && a.mimeType.trim() ? a.mimeType : 'text/plain',
+      sizeBytes: typeof a.sizeBytes === 'number' && Number.isFinite(a.sizeBytes) ? a.sizeBytes : 0,
+      dataUrl: (typeof a.dataUrl === 'string' ? a.dataUrl : undefined) ?? (typeof a.contentUri === 'string' ? a.contentUri : undefined),
+      textContent: typeof a.textContent === 'string' ? a.textContent : undefined,
+      notes: typeof a.notes === 'string' ? a.notes : '',
+      createdAt: typeof a.createdAt === 'number' && Number.isFinite(a.createdAt) ? a.createdAt : now,
+      updatedAt: typeof a.updatedAt === 'number' && Number.isFinite(a.updatedAt) ? a.updatedAt : now,
     }));
 }
 
@@ -260,7 +416,7 @@ export function parseAndVerifyUrbexDb(raw: string): ParseUrbexDbResult {
   }
 
   const majorVersion = String(candidate.manifest.version ?? '1.0.0').split('.')[0];
-  if (majorVersion !== '1') {
+  if (majorVersion !== '1' && majorVersion !== '2') {
     return {
       ok: false,
       code: 'UNSUPPORTED_VERSION',
@@ -277,81 +433,115 @@ export function parseAndVerifyUrbexDb(raw: string): ParseUrbexDbResult {
     };
   }
 
-  const warnings: string[] = [];
-  const rawChecksum = String(candidate.manifest.checksum ?? '').trim();
-  const isManualChecksum =
-    rawChecksum === '' || rawChecksum === 'manual' || rawChecksum === 'auto';
-
-  if (isManualChecksum) {
-    warnings.push('Импорт ручного шаблона .urbexdb (контрольная сумма пересчитана автоматически).');
-  } else {
-    // Check strict payload integrity whenever all standard fields were serialized
-    if (
-      Array.isArray(rawPayload.meshMessages) &&
-      Array.isArray(rawPayload.baseArticles) &&
-      Array.isArray(rawPayload.archiveItems) &&
-      rawPayload.profile &&
-      rawPayload.settings
-    ) {
-      const expectedChecksum = computePayloadChecksum(rawPayload as UrbexDbPayload);
-      if (rawChecksum !== expectedChecksum) {
-        return {
-          ok: false,
-          code: 'CHECKSUM_MISMATCH',
-          error: `Нарушена контрольная сумма целостности (ожидалось ${expectedChecksum}, получено ${rawChecksum}).`,
-        };
-      }
-    } else {
-      return {
-        ok: false,
-        code: 'INVALID_SCHEMA',
-        error: 'В контейнере .urbexdb отсутствуют обязательные таблицы данных.',
-      };
-    }
-  }
-
   const fallbackSeed = createSeedPayload();
+  const rawSettings = rawPayload.settings;
+  const rawCloud = rawSettings?.cloudSync;
   const normalizedPayload: UrbexDbPayload = {
     objects: normalizeObjects(rawPayload.objects as RawObjectCompat[]),
-    meshMessages: Array.isArray(rawPayload.meshMessages) ? rawPayload.meshMessages : [],
-    baseArticles: Array.isArray(rawPayload.baseArticles) ? rawPayload.baseArticles : [],
+    meshMessages: Array.isArray(rawPayload.meshMessages)
+      ? normalizeMeshMessages(rawPayload.meshMessages)
+      : [],
+    baseArticles: Array.isArray(rawPayload.baseArticles)
+      ? normalizeBaseArticles(rawPayload.baseArticles)
+      : [],
     archiveItems: Array.isArray(rawPayload.archiveItems)
       ? normalizeArchive(rawPayload.archiveItems as RawArchiveCompat[])
       : [],
-    profile: rawPayload.profile ?? fallbackSeed.profile,
-    settings: rawPayload.settings
+    profile: rawPayload.profile
+      ? {
+          id: typeof rawPayload.profile.id === 'string' && rawPayload.profile.id.trim() ? rawPayload.profile.id : fallbackSeed.profile.id,
+          callsign: typeof rawPayload.profile.callsign === 'string' && rawPayload.profile.callsign.trim() ? rawPayload.profile.callsign : fallbackSeed.profile.callsign,
+          nodeId: typeof rawPayload.profile.nodeId === 'string' && rawPayload.profile.nodeId.trim() ? rawPayload.profile.nodeId : fallbackSeed.profile.nodeId,
+          role: normalizeOperatorRole(rawPayload.profile.role),
+          emergencyContact: typeof rawPayload.profile.emergencyContact === 'string' ? rawPayload.profile.emergencyContact : '',
+          bio: typeof rawPayload.profile.bio === 'string' ? rawPayload.profile.bio : '',
+          updatedAt: typeof rawPayload.profile.updatedAt === 'number' && Number.isFinite(rawPayload.profile.updatedAt) ? rawPayload.profile.updatedAt : Date.now(),
+        }
+      : fallbackSeed.profile,
+    settings: rawSettings
       ? {
           ...fallbackSeed.settings,
-          ...rawPayload.settings,
-          radioChannelsTabEnabled: rawPayload.settings.radioChannelsTabEnabled ?? false,
-          mapLoadAnimationEnabled: rawPayload.settings.mapLoadAnimationEnabled ?? true,
-          editorEnabled: rawPayload.settings.editorEnabled ?? false,
+          ...rawSettings,
+          id: 'primary',
+          powerProfile: normalizePowerProfile(rawSettings.powerProfile),
+          coordinateFormat: normalizeCoordinateFormat(rawSettings.coordinateFormat),
+          mapLayer: normalizeMapLayer(rawSettings.mapLayer),
+          defaultObjectsView: normalizeObjectsViewMode(rawSettings.defaultObjectsView),
+          pdaOrientation: normalizePdaOrientation(rawSettings.pdaOrientation),
+          radioChannelsTabEnabled: rawSettings.radioChannelsTabEnabled ?? false,
+          mapLoadAnimationEnabled: rawSettings.mapLoadAnimationEnabled ?? true,
+          editorEnabled: rawSettings.editorEnabled ?? false,
           radioChannels:
-            Array.isArray(rawPayload.settings.radioChannels) &&
-            rawPayload.settings.radioChannels.length > 0
-              ? rawPayload.settings.radioChannels
+            Array.isArray(rawSettings.radioChannels) && rawSettings.radioChannels.length > 0
+              ? rawSettings.radioChannels
               : fallbackSeed.settings.radioChannels,
-          cloudSync: rawPayload.settings.cloudSync
-            ? { ...DEFAULT_CLOUD_SYNC_CONFIG, ...rawPayload.settings.cloudSync }
+          cloudSync: rawCloud
+            ? {
+                ...DEFAULT_CLOUD_SYNC_CONFIG,
+                ...rawCloud,
+                provider: (typeof rawCloud.provider === 'string' ? rawCloud.provider.toLowerCase() : 'none') as typeof DEFAULT_CLOUD_SYNC_CONFIG.provider,
+                conflictStrategy: (typeof rawCloud.conflictStrategy === 'string' ? rawCloud.conflictStrategy.toLowerCase() : 'keep_newer') as typeof DEFAULT_CLOUD_SYNC_CONFIG.conflictStrategy,
+                lastSyncAt: typeof rawCloud.lastSyncAt === 'number' ? rawCloud.lastSyncAt : undefined,
+                lastSyncStatus: (typeof rawCloud.lastSyncStatus === 'string' ? rawCloud.lastSyncStatus.toLowerCase() : 'idle') as typeof DEFAULT_CLOUD_SYNC_CONFIG.lastSyncStatus,
+                lastSyncMessage: typeof rawCloud.lastSyncMessage === 'string' ? rawCloud.lastSyncMessage : undefined,
+              }
             : fallbackSeed.settings.cloudSync,
+          offlineSectors: Array.isArray(rawSettings.offlineSectors) ? rawSettings.offlineSectors : [],
         }
       : fallbackSeed.settings,
   };
+
+  const warnings: string[] = [];
+  const rawChecksum = String(candidate.manifest.checksum ?? '').trim();
+  const isManualChecksum =
+    rawChecksum === '' ||
+    rawChecksum.toLowerCase() === 'manual' ||
+    rawChecksum.toLowerCase() === 'auto';
+  const matchesRawChecksum =
+    !isManualChecksum && rawChecksum === computePayloadChecksum(rawPayload as UrbexDbPayload);
+  const matchesNormalizedChecksum =
+    !isManualChecksum && rawChecksum === computePayloadChecksum(normalizedPayload);
+
+  if (isManualChecksum) {
+    warnings.push('Импорт ручного шаблона .urbexdb (контрольная сумма пересчитана автоматически).');
+  } else if (!matchesRawChecksum && !matchesNormalizedChecksum) {
+    warnings.push(
+      'Контрольная сумма файла отличается от текущей схемы (база из другой версии или изменён файл) — данные нормализованы и хэш пересчитан автоматически.'
+    );
+  }
 
   if (candidate.manifest.counts?.objects !== normalizedPayload.objects.length) {
     warnings.push('Счётчик объектов в манифесте скорректирован по факту.');
   }
 
-  const normalizedBundle = isManualChecksum
-    ? createUrbexDbBundle(
-        normalizedPayload,
-        candidate.manifest.deviceNodeId || normalizedPayload.profile.nodeId,
-        candidate.manifest.exportedAt || Date.now()
-      )
-    : {
-        manifest: candidate.manifest as UrbexDbBundle['manifest'],
-        payload: normalizedPayload,
-      };
+  const normalizedBundle =
+    matchesNormalizedChecksum
+      ? {
+          manifest: candidate.manifest as UrbexDbBundle['manifest'],
+          payload: normalizedPayload,
+        }
+      : matchesRawChecksum
+        ? {
+            manifest: {
+              format: URBEXDB_FORMAT,
+              version: String(candidate.manifest.version ?? URBEXDB_VERSION),
+              exportedAt: Number(candidate.manifest.exportedAt) || Date.now(),
+              deviceNodeId: candidate.manifest.deviceNodeId || normalizedPayload.profile.nodeId,
+              checksum: rawChecksum,
+              counts: {
+                objects: normalizedPayload.objects.length,
+                meshMessages: normalizedPayload.meshMessages.length,
+                baseArticles: normalizedPayload.baseArticles.length,
+                archiveItems: normalizedPayload.archiveItems.length,
+              },
+            },
+            payload: normalizedPayload,
+          }
+        : createUrbexDbBundle(
+            normalizedPayload,
+            candidate.manifest.deviceNodeId || normalizedPayload.profile.nodeId,
+            Number(candidate.manifest.exportedAt) || Date.now()
+          );
 
   return {
     ok: true,

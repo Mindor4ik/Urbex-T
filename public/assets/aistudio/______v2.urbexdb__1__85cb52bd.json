@@ -1,0 +1,703 @@
+{
+    "manifest": {
+        "format": "urbex-t-db",
+        "version": "1.0.0",
+        "exportedAt": 1796548208768,
+        "deviceNodeId": "!a48f20c1",
+        "checksum": "uxdb-822c1719510e6eff",
+        "counts": {
+            "objects": 10,
+            "meshMessages": 0,
+            "baseArticles": 2,
+            "archiveItems": 0
+        }
+    },
+    "payload": {
+        "objects": [
+            {
+                "id": "obj-tyumen-11",
+                "title": "Недостроенное общежитие ДОМ.РФ (Пермякова, 3)",
+                "category": "CIVILIAN",
+                "status": "VERIFIED",
+                "lat": 57.130867,
+                "lon": 65.598989,
+                "elevationM": 0,
+                "description": "Девятиэтажное общежитие ТИУ, строительство которого бросили в 2008 г. В октябре 2026 г. ДОМ.РФ пытался продать объект за 193 млн руб., но торги не состоялись.",
+                "accessNotes": "Ул. Пермякова, 3 (~4,5 км от центра). Строительное ограждение.",
+                "hazards": [
+                    "Высотный недострой (9 этажей)",
+                    "Осыпающиеся конструкции (18 лет без ухода)"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "MEDIUM",
+                "entryDifficulty": "HARD",
+                "floorsOrDepth": "9 этажей",
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "ул. Пермякова, 3"
+                    },
+                    {
+                        "key": "Статус 2026",
+                        "value": "В госсобственности ДОМ.РФ, торги не состоялись (окт. 2026)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://pravdaurfo.ru/dompf-vystavil-na-torgi-nedostroennoe-obshhezhitie-v-tyumeni-za-193-milliona/"
+                    }
+                ],
+                "zone": [
+                    {
+                        "lat": 57.130762,
+                        "lon": 65.59827
+                    },
+                    {
+                        "lat": 57.130524,
+                        "lon": 65.598698
+                    },
+                    {
+                        "lat": 57.131034,
+                        "lon": 65.5996
+                    },
+                    {
+                        "lat": 57.13127,
+                        "lon": 65.59915
+                    }
+                ],
+                "zoneColor": null,
+                "zoneStyle": "SOLID",
+                "zonePattern": "NO_FILL",
+                "zoneHatched": true,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796335029325,
+                "authorNodeId": "!a48f20c1",
+                "icon": "BUILDING",
+                "subtype": "Заброшенный долгострой"
+            },
+            {
+                "id": "obj-tyumen-01",
+                "title": "Недострой «Дом с чаном» (Логунова, 7/2)",
+                "category": "CIVILIAN",
+                "status": "HAZARDOUS",
+                "lat": 57.12113,
+                "lon": 65.570934,
+                "elevationM": 0,
+                "description": "Трехэтажный бетонный недострой 1980–1990-х гг. с выходом на крышу и трехметровым металлическим чаном в подвале. По отзывам 2ГИС за 2025–2026 гг. здание сохранилось.",
+                "accessNotes": "Ориентир на карте — ул. Александра Логунова, 7А/1. Решетки заварены, залаз через подкоп/проем под забором. Внутри много прохожих вокруг, возможен вызов полиции.",
+                "hazards": [
+                    "Открытые люки",
+                    "Гнилые перекрытия и битое стекло",
+                    "Обрушенный парапет на крыше",
+                    "Риск обрушения под чаном в подвале"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "LOW",
+                "entryDifficulty": "MODERATE",
+                "floorsOrDepth": "3 этажа + крыша + подвал",
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "ул. Александра Логунова, 7/2 (ориентир 7А/1)"
+                    },
+                    {
+                        "key": "Актуальность",
+                        "value": "Актуальна (2026)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://2gis.ru/tyumen/geo/1830223003786090/tab/reviews"
+                    }
+                ],
+                "zone": [
+                    {
+                        "lat": 57.120851,
+                        "lon": 65.570306
+                    },
+                    {
+                        "lat": 57.120715,
+                        "lon": 65.570718
+                    },
+                    {
+                        "lat": 57.121421,
+                        "lon": 65.571635
+                    },
+                    {
+                        "lat": 57.121569,
+                        "lon": 65.571163
+                    }
+                ],
+                "zoneColor": null,
+                "zoneStyle": "DASHED",
+                "zonePattern": "NO_FILL",
+                "zoneHatched": true,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796334107932,
+                "authorNodeId": "!a48f20c1",
+                "icon": "BUILDING",
+                "subtype": "Заброшенный недострой"
+            },
+            {
+                "id": "obj-tyumen-08",
+                "title": "Заброшенный детский лагерь «Звёздный»",
+                "category": "CIVILIAN",
+                "status": "VERIFIED",
+                "lat": 57.021112,
+                "lon": 65.784718,
+                "elevationM": 0,
+                "description": "Открыт в 1987 г., закрыт в конце 2010-х, находится на границе 20-км зоны от центра Тюмени на берегу оз. Андреевского. Кирпичные корпуса стоят, деревянные разрушены.",
+                "accessNotes": "Ялуторовский тракт, 1 (~21 км от центра). По состоянию на сентябрь 2026 г. территория охраняется частными сторожами и собаками.",
+                "hazards": [
+                    "Частная охрана и собаки",
+                    "Высокая пожароопасность сухостоя",
+                    "Аварийные деревянные постройки"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "HIGH",
+                "entryDifficulty": "HARD",
+                "floorsOrDepth": null,
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "Ялуторовский тракт, 1 (оз. Андреевское)"
+                    },
+                    {
+                        "key": "Статус 2026",
+                        "value": "Заброшен, под охраной (сентябрь 2026)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "http://safe-rgs.ru/8623-zabytyy-ostrov-detstva-istoriya-vzleta-i-uvyadaniya-lagerya-zvezdnyy-na-andreevskom.html"
+                    }
+                ],
+                "zone": [
+                    {
+                        "lat": 57.020652,
+                        "lon": 65.783591
+                    },
+                    {
+                        "lat": 57.021395,
+                        "lon": 65.783847
+                    },
+                    {
+                        "lat": 57.021816,
+                        "lon": 65.78455
+                    },
+                    {
+                        "lat": 57.021502,
+                        "lon": 65.785792
+                    },
+                    {
+                        "lat": 57.021172,
+                        "lon": 65.787576
+                    },
+                    {
+                        "lat": 57.020465,
+                        "lon": 65.787691
+                    }
+                ],
+                "zoneColor": null,
+                "zoneStyle": "SOLID",
+                "zonePattern": "NO_FILL",
+                "zoneHatched": true,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796334003885,
+                "authorNodeId": "!a48f20c1",
+                "icon": "RUINS",
+                "subtype": "Бывший пионерлагерь"
+            },
+            {
+                "id": "obj-tyumen-10",
+                "title": "Оздоровительный центр «Пламя Сибири»",
+                "category": "CIVILIAN",
+                "status": "VERIFIED",
+                "lat": 57.103563,
+                "lon": 65.739477,
+                "elevationM": 0,
+                "description": "Недействующий оздоровительный центр в районе Антипино (~12 км от центра). На Яндекс Картах отмечен как «Больше не работает».",
+                "accessNotes": "Старый Тобольский тракт, 26. Территория огорожена.",
+                "hazards": [
+                    "Огороженная территория"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "MEDIUM",
+                "entryDifficulty": "MODERATE",
+                "floorsOrDepth": null,
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "Старый Тобольский тракт, 26"
+                    },
+                    {
+                        "key": "Статус 2026",
+                        "value": "Закрыт (Яндекс Карты)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://yandex.ru/maps/org/ozdorovitelny_tsentr_plamya_sibiri/1017512248/"
+                    }
+                ],
+                "zone": [],
+                "zoneColor": null,
+                "zoneStyle": "SOLID",
+                "zonePattern": "NONE",
+                "zoneHatched": false,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796333859599,
+                "authorNodeId": "!a48f20c1",
+                "icon": "SANATORIUM",
+                "subtype": "Бывший оздоровительный центр"
+            },
+            {
+                "id": "obj-tyumen-05",
+                "title": "Бывшая Воинская Часть № 48856 (мкр. Антипино)",
+                "category": "MILITARY",
+                "status": "CONTESTED",
+                "lat": 57.0961,
+                "lon": 65.7251,
+                "elevationM": 0,
+                "description": "Крупная огороженная территория с рядами складских и казарменных корпусов вдоль ж/д ветки. Юрлицо В/Ч 48856 ликвидировано 23.08.2012. Часть построек заросла и разрушается, но часть крыш целая, а на территории отмечен магазин «Продукты».",
+                "accessNotes": "Проверенная точка № 1 (мкр. Антипино, ~13,5 км от центра). По периметру идет ограждение и просека, возможно смешанное коммерческое использование и охрана складов.",
+                "hazards": [
+                    "Огороженный периметр",
+                    "Возможная охрана действующих складов",
+                    "Разрушающиеся постройки"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "MEDIUM",
+                "entryDifficulty": "HARD",
+                "floorsOrDepth": null,
+                "customParams": [
+                    {
+                        "key": "Координаты корп. 12",
+                        "value": "57.095683, 65.722678"
+                    },
+                    {
+                        "key": "Статус ЕГРЮЛ",
+                        "value": "Ликвидирована 23.08.2012"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://saby.ru/profile/7203006748-720401001"
+                    }
+                ],
+                "zone": [
+                    {
+                        "lat": 57.096478,
+                        "lon": 65.717506
+                    },
+                    {
+                        "lat": 57.095746,
+                        "lon": 65.718036
+                    },
+                    {
+                        "lat": 57.094953,
+                        "lon": 65.717834
+                    },
+                    {
+                        "lat": 57.09471,
+                        "lon": 65.717927
+                    },
+                    {
+                        "lat": 57.094727,
+                        "lon": 65.71807
+                    },
+                    {
+                        "lat": 57.094497,
+                        "lon": 65.718217
+                    },
+                    {
+                        "lat": 57.093657,
+                        "lon": 65.718836
+                    },
+                    {
+                        "lat": 57.093325,
+                        "lon": 65.719098
+                    },
+                    {
+                        "lat": 57.093435,
+                        "lon": 65.72034
+                    },
+                    {
+                        "lat": 57.093879,
+                        "lon": 65.724154
+                    },
+                    {
+                        "lat": 57.094129,
+                        "lon": 65.726327
+                    },
+                    {
+                        "lat": 57.094204,
+                        "lon": 65.726484
+                    },
+                    {
+                        "lat": 57.094574,
+                        "lon": 65.728729
+                    },
+                    {
+                        "lat": 57.094859,
+                        "lon": 65.730344
+                    },
+                    {
+                        "lat": 57.095023,
+                        "lon": 65.731133
+                    },
+                    {
+                        "lat": 57.09501,
+                        "lon": 65.731669
+                    },
+                    {
+                        "lat": 57.095195,
+                        "lon": 65.732012
+                    },
+                    {
+                        "lat": 57.095908,
+                        "lon": 65.731816
+                    },
+                    {
+                        "lat": 57.096855,
+                        "lon": 65.731234
+                    },
+                    {
+                        "lat": 57.098008,
+                        "lon": 65.730761
+                    },
+                    {
+                        "lat": 57.098086,
+                        "lon": 65.727418
+                    }
+                ],
+                "zoneColor": "#F59E0B",
+                "zoneStyle": "DASHED",
+                "zonePattern": "NO_FILL",
+                "zoneHatched": true,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796333773723,
+                "authorNodeId": "!a48f20c1",
+                "icon": "BARRACKS",
+                "subtype": "Расформированная в/ч"
+            },
+            {
+                "id": "obj-tyumen-06",
+                "title": "Ялуторовский тракт, 4 (Склад ТНСТ — закрытая территория)",
+                "category": "INFRASTRUCTURE",
+                "status": "CONTESTED",
+                "lat": 57.09293,
+                "lon": 65.70818,
+                "elevationM": 0,
+                "description": "Проверенная точка № 2. НЕ является заброшкой: по адресу Ялуторовский тракт, 4 числится склад ТНСТ с предложением аренды помещений (450 м²). Здания (4, 4А, 9, 2, 2А) целые.",
+                "accessNotes": "Закрытая территория в лесном массиве (~12,5 км от центра): сплошной бетонный забор из плит и шлагбаум на подъездной дороге (панорама 2025 г.). Проникновение запрещено.",
+                "hazards": [
+                    "Частная/коммерческая территория",
+                    "Шлагбаум и бетонный забор"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "HIGH",
+                "entryDifficulty": "TECHNICAL",
+                "floorsOrDepth": null,
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "Ялуторовский тракт, 4"
+                    },
+                    {
+                        "key": "Статус 2026",
+                        "value": "Не заброшка (аренда складов)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://rentnow.ru/estate/industrial_logistics/sklad_tnst_yalutorovskiy_trakt_4"
+                    }
+                ],
+                "zone": [
+                    {
+                        "lat": 57.092601,
+                        "lon": 65.707741
+                    },
+                    {
+                        "lat": 57.092723,
+                        "lon": 65.707507
+                    },
+                    {
+                        "lat": 57.093245,
+                        "lon": 65.708464
+                    },
+                    {
+                        "lat": 57.093108,
+                        "lon": 65.708734
+                    }
+                ],
+                "zoneColor": null,
+                "zoneStyle": "OUTLINE",
+                "zonePattern": "NO_FILL",
+                "zoneHatched": true,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796333644478,
+                "authorNodeId": "!a48f20c1",
+                "icon": "WAREHOUSE",
+                "subtype": "Складской комплекс"
+            },
+            {
+                "id": "obj-tyumen-09",
+                "title": "Заброшенный лагерь «Связист» (10-й км Салаирского тракта)",
+                "category": "CIVILIAN",
+                "status": "UNVERIFIED",
+                "lat": 57.232511,
+                "lon": 65.44976,
+                "elevationM": 0,
+                "description": "Комплекс «Почты России» площадью 47,5 тыс. м² (спальные корпуса, столовая, насосная, летняя эстрада). В августе–октябре 2026 г. выставлялся на торги за 320,1 млн руб.",
+                "accessNotes": "Координаты указывают ориентир 10-го км Салаирского тракта (~11 км от центра), точный контур лагеря на карте не выделен.",
+                "hazards": [
+                    "Ветхие здания",
+                    "Возможная охрана госкомпании"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "MEDIUM",
+                "entryDifficulty": "MODERATE",
+                "floorsOrDepth": null,
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "10-й км Салаирского тракта"
+                    },
+                    {
+                        "key": "Статус 2026",
+                        "value": "Заброшен, торги (август–октябрь 2026)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://nashgorod.ru/news/2026-08-27/lager-prizrak-so-svinarnikom-goskompaniya-izbavlyaetsya-ot-imuschestva-pod-tyumenyu-5668465"
+                    }
+                ],
+                "zone": [],
+                "zoneColor": null,
+                "zoneStyle": "SOLID",
+                "zonePattern": "NONE",
+                "zoneHatched": false,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796333202561,
+                "authorNodeId": "!a48f20c1",
+                "icon": "BUILDING",
+                "subtype": "Бывший детский лагерь"
+            },
+            {
+                "id": "obj-tyumen-07",
+                "title": "Круглая баня «Шайба»",
+                "category": "CIVILIAN",
+                "status": "VERIFIED",
+                "lat": 57.160843,
+                "lon": 65.522238,
+                "elevationM": 0,
+                "description": "Построена в 1931 г., закрыта с 1993 г. В начале 2025 г. здание официально законсервировано; в июле 2026 г. от прежнего проекта планетария отказались.",
+                "accessNotes": "Ул. Ленина, 3 / 3/1 (~1 км от центра). Законсервирована, проемы закрыты, центр города.",
+                "hazards": [
+                    "Прогнившие полы в центре зала",
+                    "Вода в подвале",
+                    "Охраняемый объект культурного наследия"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "MEDIUM",
+                "entryDifficulty": "HARD",
+                "floorsOrDepth": "3 этажа + подвал",
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "ул. Ленина, 3 / 3/1"
+                    },
+                    {
+                        "key": "Статус 2026",
+                        "value": "Законсервирована (с 2025 г.)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://tumen.dk.ru/news/237234629"
+                    }
+                ],
+                "zone": [],
+                "zoneColor": null,
+                "zoneStyle": "SOLID",
+                "zonePattern": "NONE",
+                "zoneHatched": false,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796333202561,
+                "authorNodeId": "!a48f20c1",
+                "icon": "MONUMENT",
+                "subtype": "Памятник конструктивизма"
+            },
+            {
+                "id": "obj-tyumen-04",
+                "title": "Убежища промзоны (район Лесобазы / Мыс)",
+                "category": "BUNKER",
+                "status": "UNVERIFIED",
+                "lat": 57.1666,
+                "lon": 65.6345,
+                "elevationM": 0,
+                "description": "Подземные убежища в промзоне бывшего судостроительного завода (цеха давно разобраны под ЖК). Часть входов закрыта металлическими щитами, точная доступность меняется.",
+                "accessNotes": "Ориентир — ул. Героев Сталинградской битвы, 1 / ул. Елизарова. Требуется разведка на месте.",
+                "hazards": [
+                    "Затопление",
+                    "Отсутствие вентиляции",
+                    "Заваренные входы"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "LOW",
+                "entryDifficulty": "HARD",
+                "floorsOrDepth": null,
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "р-н Лесобазы / Мыс (ориентир Героев Сталинградской битвы, 1)"
+                    },
+                    {
+                        "key": "Актуальность",
+                        "value": "Частично сохранились (цеха снесены)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://longride.ru/bomboubezhishhe-v-tjumeni/"
+                    }
+                ],
+                "zone": [],
+                "zoneColor": null,
+                "zoneStyle": "SOLID",
+                "zonePattern": "NONE",
+                "zoneHatched": false,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796333202561,
+                "authorNodeId": "!a48f20c1",
+                "icon": "BUNKER",
+                "subtype": "Бомбоубежище / укрытие"
+            },
+            {
+                "id": "obj-tyumen-03",
+                "title": "Заброшенный санаторий-профилакторий (Затюменский)",
+                "category": "MEDICAL",
+                "status": "VERIFIED",
+                "lat": 57.16732,
+                "lon": 65.447853,
+                "elevationM": 0,
+                "description": "Недействующий санаторий-профилакторий в Затюменском экопарке (рядом с бывшим пансионатом Оловянникова). На Яндекс Картах отмечен как «Больше не работает», есть отзывы за 2024–2025 гг.",
+                "accessNotes": "Расположен в парковой зоне Затюменского экопарка (~3,5 км от центра), подход свободный по тропам.",
+                "hazards": [
+                    "Ветхие конструкции",
+                    "Мусор и битое стекло"
+                ],
+                "photoUri": null,
+                "photos": [],
+                "securityLevel": "NONE",
+                "entryDifficulty": "EASY",
+                "floorsOrDepth": null,
+                "customParams": [
+                    {
+                        "key": "Адрес",
+                        "value": "Тюмень, Затюменский экопарк"
+                    },
+                    {
+                        "key": "Актуальность",
+                        "value": "Актуальна (2025–2026)"
+                    },
+                    {
+                        "key": "Источник",
+                        "value": "https://yandex.ru/maps/org/zabroshenny_sanatoriy_profilaktoriy/231668482434/"
+                    }
+                ],
+                "zone": [],
+                "zoneColor": null,
+                "zoneStyle": "SOLID",
+                "zonePattern": "NONE",
+                "zoneHatched": false,
+                "createdAt": 1796333202561,
+                "updatedAt": 1796333202561,
+                "authorNodeId": "!a48f20c1",
+                "icon": "SANATORIUM",
+                "subtype": "Санаторий-профилакторий"
+            }
+        ],
+        "meshMessages": [],
+        "baseArticles": [
+            {
+                "id": "art-tyumen-summary-2026",
+                "title": "Сводка по Тюмени (радиус 20 км) на декабрь 2026",
+                "section": "SAFETY",
+                "summary": "Актуальность доступности объектов и итоги проверки двух заданных координат.",
+                "content": "На декабрь 2026 г. из 19 проверенных объектов в радиусе ~20 км от центра Тюмени условно-свободный доступ сохранился лишь на 4 точках (Логунова 7/2, Партизанская 28, профилакторий в Затюменском экопарке, отдельные укрытия промзон). Две заданные координаты на юго-востоке не являются открытыми руинами: 57.09610, 65.72510 — бывшая В/Ч 48856 (ликвидирована в 2012 г., периметр огорожен, часть зданий используется); 57.09293, 65.70818 — Ялуторовский тракт, 4 (склад ТНСТ с бетонным забором и шлагбаумом). Также в городе стоит законсервированный ТЦ на ул. Полевой, 2с1 (готовность 70%, продается за 150 млн руб. в ноябре 2026 г.).",
+                "updatedAt": 1796333202561,
+                "pinned": true
+            },
+            {
+                "id": "art-tyumen-gone-2026",
+                "title": "Выбывшие объекты (снесены, реставрация, стройка 2025–2026)",
+                "section": "FIELD_NOTE",
+                "summary": "Куда ехать уже бесполезно: список локаций, утративших статус заброшки.",
+                "content": "1. Котельная ст. Войновка (р-н Станционная, 28) — полностью снесена в октябре 2025 г.\n2. Долгострой у ЦУМа (Орджоникидзе, 63А, 57.148678, 65.541424) — снесен летом 2026 г.\n3. Долгострой на ул. Мельникайте, 65 (57.149100, 65.589800) — полностью снесен.\n4. Больница Текутьева (Даудельная, 1 к9, 57.155400, 65.552700) — реставрация с июля 2026 г.\n5. Водонапорная башня (Орджоникидзе, 56/2, 57.150563, 65.542835) — работает резиденция «Башня» (с марта 2025 г.).\n6. Теннис-палас (Логунова, 7, 57.120499, 65.572452) и СК на Холодильной (57.147400, 65.572800) — достраиваются.\n7. Дом у Утиного пруда (50 лет ВЛКСМ, 57.130442, 65.571662) — суд постановил снести, 25.11.2026 подана апелляция.\nПримечание: ракетная база «Долина» находится в ~40 км от Тюмени (вне радиуса 20 км).",
+                "updatedAt": 1796333202561,
+                "pinned": false
+            }
+        ],
+        "archiveItems": [],
+        "profile": {
+            "id": "local",
+            "callsign": "Сокол-1",
+            "nodeId": "!a48f20c1",
+            "role": "SCOUT",
+            "emergencyContact": "Канал Recon-1 / +7 (900) 000-11-22",
+            "bio": "Автономный полевой узел. Основная специализация: промзоны, подземные коллекторы и фотофиксация конструкций.",
+            "updatedAt": 1795858812794
+        },
+        "settings": {
+            "powerProfile": "BALANCED",
+            "gpsIntervalMs": 10000,
+            "coordinateFormat": "DD",
+            "imageCacheLimitMb": 64,
+            "pageSize": 12,
+            "meshEnabled": false,
+            "radioChannelsTabEnabled": false,
+            "mapLayer": "SATELLITE",
+            "lowMemoryMode": false,
+            "showObjectZones": true,
+            "showObjectLabels": true,
+            "showMapGrid": true,
+            "showCompassHud": true,
+            "defaultObjectsView": "CARDS",
+            "autoCenterGps": false,
+            "keepScreenAwake": false,
+            "defaultZoneRadiusM": 80,
+            "hazardProximityAlertM": 150,
+            "confirmBeforeDelete": true,
+            "hapticFeedback": true,
+            "maskCoordinatesOnScreen": false,
+            "editorEnabled": true,
+            "pdaModeEnabled": false,
+            "pdaOrientation": "PORTRAIT",
+            "radioChannels": [],
+            "cloudSync": {
+                "enabled": false,
+                "provider": "none",
+                "autoSyncOnChange": true,
+                "autoSyncIntervalMin": 30,
+                "wifiOnly": true,
+                "encryptBeforeUpload": true,
+                "encryptionPassphrase": "",
+                "conflictStrategy": "keep_newer",
+                "remoteEndpoint": "",
+                "authToken": "",
+                "username": "",
+                "gistId": "",
+                "remoteFileName": "urbex-t-sync.urbexdb",
+                "lastSyncAt": null,
+                "lastSyncStatus": "error",
+                "lastSyncMessage": "Выберите системную папку синхронизации."
+            },
+            "offlineSectors": [],
+            "updatedAt": 1796334992178
+        }
+    }
+}

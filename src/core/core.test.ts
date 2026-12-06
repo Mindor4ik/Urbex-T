@@ -122,22 +122,26 @@ test('geo: slippy tile coordinates roundtrip accurately', async () => {
   assert.ok(Math.abs(tileYToLat(ty, z) - 55.7512) < 0.0001);
 });
 
-test('urbexdb: serializes, verifies checksum, and detects tampering', () => {
+test('urbexdb: serializes, verifies checksum, and auto-normalizes modified or cross-version payloads', () => {
   const payload = makeSamplePayload();
   const serialized = serializeUrbexDb(payload, '!a1b2c3d4', 5000);
   const parsed = parseAndVerifyUrbexDb(serialized);
   assert.equal(parsed.ok, true);
   if (parsed.ok) {
+    assert.equal(parsed.warnings.length, 0);
     assert.equal(parsed.bundle.manifest.checksum, computePayloadChecksum(payload));
     assert.equal(parsed.bundle.payload.objects.length, 1);
   }
 
-  // Tamper with object title without updating manifest checksum
-  const tampered = serialized.replace('Градирня ТЭЦ-4', 'Подменённый объект');
-  const failed = parseAndVerifyUrbexDb(tampered);
-  assert.equal(failed.ok, false);
-  if (!failed.ok) {
-    assert.equal(failed.code, 'CHECKSUM_MISMATCH');
+  // Simulate another build or externally edited title with old manifest checksum
+  const crossVersion = serialized.replace('Градирня ТЭЦ-4', 'Подменённый объект');
+  const recovered = parseAndVerifyUrbexDb(crossVersion);
+  assert.equal(recovered.ok, true);
+  if (recovered.ok) {
+    assert.equal(recovered.bundle.payload.objects[0].title, 'Подменённый объект');
+    assert.ok(recovered.warnings.length >= 1);
+    assert.match(recovered.bundle.manifest.checksum, /^uxdb-/);
+    assert.notEqual(recovered.bundle.manifest.checksum, computePayloadChecksum(payload));
   }
 });
 
@@ -934,3 +938,69 @@ test('labels & urbexdb: normalizes 16 BuildingState statuses and roundtrips .urb
   }
 });
 
+test('urbexdb: imports real Android Тюменьv2.urbexdb export and legacy cross-version payloads without checksum errors', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const fixturePath = path.resolve(process.cwd(), 'public/assets/aistudio/______v2.urbexdb__1__85cb52bd.json');
+  const rawFixture = fs.readFileSync(fixturePath, 'utf-8');
+
+  const res = parseAndVerifyUrbexDb(rawFixture);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.warnings.length, 0);
+    assert.equal(res.bundle.payload.objects.length, 10);
+    assert.equal(res.bundle.payload.baseArticles.length, 2);
+    const first = res.bundle.payload.objects[0];
+    assert.equal(first.category, 'civilian');
+    assert.equal(first.status, 'verified');
+    assert.equal(first.securityLevel, 'medium');
+    assert.equal(first.entryDifficulty, 'hard');
+    assert.equal(first.zonePattern, 'no_fill');
+    assert.equal(first.zoneHatched, false);
+    assert.equal(first.photoUrl, undefined);
+    assert.equal(first.zoneColor, undefined);
+    assert.equal(res.bundle.payload.baseArticles[0].section, 'safety');
+    assert.equal(res.bundle.payload.settings.mapLayer, 'satellite');
+    assert.equal(res.bundle.payload.settings.defaultObjectsView, 'cards');
+    assert.equal(res.bundle.payload.settings.mapLoadAnimationEnabled, true);
+  }
+
+  // Older/other-version database with outdated checksum, v2.1.0 manifest, nulls, and omitted tables
+  const legacyOtherVersion = JSON.stringify({
+    manifest: {
+      format: 'urbex-t-db',
+      version: '2.1.0',
+      checksum: 'uxdb-00000000deadbeef',
+      counts: { objects: 99 },
+    },
+    payload: {
+      objects: [
+        {
+          id: 'old-1',
+          title: 'Старый бункер',
+          category: 'BUNKER',
+          status: 'HAZARDOUS',
+          lat: 57.15,
+          lon: 65.52,
+          photoUri: null,
+          zoneColor: null,
+          floorsOrDepth: null,
+          buildingState: null,
+          zonePattern: 'NO_FILL',
+          zoneHatched: true,
+        },
+      ],
+    },
+  });
+  const legacyRes = parseAndVerifyUrbexDb(legacyOtherVersion);
+  assert.equal(legacyRes.ok, true);
+  if (legacyRes.ok) {
+    assert.equal(legacyRes.bundle.payload.objects.length, 1);
+    assert.equal(legacyRes.bundle.payload.objects[0].zonePattern, 'no_fill');
+    assert.equal(legacyRes.bundle.payload.objects[0].zoneHatched, false);
+    assert.equal(legacyRes.bundle.payload.objects[0].buildingState, undefined);
+    assert.equal(legacyRes.bundle.manifest.counts.objects, 1);
+    assert.match(legacyRes.bundle.manifest.checksum, /^uxdb-/);
+    assert.ok(legacyRes.warnings.length >= 2);
+  }
+});

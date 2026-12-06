@@ -1419,46 +1419,30 @@ fun ObjectsScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(end = innerH),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = innerH, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            LazyRow(
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(start = innerH, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                item(key = "all") {
-                                    FilterChipButton(
-                                        label = "Все",
-                                        selected = statusFilter == null,
-                                        compact = true,
-                                        onClick = { setStatusFilter(null) }
-                                    )
-                                }
-                                items(ReliabilityStatus.entries, key = { it.name }) { status ->
-                                    FilterChipButton(
-                                        label = "${status.glyph} ${status.label}",
-                                        selected = statusFilter == status,
-                                        compact = true,
-                                        onClick = { setStatusFilter(status) }
-                                    )
-                                }
+                            item(key = "all") {
+                                FilterChipButton(
+                                    label = "Все",
+                                    selected = statusFilter == null,
+                                    compact = true,
+                                    onClick = { setStatusFilter(null) }
+                                )
                             }
-                            Text(
-                                text = "${objects.size}",
-                                color = UrbexColors.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .background(UrbexColors.Background, RoundedCornerShape(6.dp))
-                                    .border(1.dp, UrbexColors.Border, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 7.dp, vertical = 4.dp)
-                            )
+                            items(ReliabilityStatus.entries, key = { it.name }) { status ->
+                                FilterChipButton(
+                                    label = "${status.glyph} ${status.label}",
+                                    selected = statusFilter == status,
+                                    compact = true,
+                                    onClick = { setStatusFilter(status) }
+                                )
+                            }
                         }
                     } else {
-                        // Compact 3-row Portrait Toolbar (Search, View Switcher + Count, Full-width Filter Chips)
+                        // Compact 3-row Portrait Toolbar (Search, View Switcher, Full-width Filter Chips)
                         UrbexCompactInputField(
                             value = query,
                             onValueChange = { query = it },
@@ -1470,48 +1454,32 @@ fun ObjectsScreen(
                         )
 
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = innerH),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = innerH)
+                                .background(UrbexColors.Background, RoundedCornerShape(8.dp))
+                                .border(1.dp, UrbexColors.Border, RoundedCornerShape(8.dp))
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .background(UrbexColors.Background, RoundedCornerShape(8.dp))
-                                    .border(1.dp, UrbexColors.Border, RoundedCornerShape(8.dp))
-                                    .padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                ObjectsViewMode.entries.forEach { mode ->
-                                    val active = viewMode == mode
-                                    Text(
-                                        text = mode.label,
-                                        color = if (active) UrbexColors.TextPrimary else UrbexColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .urbexGlow(UrbexColors.GreenBright, radius = 8.dp, cornerRadius = 6.dp, alpha = 0.16f, enabled = active)
-                                            .background(if (active) UrbexColors.Elevated else Color.Transparent, RoundedCornerShape(6.dp))
-                                            .urbexBounceClick(0.96f) { setViewModeOverride(mode) }
-                                            .padding(horizontal = 6.dp, vertical = 5.dp)
-                                    )
-                                }
+                            ObjectsViewMode.entries.forEach { mode ->
+                                val active = viewMode == mode
+                                Text(
+                                    text = mode.label,
+                                    color = if (active) UrbexColors.TextPrimary else UrbexColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .urbexGlow(UrbexColors.GreenBright, radius = 8.dp, cornerRadius = 6.dp, alpha = 0.16f, enabled = active)
+                                        .background(if (active) UrbexColors.Elevated else Color.Transparent, RoundedCornerShape(6.dp))
+                                        .urbexBounceClick(0.96f) { setViewModeOverride(mode) }
+                                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                                )
                             }
-
-                            Text(
-                                text = "${objects.size}",
-                                color = UrbexColors.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .background(UrbexColors.Background, RoundedCornerShape(7.dp))
-                                    .border(1.dp, UrbexColors.Border, RoundedCornerShape(7.dp))
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                            )
                         }
 
                         LazyRow(

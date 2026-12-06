@@ -142,9 +142,13 @@ class CoreLogicTest {
         assertEquals("", decoded.cloudSync.encryptionPassphrase)
         assertEquals("secret-radio-key-should-be-stripped", decoded.radioChannels.first().encryptionKey)
 
-        val tampered = serialized.replace("Градирня ТЭЦ-4", "Подменённый объект")
-        val invalid = UrbexDbSerializer.parseAndVerify(tampered)
-        assertTrue(invalid is ParseUrbexDbResult.Invalid)
+        val modifiedOtherVersion = serialized.replace("Градирня ТЭЦ-4", "Подменённый объект")
+        val normalizedRes = UrbexDbSerializer.parseAndVerify(modifiedOtherVersion)
+        assertTrue(normalizedRes is ParseUrbexDbResult.Valid)
+        val normalizedValid = normalizedRes as ParseUrbexDbResult.Valid
+        assertEquals("Подменённый объект", normalizedValid.bundle.payload.objects.first().title)
+        assertTrue(normalizedValid.warnings.isNotEmpty())
+        assertTrue(normalizedValid.bundle.manifest.checksum != validBundle.manifest.checksum)
     }
 
     @Test
@@ -481,6 +485,67 @@ class CoreLogicTest {
         assertEquals(BuildingState.UNDER_DEMOLITION, objs[1].buildingState)
         assertEquals(null, objs[2].buildingState)
     }
-}
 
+    @Test
+    fun crossVersionLegacyAndNullFieldsImportWithoutChecksumFailure() {
+        val legacyJson = """
+            {
+              "manifest": {
+                "format": "urbex-t-db",
+                "version": "2.0.0",
+                "exportedAt": 1796548208768,
+                "deviceNodeId": "!a48f20c1",
+                "checksum": "uxdb-deadbeef12345678",
+                "counts": { "objects": 99, "meshMessages": 0, "baseArticles": 1, "archiveItems": 0 }
+              },
+              "payload": {
+                "objects": [
+                  {
+                    "id": "obj-tyumen-11",
+                    "title": "Недостроенное общежитие ДОМ.РФ",
+                    "category": "CIVILIAN",
+                    "status": "VERIFIED",
+                    "lat": 57.130867,
+                    "lon": 65.598989,
+                    "elevationM": 0,
+                    "photoUri": null,
+                    "photos": [],
+                    "hazards": null,
+                    "zoneColor": null,
+                    "zoneStyle": "SOLID",
+                    "zonePattern": "NO_FILL",
+                    "zoneHatched": true,
+                    "buildingState": null,
+                    "icon": "BUILDING"
+                  }
+                ],
+                "baseArticles": [
+                  {
+                    "id": "art-1",
+                    "title": "Памятка",
+                    "section": "safety",
+                    "summary": null,
+                    "content": "Текст"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val res = UrbexDbSerializer.parseAndVerify(legacyJson)
+        assertTrue(res is ParseUrbexDbResult.Valid)
+        val valid = res as ParseUrbexDbResult.Valid
+        assertTrue(valid.warnings.isNotEmpty())
+        assertEquals(1, valid.bundle.manifest.counts.objects)
+        assertTrue(valid.bundle.manifest.checksum.startsWith("uxdb-"))
+        val obj = valid.bundle.payload.objects.first()
+        assertEquals(ObjectCategory.CIVILIAN, obj.category)
+        assertEquals(ReliabilityStatus.VERIFIED, obj.status)
+        assertEquals(ObjectIcon.BUILDING, obj.icon)
+        assertEquals(ZonePattern.NO_FILL, obj.zonePattern)
+        assertFalse(obj.zoneHatched)
+        assertEquals(null, obj.photoUri)
+        assertEquals(null, obj.zoneColor)
+        assertEquals(null, obj.buildingState)
+    }
+}
 

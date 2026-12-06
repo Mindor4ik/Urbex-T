@@ -93,11 +93,7 @@ object UrbexDbSerializer {
         "lastSyncStatus"
     )
 
-    /**
-     * Deterministic FNV-1a + DJB2 dual 32-bit checksum matching the Web PDA format.
-     */
-    fun computeChecksum(payload: UrbexDbPayload): String {
-        val canonical = canonicalJson.encodeToString(payload)
+    private fun hashCanonicalFnv1aDjb2(canonical: String): String {
         var h1 = 0x811c9dc5.toInt()
         var h2 = 5381
         for (ch in canonical) {
@@ -109,6 +105,19 @@ object UrbexDbSerializer {
         val part1 = (h1.toLong() and 0xFFFFFFFFL).toString(16).padStart(8, '0')
         val part2 = (h2.toLong() and 0xFFFFFFFFL).toString(16).padStart(8, '0')
         return "uxdb-$part1$part2"
+    }
+
+    /**
+     * Deterministic FNV-1a + DJB2 dual 32-bit checksum matching the Web PDA format.
+     */
+    fun computeChecksum(payload: UrbexDbPayload): String {
+        val canonical = canonicalJson.encodeToString(payload)
+        return hashCanonicalFnv1aDjb2(canonical)
+    }
+
+    private fun computeRawJsonChecksum(payloadObj: JsonObject): String {
+        val canonical = canonicalJson.encodeToString(JsonObject.serializer(), payloadObj)
+        return hashCanonicalFnv1aDjb2(canonical)
     }
 
     fun serialize(
@@ -218,40 +227,54 @@ object UrbexDbSerializer {
             return ParseUrbexDbResult.Invalid("Неизвестный формат контейнера: $format.")
         }
 
-        val version = manifestObj["version"]?.jsonPrimitive?.contentOrNull ?: "1.0.0"
+        val version = manifestObj["version"]?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { "1.0.0" } ?: "1.0.0"
         val major = version.substringBefore('.')
-        if (major != "1") {
+        if (major != "1" && major != "2") {
             return ParseUrbexDbResult.Invalid("Неподдерживаемая версия формата: $version.")
         }
 
-        val rawChecksum = manifestObj["checksum"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val isManualChecksum = rawChecksum.isEmpty() || rawChecksum == "manual" || rawChecksum == "auto"
-
-        if (!isManualChecksum) {
-            val strictBundle = runCatching { json.decodeFromString<UrbexDbBundle>(cleaned) }.getOrNull()
-            if (strictBundle != null) {
-                val expected = computeChecksum(strictBundle.payload)
-                if (strictBundle.manifest.checksum != expected) {
-                    return ParseUrbexDbResult.Invalid(
-                        "Нарушена контрольная сумма целостности (ожидалось $expected, получено ${strictBundle.manifest.checksum})."
-                    )
-                }
-                return ParseUrbexDbResult.Valid(strictBundle)
-            }
+        val rawObjectsElem = payloadObj["objects"]
+        if (rawObjectsElem !is JsonArray) {
+            return ParseUrbexDbResult.Invalid("В контейнере .urbexdb отсутствует массив payload.objects.")
         }
 
-        // Normalize manual or Web-formatted .urbexdb JSON into Android enum & field names
+        val rawChecksum = manifestObj["checksum"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val isManualChecksum =
+            rawChecksum.isEmpty() ||
+                rawChecksum.equals("manual", ignoreCase = true) ||
+                rawChecksum.equals("auto", ignoreCase = true)
+        val rawJsonChecksum = computeRawJsonChecksum(payloadObj)
+        val matchesRawChecksum = !isManualChecksum && rawChecksum == rawJsonChecksum
+
+        val strictBundle = runCatching { json.decodeFromString<UrbexDbBundle>(cleaned) }.getOrNull()
+        val matchesStrictChecksum = strictBundle != null && !isManualChecksum && rawChecksum == computeChecksum(strictBundle.payload)
+
+        if (strictBundle != null && (matchesRawChecksum || matchesStrictChecksum)) {
+            val fixedCounts = UrbexDbCounts(
+                objects = strictBundle.payload.objects.size,
+                meshMessages = strictBundle.payload.meshMessages.size,
+                baseArticles = strictBundle.payload.baseArticles.size,
+                archiveItems = strictBundle.payload.archiveItems.size
+            )
+            return ParseUrbexDbResult.Valid(
+                bundle = strictBundle.copy(manifest = strictBundle.manifest.copy(counts = fixedCounts)),
+                warnings = emptyList()
+            )
+        }
+
+        // Normalize older-version, cross-version, Web-formatted, or manual .urbexdb JSON safely
         val warnings = mutableListOf<String>()
         if (isManualChecksum) {
             warnings.add("Импорт ручного шаблона .urbexdb (контрольная сумма пересчитана автоматически).")
-        } else {
-            warnings.add("Файл импортирован с нормализацией полей формата .urbexdb v1.")
+        } else if (!matchesRawChecksum && !matchesStrictChecksum) {
+            warnings.add("Файл импортирован из другой версии или изменён — схема нормализована и контрольная сумма пересчитана автоматически.")
         }
 
         val now = System.currentTimeMillis()
+        val normalizedManifestJson = normalizeManifestJson(manifestObj)
         val normalizedPayloadJson = normalizePayloadJson(payloadObj, now)
         val normalizedRoot = buildJsonObject {
-            put("manifest", manifestObj)
+            put("manifest", normalizedManifestJson)
             put("payload", normalizedPayloadJson)
         }
 
@@ -263,9 +286,10 @@ object UrbexDbSerializer {
             )
         }
 
-        val recomputedChecksum = computeChecksum(decodedBundle.payload)
+        val preservedOrRecomputedChecksum =
+            if (matchesRawChecksum) rawChecksum else computeChecksum(decodedBundle.payload)
         val fixedManifest = decodedBundle.manifest.copy(
-            checksum = recomputedChecksum,
+            checksum = preservedOrRecomputedChecksum,
             counts = UrbexDbCounts(
                 objects = decodedBundle.payload.objects.size,
                 meshMessages = decodedBundle.payload.meshMessages.size,
@@ -279,8 +303,58 @@ object UrbexDbSerializer {
         )
     }
 
+    private fun stripNullEntries(obj: JsonObject): MutableMap<String, JsonElement> {
+        val result = LinkedHashMap<String, JsonElement>(obj.size)
+        for ((k, v) in obj) {
+            when (v) {
+                is kotlinx.serialization.json.JsonNull -> Unit
+                is JsonObject -> result[k] = JsonObject(stripNullEntries(v))
+                is JsonArray -> result[k] = JsonArray(
+                    v.mapNotNull { elem ->
+                        when (elem) {
+                            is kotlinx.serialization.json.JsonNull -> null
+                            is JsonObject -> JsonObject(stripNullEntries(elem))
+                            else -> elem
+                        }
+                    }
+                )
+                else -> result[k] = v
+            }
+        }
+        return result
+    }
+
+    private fun normalizeManifestJson(manifest: JsonObject): JsonObject {
+        val clean = stripNullEntries(manifest)
+        val countsObj = clean["counts"] as? JsonObject
+        if (countsObj != null) {
+            clean["counts"] = JsonObject(stripNullEntries(countsObj))
+        }
+        return JsonObject(clean)
+    }
+
+    private fun normalizeEnumField(
+        map: MutableMap<String, JsonElement>,
+        key: String,
+        allowed: Set<String>,
+        fallback: String
+    ) {
+        val raw = (map[key] as? JsonPrimitive)?.contentOrNull?.trim()?.uppercase(Locale.US)?.replace('-', '_')
+        map[key] = JsonPrimitive(if (raw != null && raw in allowed) raw else fallback)
+    }
+
+    private fun normalizeLowerEnumField(
+        map: MutableMap<String, JsonElement>,
+        key: String,
+        allowed: Set<String>,
+        fallback: String
+    ) {
+        val raw = (map[key] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.US)
+        map[key] = JsonPrimitive(if (raw != null && raw in allowed) raw else fallback)
+    }
+
     private fun normalizePayloadJson(payload: JsonObject, now: Long): JsonObject {
-        val rawObjects = payload["objects"]?.jsonArray ?: JsonArray(emptyList())
+        val rawObjects = payload["objects"] as? JsonArray ?: JsonArray(emptyList())
         val normObjects = JsonArray(
             rawObjects.mapIndexedNotNull { idx, elem ->
                 val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
@@ -298,17 +372,17 @@ object UrbexDbSerializer {
 
         val rawArticles = payload["baseArticles"] as? JsonArray ?: JsonArray(emptyList())
         val normArticles = JsonArray(
-            rawArticles.mapNotNull { elem ->
-                val art = elem as? JsonObject ?: return@mapNotNull null
-                uppercaseEnumsInObject(art)
+            rawArticles.mapIndexedNotNull { idx, elem ->
+                val art = elem as? JsonObject ?: return@mapIndexedNotNull null
+                normalizeArticleJson(art, idx, now)
             }
         )
 
         val rawMesh = payload["meshMessages"] as? JsonArray ?: JsonArray(emptyList())
         val normMesh = JsonArray(
-            rawMesh.mapNotNull { elem ->
-                val msg = elem as? JsonObject ?: return@mapNotNull null
-                uppercaseEnumsInObject(msg)
+            rawMesh.mapIndexedNotNull { idx, elem ->
+                val msg = elem as? JsonObject ?: return@mapIndexedNotNull null
+                normalizeMeshMessageJson(msg, idx, now)
             }
         )
 
@@ -317,21 +391,34 @@ object UrbexDbSerializer {
             put("meshMessages", normMesh)
             put("baseArticles", normArticles)
             put("archiveItems", normArchive)
-            (payload["profile"] as? JsonObject)?.let { put("profile", uppercaseEnumsInObject(it)) }
-            (payload["settings"] as? JsonObject)?.let { put("settings", uppercaseEnumsInObject(it)) }
+            (payload["profile"] as? JsonObject)?.let { put("profile", normalizeProfileJson(it, now)) }
+            (payload["settings"] as? JsonObject)?.let { put("settings", normalizeSettingsJson(it, now)) }
         }
     }
 
-    private fun normalizeObjectJson(obj: JsonObject, idx: Int, now: Long): JsonObject {
-        val normalized = uppercaseEnumsInObject(obj).toMutableMap()
-        if (!normalized.containsKey("id")) {
+    private fun normalizeObjectJson(obj: JsonObject, idx: Int, now: Long): JsonObject? {
+        val rawTitle = (obj["title"] as? JsonPrimitive)?.contentOrNull?.trim()
+        val rawLat = (obj["lat"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+        val rawLon = (obj["lon"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+        if (rawTitle.isNullOrEmpty() || rawLat == null || rawLon == null || rawLat.isNaN() || rawLon.isNaN()) {
+            return null
+        }
+
+        val normalized = stripNullEntries(uppercaseEnumsInObject(obj))
+        normalized["lat"] = JsonPrimitive(rawLat)
+        normalized["lon"] = JsonPrimitive(rawLon)
+        normalized["title"] = JsonPrimitive(rawTitle)
+
+        val rawId = (normalized["id"] as? JsonPrimitive)?.contentOrNull?.trim()
+        if (rawId.isNullOrEmpty()) {
             normalized["id"] = JsonPrimitive("obj-manual-${now.toString(36)}-$idx")
         }
         val rawCategory = (normalized["category"] as? JsonPrimitive)?.contentOrNull
         normalized["category"] = JsonPrimitive(normalizeObjectCategory(rawCategory).name)
-        if (!normalized.containsKey("status")) {
-            normalized["status"] = JsonPrimitive("UNVERIFIED")
-        }
+        normalizeEnumField(normalized, "status", setOf("VERIFIED", "UNVERIFIED", "CONTESTED", "HAZARDOUS"), "UNVERIFIED")
+        normalizeEnumField(normalized, "securityLevel", setOf("NONE", "LOW", "MEDIUM", "HIGH"), "NONE")
+        normalizeEnumField(normalized, "entryDifficulty", setOf("EASY", "MODERATE", "HARD", "TECHNICAL"), "MODERATE")
+
         val rawBuildingState = (normalized["buildingState"] as? JsonPrimitive)?.contentOrNull
         val cleanBuildingState = normalizeBuildingState(rawBuildingState)
         if (cleanBuildingState != null) {
@@ -339,25 +426,32 @@ object UrbexDbSerializer {
         } else {
             normalized.remove("buildingState")
         }
-        if (!normalized.containsKey("elevationM")) {
-            normalized["elevationM"] = JsonPrimitive(0)
-        }
-        if (!normalized.containsKey("description")) {
+
+        val elevDouble = (normalized["elevationM"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+        normalized["elevationM"] = JsonPrimitive(elevDouble?.let { kotlin.math.round(it).toInt() } ?: 0)
+
+        if ((normalized["description"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
             normalized["description"] = JsonPrimitive("Импортированный объект.")
         }
-        if (!normalized.containsKey("accessNotes")) {
+        if ((normalized["accessNotes"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
             normalized["accessNotes"] = JsonPrimitive("Подходы уточняются на местности.")
         }
-        if (!normalized.containsKey("hazards")) {
+        if (normalized["hazards"] !is JsonArray) {
             normalized["hazards"] = JsonArray(emptyList())
         }
-        if (!normalized.containsKey("createdAt")) {
+        if (normalized["customParams"] !is JsonArray) {
+            normalized["customParams"] = JsonArray(emptyList())
+        }
+        if (normalized["zone"] !is JsonArray) {
+            normalized["zone"] = JsonArray(emptyList())
+        }
+        if ((normalized["createdAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
             normalized["createdAt"] = JsonPrimitive(now)
         }
-        if (!normalized.containsKey("updatedAt")) {
+        if ((normalized["updatedAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
             normalized["updatedAt"] = JsonPrimitive(now)
         }
-        if (!normalized.containsKey("authorNodeId")) {
+        if ((normalized["authorNodeId"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
             normalized["authorNodeId"] = JsonPrimitive("!manual00")
         }
         val collectedPhotos = linkedSetOf<String>()
@@ -414,32 +508,153 @@ object UrbexDbSerializer {
         return JsonObject(normalized)
     }
 
-    private fun normalizeArchiveJson(item: JsonObject, idx: Int, now: Long): JsonObject {
-        val normalized = uppercaseEnumsInObject(item).toMutableMap()
-        if (!normalized.containsKey("id")) {
+    private fun normalizeArticleJson(art: JsonObject, idx: Int, now: Long): JsonObject? {
+        val rawTitle = (art["title"] as? JsonPrimitive)?.contentOrNull?.trim()
+        if (rawTitle.isNullOrEmpty()) return null
+        val normalized = stripNullEntries(uppercaseEnumsInObject(art))
+        normalized["title"] = JsonPrimitive(rawTitle)
+        if ((normalized["id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["id"] = JsonPrimitive("art-manual-${now.toString(36)}-$idx")
+        }
+        normalizeEnumField(normalized, "section", setOf("SAFETY", "NAVIGATION", "COMMS", "ARCHITECTURE", "FIELD_NOTE"), "FIELD_NOTE")
+        if (normalized["summary"] !is JsonPrimitive) normalized["summary"] = JsonPrimitive("")
+        if (normalized["content"] !is JsonPrimitive) normalized["content"] = JsonPrimitive("")
+        if ((normalized["updatedAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
+            normalized["updatedAt"] = JsonPrimitive(now)
+        }
+        if ((normalized["pinned"] as? JsonPrimitive)?.booleanOrNull == null) {
+            normalized["pinned"] = JsonPrimitive(false)
+        }
+        return JsonObject(normalized)
+    }
+
+    private fun normalizeMeshMessageJson(msg: JsonObject, idx: Int, now: Long): JsonObject? {
+        val rawBody = (msg["body"] as? JsonPrimitive)?.contentOrNull ?: return null
+        val normalized = stripNullEntries(uppercaseEnumsInObject(msg))
+        normalized["body"] = JsonPrimitive(rawBody)
+        if ((normalized["id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["id"] = JsonPrimitive("msg-manual-${now.toString(36)}-$idx")
+        }
+        if ((normalized["channelId"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["channelId"] = JsonPrimitive("ch-general")
+        }
+        if ((normalized["senderNodeId"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["senderNodeId"] = JsonPrimitive("!unknown")
+        }
+        if ((normalized["senderCallsign"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["senderCallsign"] = JsonPrimitive("Узел")
+        }
+        normalizeEnumField(normalized, "kind", setOf("TEXT", "POSITION", "SOS", "CHAT", "TELEMETRY"), "TEXT")
+        if ((normalized["timestamp"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
+            normalized["timestamp"] = JsonPrimitive(now)
+        }
+        if ((normalized["hopLimit"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() == null) {
+            normalized["hopLimit"] = JsonPrimitive(3)
+        }
+        if ((normalized["acknowledged"] as? JsonPrimitive)?.booleanOrNull == null) {
+            normalized["acknowledged"] = JsonPrimitive(false)
+        }
+        if (normalized["frameHex"] !is JsonPrimitive) {
+            normalized["frameHex"] = JsonPrimitive("")
+        }
+        return JsonObject(normalized)
+    }
+
+    private fun normalizeArchiveJson(item: JsonObject, idx: Int, now: Long): JsonObject? {
+        val rawTitle = (item["title"] as? JsonPrimitive)?.contentOrNull?.trim()
+        if (rawTitle.isNullOrEmpty()) return null
+        val normalized = stripNullEntries(uppercaseEnumsInObject(item))
+        normalized["title"] = JsonPrimitive(rawTitle)
+        if ((normalized["id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
             normalized["id"] = JsonPrimitive("arch-manual-${now.toString(36)}-$idx")
         }
-        if (!normalized.containsKey("type")) {
-            normalized["type"] = JsonPrimitive("NOTE")
-        }
-        if (!normalized.containsKey("mimeType")) {
+        normalizeEnumField(normalized, "type", setOf("PHOTO", "VIDEO", "AUDIO", "NOTE", "DOCUMENT"), "NOTE")
+        if ((normalized["mimeType"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
             normalized["mimeType"] = JsonPrimitive("text/plain")
         }
-        if (!normalized.containsKey("sizeBytes")) {
+        if ((normalized["sizeBytes"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
             normalized["sizeBytes"] = JsonPrimitive(0L)
         }
-        if (!normalized.containsKey("notes")) {
+        if (normalized["notes"] !is JsonPrimitive) {
             normalized["notes"] = JsonPrimitive("")
         }
-        if (!normalized.containsKey("createdAt")) {
+        if ((normalized["createdAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
             normalized["createdAt"] = JsonPrimitive(now)
         }
-        if (!normalized.containsKey("updatedAt")) {
+        if ((normalized["updatedAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
             normalized["updatedAt"] = JsonPrimitive(now)
         }
         val contentUri = normalized["contentUri"] ?: normalized["dataUrl"]
         if (contentUri != null) {
             normalized["contentUri"] = contentUri
+        }
+        return JsonObject(normalized)
+    }
+
+    private fun normalizeProfileJson(profile: JsonObject, now: Long): JsonObject {
+        val normalized = stripNullEntries(uppercaseEnumsInObject(profile))
+        if ((normalized["id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["id"] = JsonPrimitive("local")
+        }
+        if ((normalized["callsign"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["callsign"] = JsonPrimitive("Сокол-1")
+        }
+        if ((normalized["nodeId"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) {
+            normalized["nodeId"] = JsonPrimitive("!a48f20c1")
+        }
+        normalizeEnumField(normalized, "role", setOf("SCOUT", "CARTOGRAPHER", "COMMS", "ARCHIVIST"), "SCOUT")
+        if (normalized["emergencyContact"] !is JsonPrimitive) {
+            normalized["emergencyContact"] = JsonPrimitive("")
+        }
+        if (normalized["bio"] !is JsonPrimitive) {
+            normalized["bio"] = JsonPrimitive("")
+        }
+        if ((normalized["updatedAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
+            normalized["updatedAt"] = JsonPrimitive(now)
+        }
+        return JsonObject(normalized)
+    }
+
+    private fun normalizeSettingsJson(settings: JsonObject, now: Long): JsonObject {
+        val normalized = stripNullEntries(uppercaseEnumsInObject(settings))
+        normalizeEnumField(normalized, "powerProfile", setOf("ECO", "BALANCED", "PRECISION", "MANUAL"), "BALANCED")
+        normalizeEnumField(normalized, "coordinateFormat", setOf("DD", "DMS", "UTM"), "DD")
+        normalizeEnumField(normalized, "mapLayer", setOf("SATELLITE", "OFFLINE_VECTOR"), "SATELLITE")
+        normalizeEnumField(normalized, "defaultObjectsView", setOf("LIST", "COMPACT", "CARDS"), "CARDS")
+        normalizeEnumField(normalized, "pdaOrientation", setOf("AUTO", "PORTRAIT", "LANDSCAPE"), "PORTRAIT")
+
+        val cloudObj = normalized["cloudSync"] as? JsonObject
+        if (cloudObj != null) {
+            val cloud = stripNullEntries(cloudObj)
+            normalizeLowerEnumField(cloud, "provider", setOf("none", "github_gist", "webdav", "local_folder", "custom_http"), "none")
+            normalizeLowerEnumField(cloud, "conflictStrategy", setOf("skip_existing", "keep_newer", "overwrite"), "keep_newer")
+            normalizeLowerEnumField(cloud, "lastSyncStatus", setOf("idle", "syncing", "success", "error"), "idle")
+            normalized["cloudSync"] = JsonObject(cloud)
+        }
+
+        val channelsArr = normalized["radioChannels"] as? JsonArray
+        if (channelsArr != null) {
+            normalized["radioChannels"] = JsonArray(
+                channelsArr.mapNotNull { elem ->
+                    val ch = elem as? JsonObject ?: return@mapNotNull null
+                    val c = stripNullEntries(ch)
+                    val id = (c["id"] as? JsonPrimitive)?.contentOrNull
+                    val name = (c["name"] as? JsonPrimitive)?.contentOrNull
+                    val rx = (c["rxFreqMhz"] as? JsonPrimitive)?.contentOrNull
+                    val tx = (c["txFreqMhz"] as? JsonPrimitive)?.contentOrNull
+                    if (id.isNullOrBlank() || name.isNullOrBlank() || rx.isNullOrBlank() || tx.isNullOrBlank()) {
+                        return@mapNotNull null
+                    }
+                    normalizeEnumField(c, "mode", setOf("NFM", "FM", "PMR446", "LPD", "DMR", "LORA", "AM"), "NFM")
+                    normalizeEnumField(c, "toneMode", setOf("NONE", "CTCSS", "DCS", "DCS_INV"), "NONE")
+                    normalizeEnumField(c, "powerLevel", setOf("LOW", "MID", "HIGH"), "LOW")
+                    normalizeEnumField(c, "encryptionType", setOf("NONE", "SCRAMBLER", "ARC4", "AES128", "AES256"), "NONE")
+                    JsonObject(c)
+                }
+            )
+        }
+        if ((normalized["updatedAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() == null) {
+            normalized["updatedAt"] = JsonPrimitive(now)
         }
         return JsonObject(normalized)
     }

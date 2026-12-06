@@ -864,88 +864,70 @@ export default function ObjectsView({
               />
             </div>
 
-            {/* Row 2 (Desktop combines View + Status + Count; Mobile splits View+Count and full-width Status) */}
+            {/* Row 2 (Desktop combines View + Status; Mobile splits full-width View and full-width Status) */}
             <div className="flex flex-col md:flex-row md:items-center gap-1.5">
-              <div className="flex items-center justify-between gap-1.5 shrink-0">
-                {/* 3-Mode View Selector: Список / Компакт / Карточки */}
-                <div
-                  role="group"
-                  aria-label="Режим отображения объектов"
-                  className="flex-1 md:flex-none flex items-center gap-0.5 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A]"
-                >
-                  {VIEW_MODES.map((m) => {
-                    const Icon = m.icon;
-                    const active = viewMode === m.id;
-                    return (
-                      <motion.button
-                        key={m.id}
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        onClick={() => setViewMode(m.id)}
-                        aria-pressed={active}
-                        className={`relative flex-1 md:flex-none min-h-[28px] px-2 lg:px-2.5 py-0.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1 transition-colors ${
-                          active
-                            ? 'text-[#E6EBE8]'
-                            : 'text-[#98A49E] hover:text-[#E6EBE8]'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="objects-view-mode"
-                            transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                            className="absolute inset-0 rounded-md bg-[#1A201E] border border-[#5B9D72]"
-                          />
-                        )}
-                        <Icon className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span className="relative z-10">{m.label}</span>
-                      </motion.button>
-                    );
-                  })}
-                </div>
-
-                <span
-                  aria-label={`Найдено объектов: ${filtered.length}`}
-                  className="md:hidden min-w-[28px] h-[30px] inline-flex items-center justify-center rounded-lg bg-[#0C0F0E] border border-[#252E2A] px-2 text-[11px] font-mono tabular-nums text-[#98A49E] shrink-0"
-                >
-                  {filtered.length}
-                </span>
+              {/* 3-Mode View Selector: Список / Компакт / Карточки */}
+              <div
+                role="group"
+                aria-label="Режим отображения объектов"
+                className="w-full md:w-auto flex items-center gap-0.5 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A] shrink-0"
+              >
+                {VIEW_MODES.map((m) => {
+                  const Icon = m.icon;
+                  const active = viewMode === m.id;
+                  return (
+                    <motion.button
+                      key={m.id}
+                      whileTap={{ scale: 0.96 }}
+                      type="button"
+                      onClick={() => setViewMode(m.id)}
+                      aria-pressed={active}
+                      className={`relative flex-1 md:flex-none min-h-[28px] px-2 lg:px-2.5 py-0.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1 transition-colors ${
+                        active
+                          ? 'text-[#E6EBE8]'
+                          : 'text-[#98A49E] hover:text-[#E6EBE8]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="objects-view-mode"
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-md bg-[#1A201E] border border-[#5B9D72]"
+                        />
+                      )}
+                      <Icon className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="relative z-10">{m.label}</span>
+                    </motion.button>
+                  );
+                })}
               </div>
 
-              <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                <div className="w-full md:flex-1 flex items-center gap-1 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A] overflow-x-auto">
-                  {STATUS_FILTERS.map((f) => {
-                    const active = statusFilter === f.id;
-                    return (
-                      <motion.button
-                        key={f.id}
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        onClick={() => setStatusFilter(f.id)}
-                        className={`relative min-h-[26px] px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          active
-                            ? 'text-[#E6EBE8]'
-                            : 'text-[#98A49E] hover:text-[#E6EBE8]'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="objects-status-filter"
-                            transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                            className="absolute inset-0 rounded-md bg-[#1A201E] border border-[#323E39]"
-                          />
-                        )}
-                        <span className="relative z-10">{f.label}</span>
-                      </motion.button>
-                    );
-                  })}
-                </div>
-
-                <span
-                  aria-label={`Найдено объектов: ${filtered.length}`}
-                  className="hidden md:inline-flex min-w-[30px] h-[30px] items-center justify-center rounded-lg bg-[#0C0F0E] border border-[#252E2A] px-2 text-[11px] font-mono tabular-nums text-[#98A49E] shrink-0"
-                >
-                  {filtered.length}
-                </span>
+              <div className="w-full md:flex-1 min-w-0 flex items-center gap-1 bg-[#0C0F0E] p-0.5 rounded-lg border border-[#252E2A] overflow-x-auto">
+                {STATUS_FILTERS.map((f) => {
+                  const active = statusFilter === f.id;
+                  return (
+                    <motion.button
+                      key={f.id}
+                      whileTap={{ scale: 0.96 }}
+                      type="button"
+                      onClick={() => setStatusFilter(f.id)}
+                      className={`relative min-h-[26px] px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        active
+                          ? 'text-[#E6EBE8]'
+                          : 'text-[#98A49E] hover:text-[#E6EBE8]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="objects-status-filter"
+                          transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                          className="absolute inset-0 rounded-md bg-[#1A201E] border border-[#323E39]"
+                        />
+                      )}
+                      <span className="relative z-10">{f.label}</span>
+                    </motion.button>
+                  );
+                })}
               </div>
             </div>
           </motion.div>
