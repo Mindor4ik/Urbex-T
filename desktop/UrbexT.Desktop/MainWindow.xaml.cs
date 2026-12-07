@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     private readonly TileCacheService _tiles;
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private string _activeTab = "map";
+    private bool _isRailCollapsed = true;
+    private bool? _lastSidebarCollapseSetting;
 
     public MainWindow()
     {
@@ -92,6 +94,18 @@ public partial class MainWindow : Window
         TacticalMotion.AnimationsEnabled = settings.MapLoadAnimationEnabled;
         ApplyUiScale(settings.UiScalePercent, animate: TacticalMotion.AnimationsEnabled);
 
+        if (_lastSidebarCollapseSetting != settings.SidebarCollapseEnabled)
+        {
+            var hadPrevious = _lastSidebarCollapseSetting.HasValue;
+            _lastSidebarCollapseSetting = settings.SidebarCollapseEnabled;
+            _isRailCollapsed = settings.SidebarCollapseEnabled;
+            ApplyRailState(_isRailCollapsed, settings.SidebarCollapseEnabled, animate: hadPrevious && TacticalMotion.AnimationsEnabled);
+        }
+        else
+        {
+            ApplyRailState(_isRailCollapsed && settings.SidebarCollapseEnabled, settings.SidebarCollapseEnabled, animate: false);
+        }
+
         RailWorkspaceName.Text = active.Meta.Name;
         NavCommsBtn.Visibility = (settings.MeshEnabled || settings.RadioChannelsTabEnabled)
             ? Visibility.Visible
@@ -104,6 +118,61 @@ public partial class MainWindow : Window
         CommsView.BindState(settings, active.Payload.Profile, active.Payload.MeshMessages);
         ProfileView.BindState(active.Payload.Profile);
         SettingsView.BindState(_store, _tiles);
+    }
+
+    private void OnToggleRailCollapseClick(object sender, RoutedEventArgs e)
+    {
+        var settings = _store.ActiveWorkspace.Payload.Settings;
+        if (!settings.SidebarCollapseEnabled) return;
+        _isRailCollapsed = !_isRailCollapsed;
+        ApplyRailState(_isRailCollapsed, settings.SidebarCollapseEnabled, animate: TacticalMotion.AnimationsEnabled);
+    }
+
+    private void ApplyRailState(bool collapsed, bool collapseSettingEnabled, bool animate)
+    {
+        var targetWidth = collapsed ? 68.0 : 216.0;
+        if (!animate)
+        {
+            RailBorder.BeginAnimation(WidthProperty, null);
+            RailBorder.Width = targetWidth;
+        }
+        else
+        {
+            RailBorder.BeginAnimation(
+                WidthProperty,
+                new DoubleAnimation(targetWidth, TimeSpan.FromMilliseconds(180))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                });
+        }
+
+        RailBorder.Padding = collapsed ? new Thickness(8, 14, 8, 14) : new Thickness(12, 14, 12, 14);
+        RailCollapsedHeader.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
+        RailExpandedHeader.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        NavCollapseExpandedBtn.Visibility = collapseSettingEnabled ? Visibility.Visible : Visibility.Collapsed;
+
+        (Button Btn, string Icon, string Full)[] navButtons =
+        [
+            (NavMapBtn, "🗺", "🗺  КАРТА"),
+            (NavObjectsBtn, "▣", "▣  ОБЪЕКТЫ"),
+            (NavBaseBtn, "▤", "▤  БАЗА ЗНАНИЙ"),
+            (NavArchiveBtn, "◫", "◫  АРХИВ"),
+            (NavCommsBtn, "◎", "◎  СВЯЗЬ / РАДИО"),
+            (NavProfileBtn, "◈", "◈  ПРОФИЛЬ"),
+            (NavSettingsBtn, "⚙", "⚙  НАСТРОЙКИ"),
+        ];
+
+        foreach (var (btn, icon, full) in navButtons)
+        {
+            btn.Content = collapsed ? icon : full;
+            btn.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            btn.Padding = collapsed ? new Thickness(0, 10, 0, 10) : new Thickness(12, 10, 12, 10);
+            btn.FontSize = collapsed ? 16 : 12.5;
+        }
+
+        QuickAddPointBtn.Content = collapsed ? "+" : "+ Точка";
+        QuickAddPointBtn.Padding = collapsed ? new Thickness(0, 8, 0, 8) : new Thickness(12, 7, 12, 7);
+        QuickAddPointBtn.FontSize = collapsed ? 15 : 12.5;
     }
 
     private void ApplyUiScale(int scalePercent, bool animate)

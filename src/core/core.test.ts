@@ -963,6 +963,7 @@ test('urbexdb: imports real Android Тюменьv2.urbexdb export and legacy cro
     assert.equal(res.bundle.payload.settings.mapLayer, 'satellite');
     assert.equal(res.bundle.payload.settings.defaultObjectsView, 'cards');
     assert.equal(res.bundle.payload.settings.mapLoadAnimationEnabled, true);
+    assert.equal(res.bundle.payload.settings.sidebarCollapseEnabled, true);
   }
 
   // Older/other-version database with outdated checksum, v2.1.0 manifest, nulls, and omitted tables

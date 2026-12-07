@@ -470,6 +470,7 @@ export function parseAndVerifyUrbexDb(raw: string): ParseUrbexDbResult {
           pdaOrientation: normalizePdaOrientation(rawSettings.pdaOrientation),
           radioChannelsTabEnabled: rawSettings.radioChannelsTabEnabled ?? false,
           mapLoadAnimationEnabled: rawSettings.mapLoadAnimationEnabled ?? true,
+          sidebarCollapseEnabled: rawSettings.sidebarCollapseEnabled ?? true,
           editorEnabled: rawSettings.editorEnabled ?? false,
           radioChannels:
             Array.isArray(rawSettings.radioChannels) && rawSettings.radioChannels.length > 0

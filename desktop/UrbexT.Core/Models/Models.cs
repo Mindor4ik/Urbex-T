@@ -478,6 +478,9 @@ public sealed class AppSettings
     [JsonPropertyName("uiScalePercent")]
     public int UiScalePercent { get; set; } = 100;
 
+    [JsonPropertyName("sidebarCollapseEnabled")]
+    public bool SidebarCollapseEnabled { get; set; } = true;
+
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
 }

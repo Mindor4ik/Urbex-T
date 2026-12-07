@@ -1145,7 +1145,7 @@ export default function MapView({
     <section
       aria-label="Спутниковая карта сектора"
       data-map-loading={isMapLoadingOverlayVisible ? 'true' : 'false'}
-      className="relative flex-1 w-full h-full min-h-[calc(100dvh-3rem)] [@media(orientation:landscape)_and_(min-width:560px)_and_(max-width:1023px)]:min-h-[calc(100dvh-2.5rem)] lg:min-h-[calc(100dvh-3.5rem)] bg-[#0A0D0C] overflow-clip select-none"
+      className="relative flex-1 w-full h-full min-h-[calc(100dvh-3rem)] [@media(orientation:landscape)_and_(min-width:560px)_and_(max-width:1023px)]:min-h-[calc(100dvh-2.5rem)] lg:min-h-dvh bg-[#0A0D0C] overflow-clip select-none"
     >
       {/* Full-bleed Canvas Viewport */}
       <div ref={containerRef} className="absolute inset-0">

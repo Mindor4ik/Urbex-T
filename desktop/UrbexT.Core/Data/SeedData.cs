@@ -82,6 +82,7 @@ public static class SeedData
                     },
                 ],
                 UiScalePercent = 100,
+                SidebarCollapseEnabled = true,
                 UpdatedAt = now - 3_600_000,
             },
             Objects =

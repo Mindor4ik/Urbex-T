@@ -13,12 +13,12 @@
             <ScaleTransform x:Name="UiScaleTransform" ScaleX="1" ScaleY="1"/>
         </Grid.LayoutTransform>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="210"/>
+            <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Left Navigation Rail -->
-        <Border Grid.Column="0" Background="#101513" BorderBrush="#252E2A" BorderThickness="0,0,1,0" Padding="12,14">
+        <!-- Single Left Navigation Rail (collapsible to icons by default) -->
+        <Border x:Name="RailBorder" Grid.Column="0" Width="68" Background="#101513" BorderBrush="#252E2A" BorderThickness="0,0,1,0" Padding="8,14">
             <Border.Effect>
                 <DropShadowEffect Color="#5B9D72" BlurRadius="22" ShadowDepth="0" Opacity="0.1"/>
             </Border.Effect>
@@ -29,37 +29,52 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- Brand header -->
-                <StackPanel Grid.Row="0" Margin="4,0,4,18">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                        <Image Source="pack://application:,,,/Assets/icon.png" Width="28" Height="28" Margin="0,0,10,0"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="URBEX-T" FontWeight="Bold" FontSize="15" Foreground="#E6EBE8"/>
-                            <TextBlock Text="NATIVE WINDOWS PDA" FontSize="9.5" Foreground="#6DB386" FontFamily="Consolas"/>
-                        </StackPanel>
+                <!-- Brand header (compact icon-only vs expanded) -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,14">
+                    <StackPanel x:Name="RailCollapsedHeader" HorizontalAlignment="Center" Visibility="Visible">
+                        <Image Source="pack://application:,,,/Assets/icon.png" Width="28" Height="28" Margin="0,0,0,8" ToolTip="Urbex-T — Native Windows PDA"/>
+                        <Button x:Name="NavCollapseCompactBtn" Content="»" Width="46" Height="32" Padding="0" Style="{StaticResource TacticalButton}"
+                                ToolTip="Развернуть боковую панель" Click="OnToggleRailCollapseClick"/>
                     </StackPanel>
-                    <Border Background="#161C19" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,6">
-                        <StackPanel>
-                            <TextBlock x:Name="RailWorkspaceName" Text="Основной сектор" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock x:Name="RailClockText" Text="00:00" FontFamily="Consolas" FontSize="11" Foreground="#6B7771"/>
-                        </StackPanel>
-                    </Border>
+
+                    <StackPanel x:Name="RailExpandedHeader" Margin="4,0,4,4" Visibility="Collapsed">
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Image Source="pack://application:,,,/Assets/icon.png" Width="28" Height="28" Margin="0,0,10,0"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="URBEX-T" FontWeight="Bold" FontSize="15" Foreground="#E6EBE8"/>
+                                <TextBlock Text="NATIVE WINDOWS PDA" FontSize="9.5" Foreground="#6DB386" FontFamily="Consolas"/>
+                            </StackPanel>
+                            <Button x:Name="NavCollapseExpandedBtn" Grid.Column="2" Content="«" Width="28" Height="28" Padding="0" Style="{StaticResource TacticalButton}"
+                                    ToolTip="Свернуть боковую панель до иконок" Click="OnToggleRailCollapseClick"/>
+                        </Grid>
+                        <Border x:Name="RailWorkspaceCard" Background="#161C19" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                            <StackPanel>
+                                <TextBlock x:Name="RailWorkspaceName" Text="Основной сектор" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="RailClockText" Text="00:00" FontFamily="Consolas" FontSize="11" Foreground="#6B7771"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- Primary navigation buttons -->
                 <StackPanel Grid.Row="1">
-                    <Button x:Name="NavMapBtn" Content="🗺  КАРТА" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="map"/>
-                    <Button x:Name="NavObjectsBtn" Content="▣  ОБЪЕКТЫ" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="objects"/>
-                    <Button x:Name="NavBaseBtn" Content="▤  БАЗА ЗНАНИЙ" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="base"/>
-                    <Button x:Name="NavArchiveBtn" Content="◫  АРХИВ" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="archive"/>
-                    <Button x:Name="NavCommsBtn" Content="◎  СВЯЗЬ / РАДИО" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="comms"/>
+                    <Button x:Name="NavMapBtn" Content="🗺" ToolTip="Карта" Style="{StaticResource NavButton}" HorizontalContentAlignment="Center" Padding="0,10" FontSize="16" Margin="0,0,0,4" Click="OnNavClick" Tag="map"/>
+                    <Button x:Name="NavObjectsBtn" Content="▣" ToolTip="Объекты" Style="{StaticResource NavButton}" HorizontalContentAlignment="Center" Padding="0,10" FontSize="16" Margin="0,0,0,4" Click="OnNavClick" Tag="objects"/>
+                    <Button x:Name="NavBaseBtn" Content="▤" ToolTip="База знаний" Style="{StaticResource NavButton}" HorizontalContentAlignment="Center" Padding="0,10" FontSize="16" Margin="0,0,0,4" Click="OnNavClick" Tag="base"/>
+                    <Button x:Name="NavArchiveBtn" Content="◫" ToolTip="Архив" Style="{StaticResource NavButton}" HorizontalContentAlignment="Center" Padding="0,10" FontSize="16" Margin="0,0,0,4" Click="OnNavClick" Tag="archive"/>
+                    <Button x:Name="NavCommsBtn" Content="◎" ToolTip="Связь / Радио" Style="{StaticResource NavButton}" HorizontalContentAlignment="Center" Padding="0,10" FontSize="16" Margin="0,0,0,4" Click="OnNavClick" Tag="comms"/>
                 </StackPanel>
 
                 <!-- Bottom system navigation -->
                 <StackPanel Grid.Row="2">
-                    <Button Content="+ Точка" Style="{StaticResource PrimaryButton}" Margin="0,0,0,10" Click="OnQuickAddPointClick"/>
-                    <Button x:Name="NavProfileBtn" Content="◈  ПРОФИЛЬ" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="profile"/>
-                    <Button x:Name="NavSettingsBtn" Content="⚙  НАСТРОЙКИ" Style="{StaticResource NavButton}" Click="OnNavClick" Tag="settings"/>
+                    <Button x:Name="QuickAddPointBtn" Content="+" ToolTip="Добавить точку" Style="{StaticResource PrimaryButton}" Padding="0,8" FontSize="15" Margin="0,0,0,10" Click="OnQuickAddPointClick"/>
+                    <Button x:Name="NavProfileBtn" Content="◈" ToolTip="Профиль" Style="{StaticResource NavButton}" HorizontalContentAlignment="Center" Padding="0,10" FontSize="16" Margin="0,0,0,4" Click="OnNavClick" Tag="profile"/>
+                    <Button x:Name="NavSettingsBtn" Content="⚙" ToolTip="Настройки" Style="{StaticResource NavButton}" HorizontalContentAlignment="Center" Padding="0,10" FontSize="16" Click="OnNavClick" Tag="settings"/>
                 </StackPanel>
             </Grid>
         </Border>

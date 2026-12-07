@@ -619,6 +619,7 @@ public static class UrbexDbCodec
             CloudSync = cloudSync,
             OfflineSectors = offlineSectors,
             UiScalePercent = uiScale,
+            SidebarCollapseEnabled = GetBool(el, "sidebarCollapseEnabled") ?? fallback.SidebarCollapseEnabled,
             UpdatedAt = GetLong(el, "updatedAt") ?? now,
         };
     }

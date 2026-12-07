@@ -1085,6 +1085,19 @@ export default function SettingsView({
               />
 
               <SettingToggleRow
+                label="Сворачивать боковую панель до иконок"
+                desc="На ПК оставляет в левом меню только иконки разделов (можно временно развернуть кнопкой в панели)."
+                checked={settings.sidebarCollapseEnabled !== false}
+                onChange={(v) =>
+                  onUpdateSettings({
+                    ...settings,
+                    sidebarCollapseEnabled: v,
+                    updatedAt: Date.now(),
+                  })
+                }
+              />
+
+              <SettingToggleRow
                 label="Включить режим редактора"
                 desc="Открывает кнопки создания, редактирования и удаления объектов, зон, статей и архива."
                 checked={Boolean(settings.editorEnabled)}

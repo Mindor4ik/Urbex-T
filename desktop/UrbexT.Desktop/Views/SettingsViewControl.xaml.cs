@@ -95,6 +95,7 @@ public partial class SettingsViewControl : UserControl
         ShowZonesSwitch.SetCheckedSilently(s.ShowObjectZones);
         ShowLabelsSwitch.SetCheckedSilently(s.ShowObjectLabels);
         ShowGridSwitch.SetCheckedSilently(s.ShowMapGrid);
+        SidebarCollapseSwitch.SetCheckedSilently(s.SidebarCollapseEnabled);
         AnimationsSwitch.SetCheckedSilently(s.MapLoadAnimationEnabled);
         MaskCoordsSwitch.SetCheckedSilently(s.MaskCoordinatesOnScreen);
         ConfirmDeleteSwitch.SetCheckedSilently(s.ConfirmBeforeDelete);
@@ -201,6 +202,7 @@ public partial class SettingsViewControl : UserControl
         s.ShowObjectZones = ShowZonesSwitch.IsChecked;
         s.ShowObjectLabels = ShowLabelsSwitch.IsChecked;
         s.ShowMapGrid = ShowGridSwitch.IsChecked;
+        s.SidebarCollapseEnabled = SidebarCollapseSwitch.IsChecked;
         s.MapLoadAnimationEnabled = AnimationsSwitch.IsChecked;
         s.MaskCoordinatesOnScreen = MaskCoordsSwitch.IsChecked;
         s.ConfirmBeforeDelete = ConfirmDeleteSwitch.IsChecked;

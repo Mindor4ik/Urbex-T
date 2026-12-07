@@ -74,6 +74,7 @@ var tests = new List<(string Name, Action Run)>
         AssertEqual(res.Bundle!.Payload.Objects.Count, seed.Objects.Count, "Object count");
         AssertEqual(res.Bundle!.Payload.Settings.OfflineSectors[0].CachedAt, seed.Settings.OfflineSectors[0].CachedAt, "OfflineSectors timestamp preserved");
         AssertEqual(res.Bundle!.Payload.Settings.UiScalePercent, 100, "UiScalePercent roundtrip");
+        AssertEqual(res.Bundle!.Payload.Settings.SidebarCollapseEnabled, true, "SidebarCollapseEnabled roundtrip");
     }),
 
     ("UrbexDbCodec: tolerates cross-version checksums, comments & Android fields", () =>

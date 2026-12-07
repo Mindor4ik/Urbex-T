@@ -846,6 +846,7 @@ export default function App() {
         }
         pdaModeEnabled={pdaModeEnabled}
         pdaOrientation={pdaOrientation}
+        sidebarCollapseEnabled={data.settings.sidebarCollapseEnabled !== false}
         hapticFeedback={data.settings.hapticFeedback !== false}
         isFullscreen={isFullscreen}
         onToggleFullscreen={handleToggleFullscreen}

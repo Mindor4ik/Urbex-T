@@ -66,6 +66,7 @@ export function createSeedPayload(): UrbexDbPayload {
     maskCoordinatesOnScreen: false,
     pdaModeEnabled: false,
     pdaOrientation: 'portrait',
+    sidebarCollapseEnabled: true,
     editorEnabled: false,
     radioChannels: createDefaultRadioChannels(now - 3_600_000),
     cloudSync: { ...DEFAULT_CLOUD_SYNC_CONFIG },

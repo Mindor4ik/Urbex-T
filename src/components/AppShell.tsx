@@ -5,6 +5,9 @@ import {
   ArrowLeft,
   BookOpen,
   Building2,
+  ChevronsLeft,
+  ChevronsRight,
+  Compass,
   LayoutGrid,
   Map as MapIcon,
   Maximize2,
@@ -27,6 +30,7 @@ interface AppShellProps {
   hideQuickAddPoint?: boolean;
   pdaModeEnabled?: boolean;
   pdaOrientation?: PdaOrientation;
+  sidebarCollapseEnabled?: boolean;
   hapticFeedback?: boolean;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -64,6 +68,7 @@ export function AppShell({
   hideQuickAddPoint = false,
   pdaModeEnabled = false,
   pdaOrientation = 'portrait',
+  sidebarCollapseEnabled = true,
   hapticFeedback = true,
   isFullscreen = false,
   onToggleFullscreen,
@@ -84,6 +89,11 @@ export function AppShell({
       ? window.matchMedia('(max-width: 1023px) and (orientation: landscape) and (min-width: 560px)').matches
       : false
   );
+  const [sidebarExpanded, setSidebarExpanded] = useState(!sidebarCollapseEnabled);
+
+  useEffect(() => {
+    setSidebarExpanded(!sidebarCollapseEnabled);
+  }, [sidebarCollapseEnabled]);
 
   useEffect(() => {
     const desktopMq = window.matchMedia('(min-width: 1024px)');
@@ -141,6 +151,7 @@ export function AppShell({
   };
 
   const isRailLayout = isDesktop || isLandscapeMobile;
+  const isSidebarCollapsed = isDesktop && sidebarCollapseEnabled && !sidebarExpanded;
   const commsVisible = meshEnabled || radioChannelsTabEnabled;
   const visibleDesktopPrimary = [
     ...PRIMARY_NAV.filter((item) => item.id !== 'mesh' || commsVisible),
@@ -172,116 +183,82 @@ export function AppShell({
       data-pda-mode={pdaModeEnabled ? 'on' : 'off'}
       data-pda-orientation={pdaOrientation}
     >
-      {/* Strict 3-Zone Top Bar (compact height in Landscape phone PDA mode) */}
-      <motion.header
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: EASE_OUT_TACTICAL }}
-        className={`sticky top-0 z-30 bg-[#0C0F0E]/95 backdrop-blur-sm border-b border-[#252E2A] px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-5 ${
-          isLandscapeMobile ? 'h-10' : 'h-12 sm:h-14'
-        }`}
-      >
-        {/* Zone 1: Single-element brand wordmark */}
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.97 }}
-          onClick={() => handleNavigate('map')}
-          className="text-base sm:text-lg font-bold tracking-tight text-[#E6EBE8] whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9D72] rounded"
+      {/* Mobile/Tablet Top Bar ONLY (< 1024px); Desktop uses single left rail with zero top bar or top border */}
+      {!isDesktop && (
+        <motion.header
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: EASE_OUT_TACTICAL }}
+          className={`sticky top-0 z-30 bg-[#0C0F0E]/95 backdrop-blur-sm border-b border-[#252E2A] px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-5 ${
+            isLandscapeMobile ? 'h-10' : 'h-12 sm:h-14'
+          }`}
         >
-          Urbex-T
-        </motion.button>
+          {/* Zone 1: Single-element brand wordmark */}
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.97 }}
+            onClick={() => handleNavigate('map')}
+            className="text-base sm:text-lg font-bold tracking-tight text-[#E6EBE8] whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9D72] rounded"
+          >
+            Urbex-T
+          </motion.button>
 
-        {/* Zone 2: Concise single-line text nav links (Desktop >= 1024px) */}
-        <nav
-          aria-label="Основные разделы PDA"
-          className="hidden lg:flex items-center gap-6"
-        >
-          <AnimatePresence initial={false}>
-            {visibleDesktopPrimary.map((item) => {
-              const active = activeModule === item.id;
-              return (
-                <motion.button
-                  key={item.id}
-                  initial={item.id === 'mesh' || item.id === 'apps' ? { opacity: 0, width: 0 } : false}
-                  animate={{ opacity: 1, width: 'auto' }}
-                  exit={{ opacity: 0, width: 0 }}
-                  transition={{ duration: 0.16, ease: 'easeOut' }}
-                  type="button"
-                  onClick={() => handleNavigate(item.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`relative py-1.5 text-sm font-medium whitespace-nowrap shrink-0 overflow-hidden transition-colors ${
-                    active ? 'text-[#E6EBE8]' : 'text-[#98A49E] hover:text-[#E6EBE8]'
-                  }`}
-                >
-                  {item.label}
-                  {active && (
-                    <motion.span
-                      layoutId="top-nav-indicator"
-                      transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                      className="absolute left-0 right-0 bottom-0 h-0.5 bg-[#5B9D72] rounded-full"
-                    />
-                  )}
-                </motion.button>
-              );
-            })}
-          </AnimatePresence>
-        </nav>
+          {/* Zone 2: Live PDA Telemetry (when enabled) + Primary +Точка Action */}
+          <div className="flex items-center gap-2 shrink-0">
+            {pdaModeEnabled && (
+              <div
+                data-testid="pda-topbar-telemetry"
+                className={`flex items-center gap-1.5 rounded-lg bg-[#131816] border border-[#252E2A] shadow-[0_0_12px_rgba(109,179,134,0.14)] text-[11px] font-mono tabular-nums text-[#98A49E] ${
+                  isLandscapeMobile ? 'px-2 py-0.5' : 'px-2.5 py-1'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#6DB386]" aria-hidden="true" />
+                <span className="text-[#E6EBE8] font-medium">{clockText}</span>
+                {batteryPct !== null && (
+                  <>
+                    <span className="text-[#6B7771]" aria-hidden="true">·</span>
+                    <span className="text-[#6DB386]">{batteryPct}%</span>
+                  </>
+                )}
+                <span className="hidden sm:inline text-[#6B7771]" aria-hidden="true">·</span>
+                <span className="hidden sm:inline text-[#DF9E43]">
+                  {PDA_ORIENTATION_LABELS[pdaOrientation]}
+                </span>
+                {onToggleFullscreen && (
+                  <button
+                    type="button"
+                    onClick={onToggleFullscreen}
+                    aria-label={isFullscreen ? 'Выйти из полноэкранного режима PDA' : 'Развернуть PDA на весь экран'}
+                    className="ml-0.5 p-0.5 sm:p-1 rounded hover:bg-[#1A201E] text-[#98A49E] hover:text-[#E6EBE8] transition-colors"
+                  >
+                    {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+              </div>
+            )}
 
-        {/* Zone 3: Live PDA Telemetry (when enabled) + Primary +Точка Action */}
-        <div className="flex items-center gap-2 shrink-0">
-          {pdaModeEnabled && (
-            <div
-              data-testid="pda-topbar-telemetry"
-              className={`flex items-center gap-1.5 rounded-lg bg-[#131816] border border-[#252E2A] shadow-[0_0_12px_rgba(109,179,134,0.14)] text-[11px] font-mono tabular-nums text-[#98A49E] ${
-                isLandscapeMobile ? 'px-2 py-0.5' : 'px-2.5 py-1'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#6DB386]" aria-hidden="true" />
-              <span className="text-[#E6EBE8] font-medium">{clockText}</span>
-              {batteryPct !== null && (
-                <>
-                  <span className="text-[#6B7771]" aria-hidden="true">·</span>
-                  <span className="text-[#6DB386]">{batteryPct}%</span>
-                </>
-              )}
-              <span className="hidden sm:inline text-[#6B7771]" aria-hidden="true">·</span>
-              <span className="hidden sm:inline text-[#DF9E43]">
-                {PDA_ORIENTATION_LABELS[pdaOrientation]}
-              </span>
-              {onToggleFullscreen && (
-                <button
-                  type="button"
-                  onClick={onToggleFullscreen}
-                  aria-label={isFullscreen ? 'Выйти из полноэкранного режима PDA' : 'Развернуть PDA на весь экран'}
-                  className="ml-0.5 p-0.5 sm:p-1 rounded hover:bg-[#1A201E] text-[#98A49E] hover:text-[#E6EBE8] transition-colors"
-                >
-                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                </button>
-              )}
-            </div>
-          )}
-
-          {editorEnabled && !hideQuickAddPoint && (
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={onQuickAddPoint}
-              className={`${
-                isLandscapeMobile ? 'min-h-[30px] px-2.5 py-0.5' : 'min-h-[38px] sm:min-h-[40px] px-3.5 py-1.5'
-              } rounded-lg bg-[#5B9D72] text-[#0C0F0E] text-xs sm:text-sm font-semibold hover:bg-[#6DB386] transition-colors flex items-center gap-1 whitespace-nowrap shrink-0`}
-            >
-              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>Точка</span>
-            </motion.button>
-          )}
-        </div>
+            {editorEnabled && !hideQuickAddPoint && (
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={onQuickAddPoint}
+                className={`${
+                  isLandscapeMobile ? 'min-h-[30px] px-2.5 py-0.5' : 'min-h-[38px] sm:min-h-[40px] px-3.5 py-1.5'
+                } rounded-lg bg-[#5B9D72] text-[#0C0F0E] text-xs sm:text-sm font-semibold hover:bg-[#6DB386] transition-colors flex items-center gap-1 whitespace-nowrap shrink-0`}
+              >
+                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span>Точка</span>
+              </motion.button>
+            )}
+          </div>
         </motion.header>
+      )}
 
       {/* Main PDA Workspace */}
       <div
         className={`flex-1 flex w-full ${
-          fullBleed ? 'max-w-none' : 'max-w-[1440px] mx-auto'
+          fullBleed || isDesktop ? 'max-w-none' : 'max-w-[1440px] mx-auto'
         }`}
       >
         {/* Slim Tactical Landscape Rail (Phone Landscape < 1024px) */}
@@ -353,31 +330,183 @@ export function AppShell({
           </motion.aside>
         )}
 
-        {/* Full Desktop Left Module Rail (>= 1024px) */}
+        {/* Single Desktop Left Module Rail (>= 1024px) — collapsible to icons */}
         {isDesktop && (
           <motion.aside
-            initial={{ opacity: 0, x: -16 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.28, delay: 0.04, ease: EASE_OUT_TACTICAL }}
+            initial={{ opacity: 0, x: -16, width: isSidebarCollapsed ? 68 : 224 }}
+            animate={{ opacity: 1, x: 0, width: isSidebarCollapsed ? 68 : 224 }}
+            transition={{ duration: 0.22, ease: EASE_OUT_TACTICAL }}
             aria-label="Модули терминала"
-            className="flex w-52 lg:w-56 shrink-0 sticky top-14 max-h-[calc(100vh-3.5rem)] overflow-y-auto flex-col justify-between gap-3 border-r border-[#252E2A] p-3 bg-[#0C0F0E]"
+            data-testid="desktop-left-rail"
+            data-collapsed={isSidebarCollapsed ? 'true' : 'false'}
+            className={`shrink-0 sticky top-0 h-dvh overflow-x-hidden overflow-y-auto flex flex-col justify-between gap-2 border-r border-[#252E2A] bg-[#0C0F0E] ${
+              isSidebarCollapsed ? 'p-2' : 'p-3'
+            }`}
           >
-            <div className="space-y-1">
-              <AnimatePresence initial={false}>
-                {visibleDesktopPrimary.map((item) => {
+            <div className="space-y-2">
+              {/* Brand header + Collapse toggle strictly inside the left rail */}
+              <div
+                className={`flex ${
+                  isSidebarCollapsed
+                    ? 'flex-col items-center gap-1.5 pb-2 border-b border-[#252E2A]'
+                    : 'items-center justify-between gap-2 px-1 pb-2.5 border-b border-[#252E2A]'
+                }`}
+              >
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => handleNavigate('map')}
+                  title="Urbex-T — На карту"
+                  aria-label="Urbex-T — На карту"
+                  className={
+                    isSidebarCollapsed
+                      ? 'w-11 h-10 rounded-lg bg-[#131816] border border-[#252E2A] hover:border-[#5B9D72] flex items-center justify-center transition-colors'
+                      : 'flex items-center gap-2 text-left min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9D72]'
+                  }
+                >
+                  <span className="w-7 h-7 rounded-md bg-[#1D3126] border border-[#5B9D72]/50 flex items-center justify-center shrink-0">
+                    <Compass className="w-4 h-4 text-[#6DB386]" />
+                  </span>
+                  {!isSidebarCollapsed && (
+                    <span className="text-base font-bold tracking-tight text-[#E6EBE8] whitespace-nowrap truncate">
+                      Urbex-T
+                    </span>
+                  )}
+                </motion.button>
+
+                {sidebarCollapseEnabled && (
+                  <button
+                    type="button"
+                    data-testid="sidebar-collapse-toggle"
+                    onClick={() => setSidebarExpanded((prev) => !prev)}
+                    title={isSidebarCollapsed ? 'Развернуть боковую панель' : 'Свернуть боковую панель до иконок'}
+                    aria-label={isSidebarCollapsed ? 'Развернуть боковую панель' : 'Свернуть боковую панель до иконок'}
+                    className={`${
+                      isSidebarCollapsed ? 'w-11 h-8' : 'w-8 h-8'
+                    } rounded-lg border border-[#252E2A] bg-[#131816] text-[#98A49E] hover:text-[#E6EBE8] hover:border-[#5B9D72] flex items-center justify-center transition-colors shrink-0`}
+                  >
+                    {isSidebarCollapsed ? (
+                      <ChevronsRight className="w-4 h-4" />
+                    ) : (
+                      <ChevronsLeft className="w-4 h-4" />
+                    )}
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <AnimatePresence initial={false}>
+                  {visibleDesktopPrimary.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeModule === item.id;
+                    return (
+                      <motion.button
+                        key={item.id}
+                        initial={item.id === 'mesh' || item.id === 'apps' ? { opacity: 0, height: 0, marginBottom: 0 } : false}
+                        animate={{ opacity: 1, height: 'auto', marginBottom: 4 }}
+                        exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+                        transition={{ duration: 0.18, ease: 'easeOut' }}
+                        type="button"
+                        onClick={() => handleNavigate(item.id)}
+                        aria-current={active ? 'page' : undefined}
+                        aria-label={item.label}
+                        title={item.label}
+                        className={`relative w-full min-h-[42px] rounded-lg flex items-center overflow-hidden transition-colors ${
+                          isSidebarCollapsed ? 'justify-center px-0 py-2' : 'justify-between gap-2 px-3 py-2 text-left'
+                        } ${
+                          active
+                            ? 'text-[#E6EBE8] border border-[#323E39]'
+                            : 'text-[#98A49E] border border-transparent hover:text-[#E6EBE8] hover:bg-[#131816]'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="rail-active-bg"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            className="absolute inset-0 bg-[#1A201E] shadow-[0_0_14px_rgba(91,157,114,0.18)] -z-0 rounded-lg"
+                          />
+                        )}
+                        <span className={`relative z-10 flex items-center shrink-0 ${isSidebarCollapsed ? '' : 'gap-2'}`}>
+                          <Icon
+                            className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-[#5B9D72]' : 'text-[#6B7771]'}`}
+                          />
+                          {!isSidebarCollapsed && (
+                            <span className="text-xs font-semibold tracking-wide whitespace-nowrap">
+                              {item.label}
+                            </span>
+                          )}
+                        </span>
+                        {!isSidebarCollapsed && (
+                          <span className="relative z-10 text-xs text-[#6B7771] truncate">{item.subtitle}</span>
+                        )}
+                      </motion.button>
+                    );
+                  })}
+                </AnimatePresence>
+              </div>
+            </div>
+
+            <div className="pt-2.5 border-t border-[#252E2A] space-y-1.5">
+              {editorEnabled && !hideQuickAddPoint && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={onQuickAddPoint}
+                  aria-label="Добавить точку"
+                  title="Добавить точку"
+                  className={`w-full min-h-[40px] rounded-lg bg-[#5B9D72] text-[#0C0F0E] text-xs font-semibold hover:bg-[#6DB386] transition-colors flex items-center justify-center ${
+                    isSidebarCollapsed ? 'px-0' : 'px-3 gap-1.5'
+                  }`}
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  {!isSidebarCollapsed && <span>Точка</span>}
+                </motion.button>
+              )}
+
+              {pdaModeEnabled && (
+                <div
+                  data-testid="pda-topbar-telemetry"
+                  className={`rounded-lg bg-[#131816] border border-[#252E2A] text-[11px] font-mono tabular-nums text-[#98A49E] flex items-center ${
+                    isSidebarCollapsed ? 'flex-col gap-1 py-1.5 px-1' : 'justify-between gap-1.5 px-2.5 py-1.5'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#6DB386]" aria-hidden="true" />
+                    <span className="text-[#E6EBE8] font-medium">{clockText}</span>
+                    {!isSidebarCollapsed && batteryPct !== null && (
+                      <span className="text-[#6DB386]">· {batteryPct}%</span>
+                    )}
+                  </div>
+                  {onToggleFullscreen && (
+                    <button
+                      type="button"
+                      onClick={onToggleFullscreen}
+                      title={isFullscreen ? 'Выйти из полноэкранного режима PDA' : 'Развернуть PDA на весь экран'}
+                      aria-label={isFullscreen ? 'Выйти из полноэкранного режима PDA' : 'Развернуть PDA на весь экран'}
+                      className="p-1 rounded hover:bg-[#1A201E] text-[#98A49E] hover:text-[#E6EBE8] transition-colors"
+                    >
+                      {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                {SECONDARY_NAV.map((item) => {
                   const Icon = item.icon;
                   const active = activeModule === item.id;
                   return (
-                    <motion.button
+                    <button
                       key={item.id}
-                      initial={item.id === 'mesh' || item.id === 'apps' ? { opacity: 0, height: 0, marginBottom: 0 } : false}
-                      animate={{ opacity: 1, height: 'auto', marginBottom: 4 }}
-                      exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                      transition={{ duration: 0.18, ease: 'easeOut' }}
                       type="button"
                       onClick={() => handleNavigate(item.id)}
                       aria-current={active ? 'page' : undefined}
-                      className={`relative w-full min-h-[40px] lg:min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-left overflow-hidden transition-colors ${
+                      aria-label={item.label}
+                      title={item.label}
+                      className={`relative w-full min-h-[42px] rounded-lg flex items-center overflow-hidden transition-colors ${
+                        isSidebarCollapsed ? 'justify-center px-0 py-2' : 'justify-between gap-2 px-3 py-2 text-left'
+                      } ${
                         active
                           ? 'text-[#E6EBE8] border border-[#323E39]'
                           : 'text-[#98A49E] border border-transparent hover:text-[#E6EBE8] hover:bg-[#131816]'
@@ -387,59 +516,26 @@ export function AppShell({
                         <motion.span
                           layoutId="rail-active-bg"
                           transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 bg-[#1A201E] shadow-[0_0_14px_rgba(91,157,114,0.18)] -z-0 rounded-lg"
+                          className="absolute inset-0 bg-[#1A201E] shadow-[0_0_14px_rgba(223,158,67,0.18)] -z-0 rounded-lg"
                         />
                       )}
-                      <span className="relative z-10 flex items-center gap-2 shrink-0">
+                      <span className={`relative z-10 flex items-center shrink-0 ${isSidebarCollapsed ? '' : 'gap-2'}`}>
                         <Icon
-                          className={`w-4 h-4 shrink-0 ${active ? 'text-[#5B9D72]' : 'text-[#6B7771]'}`}
+                          className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-[#D39239]' : 'text-[#6B7771]'}`}
                         />
-                        <span className="text-xs font-semibold tracking-wide">
-                          {item.label}
-                        </span>
+                        {!isSidebarCollapsed && (
+                          <span className="text-xs font-semibold tracking-wide whitespace-nowrap">
+                            {item.label}
+                          </span>
+                        )}
                       </span>
-                      <span className="relative z-10 text-xs text-[#6B7771] truncate">{item.subtitle}</span>
-                    </motion.button>
+                      {!isSidebarCollapsed && (
+                        <span className="relative z-10 text-xs text-[#6B7771] truncate">{item.subtitle}</span>
+                      )}
+                    </button>
                   );
                 })}
-              </AnimatePresence>
-            </div>
-
-            <div className="pt-3 border-t border-[#252E2A] space-y-1">
-              {SECONDARY_NAV.map((item) => {
-                const Icon = item.icon;
-                const active = activeModule === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavigate(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`relative w-full min-h-[40px] lg:min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-left overflow-hidden transition-colors ${
-                      active
-                        ? 'text-[#E6EBE8] border border-[#323E39]'
-                        : 'text-[#98A49E] border border-transparent hover:text-[#E6EBE8] hover:bg-[#131816]'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="rail-active-bg"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 bg-[#1A201E] shadow-[0_0_14px_rgba(223,158,67,0.18)] -z-0 rounded-lg"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-2 shrink-0">
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${active ? 'text-[#D39239]' : 'text-[#6B7771]'}`}
-                      />
-                      <span className="text-xs font-semibold tracking-wide">
-                        {item.label}
-                      </span>
-                    </span>
-                    <span className="relative z-10 text-xs text-[#6B7771] truncate">{item.subtitle}</span>
-                  </button>
-                );
-              })}
+              </div>
             </div>
           </motion.aside>
         )}

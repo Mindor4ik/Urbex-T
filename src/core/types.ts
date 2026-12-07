@@ -422,6 +422,7 @@ export interface AppSettings {
   maskCoordinatesOnScreen?: boolean;
   pdaModeEnabled?: boolean;
   pdaOrientation?: PdaOrientation;
+  sidebarCollapseEnabled?: boolean;
   editorEnabled?: boolean;
   radioChannels?: RadioChannelPreset[];
   cloudSync?: CloudSyncConfig;
