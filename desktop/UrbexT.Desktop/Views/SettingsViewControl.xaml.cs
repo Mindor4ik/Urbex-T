@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using ShapesPath = System.Windows.Shapes.Path;
 using Microsoft.Win32;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Storage;
@@ -15,7 +18,9 @@ namespace UrbexT.Desktop.Views;
 public sealed class WorkspaceRow
 {
     public required string Id { get; init; }
-    public required string DisplayTitle { get; init; }
+    public required string Name { get; init; }
+    public required string BadgeText { get; init; }
+    public required Visibility BadgeVisibility { get; init; }
     public required string Subtitle { get; init; }
 }
 
@@ -24,9 +29,11 @@ public partial class SettingsViewControl : UserControl
     private WorkspaceStore? _store;
     private TileCacheService? _tiles;
     private bool _suppress;
+    private int _activeCategory;
 
     public event Action? StateReloaded;
     public event Action? SettingsUpdated;
+    public event Action? OpenCommsRequested;
 
     public SettingsViewControl()
     {
@@ -58,28 +65,81 @@ public partial class SettingsViewControl : UserControl
         };
         MapLayerBox.DisplayMemberPath = nameof(SelectItem.Label);
         MapLayerBox.SelectedValuePath = nameof(SelectItem.Id);
+
+        PowerProfileBox.ItemsSource = new List<SelectItem>
+        {
+            new("low_power", "Автономный (30 сек)"),
+            new("balanced", "Сбалансированный (10 сек)"),
+            new("high_accuracy", "Точный (3 сек)"),
+        };
+        PowerProfileBox.DisplayMemberPath = nameof(SelectItem.Label);
+        PowerProfileBox.SelectedValuePath = nameof(SelectItem.Id);
+
+        DefaultObjectsViewBox.ItemsSource = new List<SelectItem>
+        {
+            new("cards", "Карточки (подробный вид)"),
+            new("list", "Компактный список"),
+        };
+        DefaultObjectsViewBox.DisplayMemberPath = nameof(SelectItem.Label);
+        DefaultObjectsViewBox.SelectedValuePath = nameof(SelectItem.Id);
+    }
+
+    public void SelectCategory(int index)
+    {
+        _activeCategory = Math.Clamp(index, 0, 3);
+        PanelDatabases.Visibility = _activeCategory == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PanelMapGps.Visibility = _activeCategory == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PanelRadioMesh.Visibility = _activeCategory == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PanelPdaUi.Visibility = _activeCategory == 3 ? Visibility.Visible : Visibility.Collapsed;
+
+        (Button Btn, ShapesPath Icon, int Idx)[] tiles =
+        [
+            (CatDbBtn, CatDbIcon, 0),
+            (CatMapBtn, CatMapIcon, 1),
+            (CatRadioBtn, CatRadioIcon, 2),
+            (CatPdaBtn, CatPdaIcon, 3),
+        ];
+
+        var activeBg = new SolidColorBrush(Color.FromRgb(0x1A, 0x20, 0x1E));
+        var activeBd = new SolidColorBrush(Color.FromRgb(0x5B, 0x9D, 0x72));
+        var activeIcon = new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
+        var idleBg = new SolidColorBrush(Color.FromRgb(0x13, 0x18, 0x16));
+        var idleBd = new SolidColorBrush(Color.FromRgb(0x25, 0x2E, 0x2A));
+        var idleIcon = new SolidColorBrush(Color.FromRgb(0x98, 0xA4, 0x9E));
+
+        foreach (var (btn, icon, idx) in tiles)
+        {
+            var isSel = idx == _activeCategory;
+            btn.Background = isSel ? activeBg : idleBg;
+            btn.BorderBrush = isSel ? activeBd : idleBd;
+            icon.Stroke = isSel ? activeIcon : idleIcon;
+        }
     }
 
     public void PlayEnterAnimation()
     {
-        switch (SettingsTabControl.SelectedIndex)
+        switch (_activeCategory)
         {
             case 0:
-                TacticalMotion.AnimateTileCascade([DbListCard, DbImportCard]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, DbListCard, DbImportCard]);
                 TacticalMotion.AnimateListBoxItems(WorkspacesList, 8.0);
                 break;
             case 1:
-                TacticalMotion.AnimateTileCascade([MapSettingsCard, TileCacheBox]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, MapSettingsCard, TileCacheBox]);
                 break;
             case 2:
-                TacticalMotion.AnimateTileCascade([UiScaleCard, UiSettingsCard]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, RadioSettingsCard]);
+                break;
+            case 3:
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, UiScaleCard, UiSettingsCard]);
                 break;
         }
     }
 
-    private void OnSettingsTabChanged(object sender, SelectionChangedEventArgs e)
+    private void OnCategoryTileClick(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || !ReferenceEquals(e.Source, SettingsTabControl)) return;
+        if (sender is not Button btn || btn.Tag is not string raw || !int.TryParse(raw, out var idx)) return;
+        SelectCategory(idx);
         PlayEnterAnimation();
     }
 
@@ -92,15 +152,27 @@ public partial class SettingsViewControl : UserControl
         var s = store.ActiveWorkspace.Payload.Settings;
         CoordFormatBox.SelectedValue = s.CoordinateFormat;
         MapLayerBox.SelectedValue = s.MapLayer;
+        PowerProfileBox.SelectedValue = s.PowerProfile;
+        DefaultObjectsViewBox.SelectedValue = string.Equals(s.DefaultObjectsView, "list", StringComparison.OrdinalIgnoreCase) ? "list" : "cards";
+        DefaultZoneRadiusBox.Text = s.DefaultZoneRadiusM.ToString(CultureInfo.InvariantCulture);
+        HazardAlertBox.Text = s.HazardProximityAlertM.ToString(CultureInfo.InvariantCulture);
+
+        ShowCompassSwitch.SetCheckedSilently(s.ShowCompassHud);
         ShowZonesSwitch.SetCheckedSilently(s.ShowObjectZones);
         ShowLabelsSwitch.SetCheckedSilently(s.ShowObjectLabels);
         ShowGridSwitch.SetCheckedSilently(s.ShowMapGrid);
-        SidebarCollapseSwitch.SetCheckedSilently(s.SidebarCollapseEnabled);
-        AnimationsSwitch.SetCheckedSilently(s.MapLoadAnimationEnabled);
-        MaskCoordsSwitch.SetCheckedSilently(s.MaskCoordinatesOnScreen);
-        ConfirmDeleteSwitch.SetCheckedSilently(s.ConfirmBeforeDelete);
+        AutoCenterGpsSwitch.SetCheckedSilently(s.AutoCenterGps);
+
         MeshEnabledSwitch.SetCheckedSilently(s.MeshEnabled);
         RadioTabSwitch.SetCheckedSilently(s.RadioChannelsTabEnabled);
+        AutoSyncMeshSwitch.SetCheckedSilently(s.AutoSyncOnMesh);
+
+        SidebarCollapseSwitch.SetCheckedSilently(s.SidebarCollapseEnabled);
+        AnimationsSwitch.SetCheckedSilently(s.MapLoadAnimationEnabled);
+        PdaModeSwitch.SetCheckedSilently(s.PdaModeEnabled);
+        MaskCoordsSwitch.SetCheckedSilently(s.MaskCoordinatesOnScreen);
+        ConfirmDeleteSwitch.SetCheckedSilently(s.ConfirmBeforeDelete);
+        LowMemorySwitch.SetCheckedSilently(s.LowMemoryMode);
 
         var scale = Math.Clamp(s.UiScalePercent, 75, 160);
         UiScaleSlider.Value = scale;
@@ -108,6 +180,7 @@ public partial class SettingsViewControl : UserControl
 
         RefreshWorkspacesList();
         RefreshTileStats();
+        SelectCategory(_activeCategory);
         _suppress = false;
     }
 
@@ -141,11 +214,13 @@ public partial class SettingsViewControl : UserControl
         {
             var isActive = w.Meta.Id == _store.Index.ActiveDbId;
             var isMounted = _store.Index.MountedDbIds.Contains(w.Meta.Id);
-            var tag = isActive ? "[АКТИВНАЯ]" : isMounted ? "[ПОДКЛЮЧЕНА]" : "";
+            var badge = isActive ? "АКТИВНАЯ" : isMounted ? "ПОДКЛЮЧЕНА" : string.Empty;
             return new WorkspaceRow
             {
                 Id = w.Meta.Id,
-                DisplayTitle = $"{w.Meta.Name} {tag}".Trim(),
+                Name = w.Meta.Name,
+                BadgeText = badge,
+                BadgeVisibility = string.IsNullOrEmpty(badge) ? Visibility.Collapsed : Visibility.Visible,
                 Subtitle = $"{w.Meta.RegionLabel} · объектов: {w.Payload.Objects.Count}",
             };
         }).ToList();
@@ -165,6 +240,12 @@ public partial class SettingsViewControl : UserControl
             sw.ToggleFromUser();
             e.Handled = true;
         }
+    }
+
+    private void OnNumericSettingLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_suppress || _store is null) return;
+        ApplyAllSettings();
     }
 
     private void OnUiScaleSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -196,22 +277,52 @@ public partial class SettingsViewControl : UserControl
     private void OnSettingChanged(object sender, RoutedEventArgs e)
     {
         if (_suppress || _store is null) return;
+        ApplyAllSettings();
+    }
+
+    private void ApplyAllSettings()
+    {
+        if (_store is null) return;
         var s = _store.ActiveWorkspace.Payload.Settings;
         s.CoordinateFormat = CoordFormatBox.SelectedValue as string ?? "dd";
         s.MapLayer = MapLayerBox.SelectedValue as string ?? "satellite";
+        var power = PowerProfileBox.SelectedValue as string ?? "balanced";
+        s.PowerProfile = power;
+        s.GpsIntervalMs = power switch
+        {
+            "low_power" => 30_000,
+            "high_accuracy" => 3_000,
+            _ => 10_000,
+        };
+        s.DefaultObjectsView = DefaultObjectsViewBox.SelectedValue as string ?? "cards";
+
+        if (int.TryParse(DefaultZoneRadiusBox.Text.Trim(), out var zr))
+            s.DefaultZoneRadiusM = Math.Clamp(zr, 10, 5000);
+        if (int.TryParse(HazardAlertBox.Text.Trim(), out var ha))
+            s.HazardProximityAlertM = Math.Clamp(ha, 20, 2000);
+
+        s.ShowCompassHud = ShowCompassSwitch.IsChecked;
         s.ShowObjectZones = ShowZonesSwitch.IsChecked;
         s.ShowObjectLabels = ShowLabelsSwitch.IsChecked;
         s.ShowMapGrid = ShowGridSwitch.IsChecked;
-        s.SidebarCollapseEnabled = SidebarCollapseSwitch.IsChecked;
-        s.MapLoadAnimationEnabled = AnimationsSwitch.IsChecked;
-        s.MaskCoordinatesOnScreen = MaskCoordsSwitch.IsChecked;
-        s.ConfirmBeforeDelete = ConfirmDeleteSwitch.IsChecked;
+        s.AutoCenterGps = AutoCenterGpsSwitch.IsChecked;
+
         s.MeshEnabled = MeshEnabledSwitch.IsChecked;
         s.RadioChannelsTabEnabled = RadioTabSwitch.IsChecked;
+        s.AutoSyncOnMesh = AutoSyncMeshSwitch.IsChecked;
+
+        s.SidebarCollapseEnabled = SidebarCollapseSwitch.IsChecked;
+        s.MapLoadAnimationEnabled = AnimationsSwitch.IsChecked;
+        s.PdaModeEnabled = PdaModeSwitch.IsChecked;
+        s.MaskCoordinatesOnScreen = MaskCoordsSwitch.IsChecked;
+        s.ConfirmBeforeDelete = ConfirmDeleteSwitch.IsChecked;
+        s.LowMemoryMode = LowMemorySwitch.IsChecked;
         s.UiScalePercent = Math.Clamp((int)Math.Round(UiScaleSlider.Value), 75, 160);
         s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         SettingsUpdated?.Invoke();
     }
+
+    private void OnOpenCommsClick(object sender, RoutedEventArgs e) => OpenCommsRequested?.Invoke();
 
     private void OnActivateWorkspaceClick(object sender, RoutedEventArgs e)
     {
@@ -247,7 +358,7 @@ public partial class SettingsViewControl : UserControl
         var name = NewDbNameBox.Text.Trim();
         if (string.IsNullOrEmpty(name)) name = $"Сектор {_store.Workspaces.Count + 1}";
         var region = NewDbRegionBox.Text.Trim();
-        _store.CreateWorkspace(name, region);
+        _store.CreateWorkspace(name, string.IsNullOrEmpty(region) ? "Локальный сектор" : region);
         NewDbNameBox.Clear();
         NewDbRegionBox.Clear();
         RefreshWorkspacesList();
@@ -293,7 +404,7 @@ public partial class SettingsViewControl : UserControl
 
         if (asNewDb)
         {
-            var baseName = Path.GetFileNameWithoutExtension(dlg.FileName);
+            var baseName = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName);
             _store.CreateWorkspace(baseName, "Импортированная база", parsed.Bundle.Payload);
             DbStatusText.Text = $"Создана и открыта новая база «{baseName}» ({parsed.Bundle.Payload.Objects.Count} объектов).";
         }

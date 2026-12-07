@@ -1086,7 +1086,7 @@ export default function SettingsView({
 
               <SettingToggleRow
                 label="Сворачивать боковую панель до иконок"
-                desc="На ПК оставляет в левом меню только иконки разделов (можно временно развернуть кнопкой в панели)."
+                desc="В неактивном состоянии меню свернуто до иконок, плавно разворачивается при наведении курсора и сворачивается обратно."
                 checked={settings.sidebarCollapseEnabled !== false}
                 onChange={(v) =>
                   onUpdateSettings({

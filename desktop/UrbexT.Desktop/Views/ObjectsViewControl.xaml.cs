@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Geo;
 using UrbexT.Core.Models;
@@ -18,13 +20,18 @@ public sealed class ObjectListRow
     public required string Subtitle { get; init; }
     public required string StatusBadge { get; init; }
     public required Brush StatusBrush { get; init; }
+    public required string CoordsShort { get; init; }
+    public required string MetaTag { get; init; }
+    public required Visibility ExtraVisibility { get; init; }
 }
 
 public partial class ObjectsViewControl : UserControl
 {
+    private readonly DispatcherTimer _copyToastTimer = new() { Interval = TimeSpan.FromSeconds(1.8) };
     private IReadOnlyList<UrbexObject> _allObjects = [];
     private AppSettings _settings = new();
     private string _statusFilter = "all";
+    private string _viewMode = "cards";
     private UrbexObject? _selected;
     private string? _lastDetailId;
     private bool _suppressComboEvents;
@@ -49,6 +56,12 @@ public partial class ObjectsViewControl : UserControl
         QuickBuildingStateCombo.ItemsSource = states;
         QuickBuildingStateCombo.DisplayMemberPath = nameof(SelectItem.Label);
         QuickBuildingStateCombo.SelectedValuePath = nameof(SelectItem.Id);
+
+        _copyToastTimer.Tick += (_, _) =>
+        {
+            _copyToastTimer.Stop();
+            CopyCoordsBtn.Content = "Копировать";
+        };
     }
 
     public void PlayEnterAnimation()
@@ -61,12 +74,24 @@ public partial class ObjectsViewControl : UserControl
     {
         _allObjects = objects;
         _settings = settings;
+        _viewMode = string.Equals(settings.DefaultObjectsView, "list", StringComparison.OrdinalIgnoreCase) ? "compact" : "cards";
+        UpdateViewModeButtons();
         ApplyFilters(selectObjectId ?? _selected?.Id, animateList: false);
+    }
+
+    private void UpdateViewModeButtons()
+    {
+        var pillStyle = (Style)FindResource("FilterPillButton");
+        var activeStyle = (Style)FindResource("FilterPillActiveButton");
+        ModeCardsBtn.Style = _viewMode == "cards" ? activeStyle : pillStyle;
+        ModeCompactBtn.Style = _viewMode == "compact" ? activeStyle : pillStyle;
     }
 
     private void ApplyFilters(string? preferredId, bool animateList = true)
     {
         var q = SearchBox.Text.Trim().ToLowerInvariant();
+        var isCards = _viewMode == "cards";
+
         var filtered = _allObjects.Where(obj =>
         {
             if (_statusFilter != "all" && !string.Equals(obj.Status, _statusFilter, StringComparison.OrdinalIgnoreCase))
@@ -84,18 +109,27 @@ public partial class ObjectsViewControl : UserControl
             var bState = !string.IsNullOrEmpty(obj.BuildingState) && Catalogs.BuildingStateMap.TryGetValue(obj.BuildingState, out var bs)
                 ? $" · {bs.Label}"
                 : string.Empty;
+            var photoCount = Catalogs.GetObjectPhotos(obj).Count;
+            var tags = new List<string>();
+            if (obj.Zone is { Count: >= 3 }) tags.Add("Зона");
+            if (photoCount > 0) tags.Add($"Фото: {photoCount}");
+
             return new ObjectListRow
             {
                 Model = obj,
                 Glyph = Catalogs.GetEffectiveGlyph(obj),
                 Title = obj.Title,
                 Subtitle = $"{cat}{bState}",
-                StatusBadge = st.Glyph,
+                StatusBadge = st.Label,
                 StatusBrush = ParseBrush(st.ColorHex),
+                CoordsShort = GeoMath.FormatCoordinates(obj.Lat, obj.Lon, _settings.CoordinateFormat, _settings.MaskCoordinatesOnScreen),
+                MetaTag = string.Join(" · ", tags),
+                ExtraVisibility = isCards ? Visibility.Visible : Visibility.Collapsed,
             };
         }).ToList();
 
         ObjectsList.ItemsSource = filtered;
+        EmptyListText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (animateList) TacticalMotion.AnimateListBoxItems(ObjectsList, offsetY: 8);
 
         var match = preferredId is not null ? filtered.FirstOrDefault(r => r.Model.Id == preferredId) : filtered.FirstOrDefault();
@@ -122,7 +156,13 @@ public partial class ObjectsViewControl : UserControl
         else
             DetailScroller.Visibility = Visibility.Visible;
 
-        DetailTitle.Text = $"{Catalogs.GetEffectiveGlyph(_selected)}  {_selected.Title}";
+        var st = Catalogs.StatusMap.TryGetValue(_selected.Status, out var stMeta) ? stMeta : Catalogs.Statuses[1];
+        var stBrush = ParseBrush(st.ColorHex);
+        DetailIconBadge.BorderBrush = stBrush;
+        DetailGlyphText.Text = Catalogs.GetEffectiveGlyph(_selected);
+        DetailGlyphText.Foreground = stBrush;
+
+        DetailTitle.Text = _selected.Title;
         var cat = Catalogs.CategoryLabels.TryGetValue(_selected.Category, out var cLbl) ? cLbl : _selected.Category;
         DetailCategory.Text = string.IsNullOrWhiteSpace(_selected.Subtype) ? cat : $"{cat} · {_selected.Subtype}";
 
@@ -131,14 +171,25 @@ public partial class ObjectsViewControl : UserControl
         QuickBuildingStateCombo.SelectedValue = _selected.BuildingState ?? string.Empty;
         _suppressComboEvents = false;
 
+        DetailAuthorBadge.Text = $"Узел: {_selected.AuthorNodeId}";
         DetailCoords.Text = GeoMath.FormatCoordinates(
             _selected.Lat, _selected.Lon, _settings.CoordinateFormat, _settings.MaskCoordinatesOnScreen)
             + $"  ·  Высота: {_selected.ElevationM} м";
+        CopyCoordsBtn.Content = "Копировать";
 
         var sec = Catalogs.SecurityLabels.TryGetValue(_selected.SecurityLevel ?? "none", out var sl) ? sl : "Нет охраны";
         var diff = Catalogs.EntryDifficultyLabels.TryGetValue(_selected.EntryDifficulty ?? "moderate", out var dl) ? dl : "Средняя";
-        var floors = string.IsNullOrWhiteSpace(_selected.FloorsOrDepth) ? "" : $" · Этажность/глубина: {_selected.FloorsOrDepth}";
-        DetailAccessMeta.Text = $"Охрана: {sec} · Доступ: {diff}{floors}";
+        DetailSecurityChip.Text = $"Охрана: {sec}";
+        DetailDifficultyChip.Text = $"Доступ: {diff}";
+        if (!string.IsNullOrWhiteSpace(_selected.FloorsOrDepth))
+        {
+            DetailFloorsBox.Visibility = Visibility.Visible;
+            DetailFloorsChip.Text = $"Уровни: {_selected.FloorsOrDepth}";
+        }
+        else
+        {
+            DetailFloorsBox.Visibility = Visibility.Collapsed;
+        }
 
         if (_selected.Zone is { Count: >= 3 })
         {
@@ -193,6 +244,8 @@ public partial class ObjectsViewControl : UserControl
     {
         if (sender is not Button btn || btn.Tag is not string tag) return;
         _statusFilter = tag;
+        var pillStyle = (Style)FindResource("FilterPillButton");
+        var activeStyle = (Style)FindResource("FilterPillActiveButton");
         var map = new Dictionary<Button, string>
         {
             [FilterAllBtn] = "all",
@@ -202,8 +255,16 @@ public partial class ObjectsViewControl : UserControl
             [FilterHazardousBtn] = "hazardous",
         };
         foreach (var kv in map)
-            kv.Key.Style = (Style)FindResource(kv.Value == _statusFilter ? "PrimaryButton" : "TacticalButton");
+            kv.Key.Style = kv.Value == _statusFilter ? activeStyle : pillStyle;
 
+        ApplyFilters(_selected?.Id);
+    }
+
+    private void OnViewModeClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string mode) return;
+        _viewMode = mode;
+        UpdateViewModeButtons();
         ApplyFilters(_selected?.Id);
     }
 
@@ -250,10 +311,21 @@ public partial class ObjectsViewControl : UserControl
         if (_selected is not null) DeleteObjectRequested?.Invoke(_selected);
     }
 
-    private void OnCopyCoordsClick(object sender, RoutedEventArgs e)
+    private void OnCopyCoordsClick(object sender, RoutedEventArgs e) => CopySelectedCoords();
+
+    private void OnCopyCoordsCardClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is Button) return;
+        CopySelectedCoords();
+    }
+
+    private void CopySelectedCoords()
     {
         if (_selected is null) return;
         Clipboard.SetText(string.Create(CultureInfo.InvariantCulture, $"{_selected.Lat:F6}, {_selected.Lon:F6}"));
+        CopyCoordsBtn.Content = "Скопировано ✓";
+        _copyToastTimer.Stop();
+        _copyToastTimer.Start();
     }
 
     private void OnPrevPhotoClick(object sender, RoutedEventArgs e)
@@ -268,6 +340,34 @@ public partial class ObjectsViewControl : UserControl
         if (_photos.Count <= 1) return;
         _photoIndex = (_photoIndex + 1) % _photos.Count;
         RenderPhoto();
+    }
+
+    private void OnZoomPhotoClick(object sender, RoutedEventArgs e)
+    {
+        if (PreviewImage.Source is null || _selected is null) return;
+        var modal = new Window
+        {
+            Title = $"{_selected.Title} — Фото {_photoIndex + 1}/{_photos.Count}",
+            Width = 920,
+            Height = 680,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this),
+            Background = new SolidColorBrush(Color.FromRgb(12, 15, 14)),
+            Content = new Grid
+            {
+                Margin = new Thickness(12),
+                Children =
+                {
+                    new Image
+                    {
+                        Source = PreviewImage.Source,
+                        Stretch = Stretch.Uniform,
+                    }
+                }
+            }
+        };
+        WindowThemeHelper.ApplyDarkTitleBar(modal);
+        modal.ShowDialog();
     }
 
     private static Brush ParseBrush(string hex)

@@ -1,81 +1,176 @@
 <UserControl x:Class="UrbexT.Desktop.Views.MapViewControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:UrbexT.Desktop.Controls">
+             xmlns:controls="clr-namespace:UrbexT.Desktop.Controls"
+             xmlns:services="clr-namespace:UrbexT.Desktop.Services">
     <Grid>
         <controls:MapCanvas x:Name="Canvas"/>
 
-        <!-- Top search bar -->
-        <Border x:Name="SearchBarCard" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14" Width="390"
-                Background="#E8121715" BorderBrush="#2A3530" BorderThickness="1" CornerRadius="8" Padding="10">
-            <StackPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="6"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}"
-                             ToolTip="Поиск объектов, городов или координат (напр. 57.1522, 65.5272)"
-                             TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown"/>
-                    <Button Grid.Column="2" Content="Найти" Style="{StaticResource PrimaryButton}" Click="OnOnlineSearchClick"/>
-                </Grid>
-                <ListBox x:Name="SearchResultsList" Visibility="Collapsed" MaxHeight="220" Margin="0,8,0,0"
-                         Background="#0E1311" BorderBrush="#252E2A" BorderThickness="1"
-                         SelectionChanged="OnSearchResultSelected">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="4,3">
-                                <TextBlock Text="{Binding Title}" Foreground="#E6EBE8" FontWeight="SemiBold" FontSize="12.5"/>
-                                <TextBlock Text="{Binding Subtitle}" Foreground="#6B7771" FontSize="11"/>
+        <!-- Top-Left HUD Stack: Telemetry Pill + Circular Compass Rose + Search Bar -->
+        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14" MaxWidth="520">
+            <Border x:Name="HudTelemetryCard" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,6" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="HudCoordsText" Text="55.75124° N, 37.61842° E" FontFamily="Consolas" FontSize="12" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                    <TextBlock Text="·" Foreground="#6B7771" Margin="8,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="HudScaleText" Text="500 м" FontFamily="Consolas" FontSize="12" Foreground="#98A49E" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="HudHeadingDot" Text="·" Foreground="#6B7771" Margin="8,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="HudHeadingText" Text="HDG 0°" FontFamily="Consolas" FontSize="12" Foreground="#DF9E43" VerticalAlignment="Center"/>
+                    <TextBlock Text="·" Foreground="#6B7771" Margin="8,0" VerticalAlignment="Center"/>
+                    <Ellipse Width="7" Height="7" Fill="#6DB386" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <TextBlock Text="Автоном GPS" FontSize="11.5" FontWeight="SemiBold" Foreground="#6DB386" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+
+            <WrapPanel Margin="0,8,0,0">
+                <!-- Circular Tactical Compass Rose HUD -->
+                <Border x:Name="CompassHudCard" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="18" Padding="6,6,12,6" Margin="0,0,8,8" VerticalAlignment="Top">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#5B9D72" BlurRadius="14" ShadowDepth="0" Opacity="0.16"/>
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="32" Height="32" CornerRadius="16" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1">
+                            <Grid Width="28" Height="28">
+                                <Ellipse Width="24" Height="24" Stroke="#252E2A" StrokeThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Line X1="14" Y1="1" X2="14" Y2="5" Stroke="#D96459" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <Line X1="27" Y1="14" X2="23" Y2="14" Stroke="#6B7771" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <Line X1="14" Y1="27" X2="14" Y2="23" Stroke="#6B7771" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <Line X1="1" Y1="14" X2="5" Y2="14" Stroke="#6B7771" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <Polygon Points="14,5 16.5,14 11.5,14" Fill="#D96459"/>
+                                <Polygon Points="14,23 16,14 12,14" Fill="#56635D"/>
+                                <Ellipse Width="3.5" Height="3.5" Fill="#E6EBE8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center" Margin="8,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="С" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#6DB386" Margin="0,0,4,0"/>
+                                <TextBlock Text="0°" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8"/>
                             </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </StackPanel>
-        </Border>
+                            <TextBlock Text="С · Компас" FontSize="9.5" Foreground="#6B7771"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Search Bar Card -->
+                <Border x:Name="SearchBarCard" Width="370" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="8">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}"
+                                     services:TextBoxHelper.Placeholder="Поиск мест, координат (55.75, 37.61)..."
+                                     TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown"/>
+                            <Button Grid.Column="2" Content="Найти" Style="{StaticResource PrimaryButton}" Click="OnOnlineSearchClick"/>
+                        </Grid>
+                        <ListBox x:Name="SearchResultsList" Visibility="Collapsed" MaxHeight="220" Margin="0,8,0,0"
+                                 Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 SelectionChanged="OnSearchResultSelected">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="6,4">
+                                        <TextBlock Text="{Binding Title}" Foreground="#E6EBE8" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Subtitle}" Foreground="#6B7771" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+        </StackPanel>
 
         <!-- Pick-mode banner -->
         <Border x:Name="PickBanner" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="14"
-                Background="#F01B2922" BorderBrush="#DF9E43" BorderThickness="1" CornerRadius="8" Padding="14,8">
+                Background="#F21A2620" BorderBrush="#DF9E43" BorderThickness="1" CornerRadius="10" Padding="14,8">
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="Режим постановки точки: кликните по карте или нажмите ПКМ" Foreground="#DF9E43" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <Button Content="Отмена" Style="{StaticResource TacticalButton}" Margin="12,0,0,0" Padding="8,4" Click="OnCancelPickClick"/>
+                <Button Content="Отмена" Style="{StaticResource TacticalButton}" Margin="12,0,0,0" Padding="10,4" Click="OnCancelPickClick"/>
             </StackPanel>
         </Border>
 
-        <!-- Right map tools -->
-        <Border x:Name="MapToolsCard" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14"
-                Background="#E8121715" BorderBrush="#2A3530" BorderThickness="1" CornerRadius="8" Padding="8">
-            <StackPanel>
-                <Button Content="+" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnZoomInClick" ToolTip="Приблизить"/>
-                <Button Content="−" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,10" Click="OnZoomOutClick" ToolTip="Отдалить"/>
-                <Button x:Name="LayerToggleBtn" Content="СПТ" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnToggleLayerClick" ToolTip="Переключить Спутник / Офлайн-вектор"/>
-                <Button x:Name="GridToggleBtn" Content="СЕТ" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnToggleGridClick" ToolTip="Сетка"/>
-                <Button x:Name="ZonesToggleBtn" Content="ЗОН" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,6" Click="OnToggleZonesClick" ToolTip="Зоны периметра"/>
-                <Button Content="⌖" Width="38" Height="34" Style="{StaticResource TacticalButton}" Padding="0" Click="OnPickModeClick" ToolTip="Выбрать точку кликом на карте"/>
-            </StackPanel>
-        </Border>
+        <!-- Right Map Tool Capsules (matching Web vertical rail capsules) -->
+        <StackPanel x:Name="MapToolsCard" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14">
+            <Border Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Margin="0,0,0,8" Padding="3">
+                <StackPanel>
+                    <Button Content="+" Width="36" Height="34" Style="{StaticResource TacticalButton}" Background="Transparent" BorderThickness="0" Padding="0" Click="OnZoomInClick" ToolTip="Приблизить карту"/>
+                    <Border Height="1" Background="#252E2A" Margin="4,2"/>
+                    <Button Content="−" Width="36" Height="34" Style="{StaticResource TacticalButton}" Background="Transparent" BorderThickness="0" Padding="0" Click="OnZoomOutClick" ToolTip="Отдалить карту"/>
+                    <Border Height="1" Background="#252E2A" Margin="4,2"/>
+                    <Button Width="36" Height="34" Style="{StaticResource TacticalButton}" Background="Transparent" BorderThickness="0" Padding="0" Click="OnCenterObjectsClick" ToolTip="Центрировать по объектам">
+                        <Path Data="{StaticResource IconLocateGeom}" Stroke="#6DB386" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Width="16" Height="16" Stretch="Uniform"/>
+                    </Button>
+                </StackPanel>
+            </Border>
 
-        <!-- Selected object floating HUD card -->
-        <Border x:Name="SelectedCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="14" Width="360"
-                Background="#F0121715" BorderBrush="#34413B" BorderThickness="1" CornerRadius="10" Padding="14">
+            <Border Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="4">
+                <StackPanel>
+                    <Button x:Name="LayerToggleBtn" Content="СПТ" Width="38" Height="32" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,5" Click="OnToggleLayerClick" ToolTip="Переключить Спутник / Офлайн-вектор"/>
+                    <Button x:Name="GridToggleBtn" Content="СЕТ" Width="38" Height="32" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,5" Click="OnToggleGridClick" ToolTip="Координатная сетка"/>
+                    <Button x:Name="ZonesToggleBtn" Content="ЗОН" Width="38" Height="32" Style="{StaticResource TacticalButton}" Padding="0" Margin="0,0,0,5" Click="OnToggleZonesClick" ToolTip="Зоны периметра"/>
+                    <Button Width="38" Height="32" Style="{StaticResource PrimaryButton}" Padding="0" Click="OnPickModeClick" ToolTip="Поставить точку на карте">
+                        <Path Data="{StaticResource IconPlusGeom}" Stroke="#0C0F0E" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Width="15" Height="15" Stretch="Uniform"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- Selected Object Floating HUD Card (Web-parity card) -->
+        <Border x:Name="SelectedCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="14" Width="375"
+                Background="#F2131816" BorderBrush="#323E39" BorderThickness="1" CornerRadius="12" Padding="15">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="24" ShadowDepth="6" Opacity="0.55"/>
+            </Border.Effect>
             <StackPanel>
-                <Grid Margin="0,0,0,6">
+                <Grid Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="SelTitleText" FontSize="14.5" FontWeight="Bold" Foreground="#E6EBE8" TextWrapping="Wrap"/>
-                    <Button Grid.Column="1" Content="✕" Style="{StaticResource TacticalButton}" Padding="7,2" Click="OnCloseSelectedClick"/>
+                    <StackPanel Margin="0,0,8,0">
+                        <TextBlock x:Name="SelTitleText" FontSize="15" FontWeight="Bold" Foreground="#E6EBE8" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="SelMetaText" FontSize="12" Foreground="#98A49E" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="✕" Style="{StaticResource TacticalButton}" Padding="8,3" VerticalAlignment="Top" Click="OnCloseSelectedClick"/>
                 </Grid>
-                <TextBlock x:Name="SelMetaText" FontSize="12" Foreground="#98A49E" Margin="0,0,0,4" TextWrapping="Wrap"/>
-                <TextBlock x:Name="SelBuildingStateText" FontSize="12" Foreground="#38BDF8" Margin="0,0,0,4"/>
-                <TextBlock x:Name="SelCoordsText" FontFamily="Consolas" FontSize="11.5" Foreground="#6DB386" Margin="0,0,0,10"/>
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Открыть в реестре" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="OnOpenInRegistryClick"/>
-                    <Button Content="Редактировать" Style="{StaticResource TacticalButton}" Click="OnEditSelectedClick"/>
-                </StackPanel>
+
+                <WrapPanel Margin="0,0,0,8">
+                    <Border x:Name="SelStatusPill" Background="#1A201E" BorderBrush="#5B9D72" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,6,4">
+                        <TextBlock x:Name="SelStatusPillText" FontSize="11.5" FontWeight="SemiBold"/>
+                    </Border>
+                    <Border x:Name="SelBuildingStatePill" Visibility="Collapsed" Background="#1A201E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,6,4">
+                        <TextBlock x:Name="SelBuildingStateText" FontSize="11.5" Foreground="#38BDF8"/>
+                    </Border>
+                </WrapPanel>
+
+                <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="SelCoordsText" FontFamily="Consolas" FontSize="12" Foreground="#6DB386"/>
+                            <TextBlock x:Name="SelAuthorText" FontFamily="Consolas" FontSize="10.5" Foreground="#6B7771" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="SelCopyBtn" Grid.Column="1" Content="Копировать" Style="{StaticResource TacticalButton}" Padding="9,4" FontSize="11.5"
+                                VerticalAlignment="Center" Click="OnCopySelectedCoordsClick"/>
+                    </Grid>
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Content="Открыть в реестре" Style="{StaticResource PrimaryButton}" Click="OnOpenInRegistryClick"/>
+                    <Button Grid.Column="2" Content="Редактировать" Style="{StaticResource TacticalButton}" Click="OnEditSelectedClick"/>
+                </Grid>
             </StackPanel>
         </Border>
     </Grid>

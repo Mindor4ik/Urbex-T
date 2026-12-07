@@ -1,69 +1,155 @@
 <UserControl x:Class="UrbexT.Desktop.Views.BaseViewControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Margin="16">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="360"/>
-            <ColumnDefinition Width="14"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:services="clr-namespace:UrbexT.Desktop.Services">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
 
-        <Grid Grid.Column="0">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="10"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-            <Grid x:Name="BaseTopBar">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="8"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}" TextChanged="OnSearchChanged"/>
-                <Button Grid.Column="2" Content="+ Статья" Style="{StaticResource PrimaryButton}" Click="OnNewArticleClick"/>
-            </Grid>
-            <Border x:Name="ArticlesListCard" Grid.Row="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8">
-                <ListBox x:Name="ArticlesList" Background="Transparent" BorderThickness="0" SelectionChanged="OnArticleSelected">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="6,5">
-                                <TextBlock Text="{Binding Title}" Foreground="#E6EBE8" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding Summary}" Foreground="#98A49E" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+        <!-- Top search, section pills & +Article CTA -->
+        <Grid x:Name="BaseTopBar" Grid.Row="0" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}"
+                     services:TextBoxHelper.Placeholder="Поиск по инструкциям и заметкам..."
+                     TextChanged="OnSearchChanged"/>
+            <Border Grid.Column="2" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
+                <WrapPanel>
+                    <Button x:Name="SecAllBtn" Content="Все" Style="{StaticResource FilterPillActiveButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="all"/>
+                    <Button x:Name="SecSafetyBtn" Content="Безопасность" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="safety"/>
+                    <Button x:Name="SecNavBtn" Content="Навигация" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="navigation"/>
+                    <Button x:Name="SecCommsBtn" Content="Связь" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="comms"/>
+                    <Button x:Name="SecArchBtn" Content="Конструкции" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="architecture"/>
+                    <Button x:Name="SecNoteBtn" Content="Заметки" Style="{StaticResource FilterPillButton}" Click="OnSectionFilterClick" Tag="field_note"/>
+                </WrapPanel>
             </Border>
+            <Button Grid.Column="3" Content="+ Статья" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" Click="OnNewArticleClick"/>
         </Grid>
 
-        <Border x:Name="BaseEditorCard" Grid.Column="2" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="18">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <StackPanel Grid.Row="0" Margin="0,0,0,10">
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="180"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="TitleBox" Style="{StaticResource TacticalTextBox}" ToolTip="Заголовок статьи"/>
-                        <ComboBox x:Name="SectionBox" Grid.Column="2" Style="{StaticResource TacticalComboBox}"/>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="380"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Article list (zero horizontal scrollbar) -->
+            <Border x:Name="ArticlesListCard" Grid.Column="0" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="4">
+                <Grid>
+                    <TextBlock x:Name="EmptyArticlesText" Visibility="Collapsed"
+                               Text="Статьи не найдены. Измените фильтр или создайте новую."
+                               Foreground="#6B7771" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    <ListBox x:Name="ArticlesList" Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             SelectionChanged="OnArticleSelected">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="4"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Card" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="9" Padding="12,10" Cursor="Hand">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Card" Property="Background" Value="#1A201E"/>
+                                                    <Setter TargetName="Card" Property="BorderBrush" Value="#5B9D72"/>
+                                                </Trigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Card" Property="BorderBrush" Value="#323E39"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <WrapPanel Margin="0,0,0,5">
+                                        <Border Background="#1A201E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding SectionLabel}" FontSize="10.5" Foreground="#6DB386" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <Border Visibility="{Binding PinnedVisibility}" Background="#2D2212" BorderBrush="#DF9E43" BorderThickness="1" CornerRadius="5" Padding="6,2">
+                                            <TextBlock Text="Закреплено" FontSize="10.5" Foreground="#DF9E43" FontWeight="SemiBold"/>
+                                        </Border>
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding Title}" Foreground="#E6EBE8" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Summary}" Foreground="#98A49E" FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- Editor Card -->
+            <Border x:Name="BaseEditorCard" Grid.Column="2" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20">
+                <Grid>
+                    <TextBlock x:Name="EmptyEditorText" Visibility="Collapsed"
+                               Text="Выберите статью слева или нажмите «+ Статья»."
+                               Foreground="#6B7771" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Grid x:Name="EditorHostGrid">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="200"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Заголовок статьи" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="TitleBox" Style="{StaticResource TacticalTextBox}"
+                                             services:TextBoxHelper.Placeholder="Название инструкции или сводки..."/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Раздел" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="SectionBox" Style="{StaticResource TacticalComboBox}"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="Краткий анонс" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                            <TextBox x:Name="SummaryBox" Style="{StaticResource TacticalTextBox}"
+                                     services:TextBoxHelper.Placeholder="Краткое описание сути материала..."/>
+                        </StackPanel>
+                        <Grid Grid.Row="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Содержание" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                            <TextBox x:Name="ContentBox" Grid.Row="1" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True"
+                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                     services:TextBoxHelper.Placeholder="Текст полевой инструкции, пошаговые рекомендации или сводка..."/>
+                        </Grid>
+                        <Grid Grid.Row="2" Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <CheckBox x:Name="PinnedCheck" Content="Закрепить статью вверху списка" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="Удалить" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="OnDeleteClick"/>
+                                <Button Content="Сохранить статью" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
+                            </StackPanel>
+                        </Grid>
                     </Grid>
-                    <TextBox x:Name="SummaryBox" Style="{StaticResource TacticalTextBox}" ToolTip="Краткий анонс"/>
-                </StackPanel>
-                <TextBox x:Name="ContentBox" Grid.Row="1" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True"
-                         TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
-                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                    <CheckBox x:Name="PinnedCheck" Content="Закрепить" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                    <Button Content="Удалить" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="OnDeleteClick"/>
-                    <Button Content="Сохранить статью" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
-                </StackPanel>
-            </Grid>
-        </Border>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

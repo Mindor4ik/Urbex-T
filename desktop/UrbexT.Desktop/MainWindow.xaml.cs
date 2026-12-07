@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using UrbexT.Core.Models;
 using UrbexT.Core.Storage;
@@ -17,23 +18,35 @@ public partial class MainWindow : Window
     {
         ["map"] = 0,
         ["objects"] = 1,
-        ["base"] = 2,
-        ["archive"] = 3,
-        ["comms"] = 4,
+        ["comms"] = 2,
+        ["base"] = 3,
+        ["archive"] = 4,
         ["profile"] = 5,
         ["settings"] = 6,
     };
 
+    private static readonly Color NavActiveBg = Color.FromRgb(0x1A, 0x20, 0x1E);
+    private static readonly Color NavActiveBorder = Color.FromRgb(0x32, 0x3E, 0x39);
+    private static readonly Color NavGreenAccent = Color.FromRgb(0x5B, 0x9D, 0x72);
+    private static readonly Color NavAmberAccent = Color.FromRgb(0xD3, 0x92, 0x39);
+    private static readonly Color NavMutedStroke = Color.FromRgb(0x6B, 0x77, 0x71);
+    private static readonly Color NavTextPrimary = Color.FromRgb(0xE6, 0xEB, 0xE8);
+    private static readonly Color NavTextSecondary = Color.FromRgb(0x98, 0xA4, 0x9E);
+
     private readonly WorkspaceStore _store = new();
     private readonly TileCacheService _tiles;
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    private readonly DispatcherTimer _railLeaveTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
     private string _activeTab = "map";
-    private bool _isRailCollapsed = true;
+    private bool _isRailHovered;
+    private bool _isRailPinned;
     private bool? _lastSidebarCollapseSetting;
 
     public MainWindow()
     {
         InitializeComponent();
+        WindowThemeHelper.ApplyDarkTitleBar(this);
+
         _store.Initialize();
         _tiles = new TileCacheService(_store.TilesDirectory);
         MapView.AttachTileService(_tiles);
@@ -46,6 +59,16 @@ public partial class MainWindow : Window
         UpdateClock();
         _clockTimer.Tick += (_, _) => UpdateClock();
         _clockTimer.Start();
+
+        _railLeaveTimer.Tick += (_, _) =>
+        {
+            _railLeaveTimer.Stop();
+            if (!RailBorder.IsMouseOver)
+            {
+                _isRailHovered = false;
+                UpdateRailFromState(animate: TacticalMotion.AnimationsEnabled);
+            }
+        };
     }
 
     private void WireEvents()
@@ -71,13 +94,32 @@ public partial class MainWindow : Window
         BaseView.ArticlesChanged += SaveAndRefresh;
         ArchiveView.ArchiveChanged += SaveAndRefresh;
         CommsView.CommsChanged += SaveAndRefresh;
+        CommsView.OpenSettingsRequested += () =>
+        {
+            SettingsView.SelectCategory(2);
+            SwitchTab("settings");
+        };
         ProfileView.ProfileChanged += SaveAndRefresh;
 
         SettingsView.SettingsUpdated += SaveAndRefresh;
         SettingsView.StateReloaded += RefreshAllViews;
+        SettingsView.OpenCommsRequested += () => SwitchTab("comms");
     }
 
-    private void UpdateClock() => RailClockText.Text = DateTime.Now.ToString("HH:mm · dd.MM");
+    private void UpdateClock()
+    {
+        var activeName = _store.ActiveWorkspace.Meta.Name;
+        var collapsed = IsRailCurrentlyCollapsed();
+        RailClockText.Text = collapsed
+            ? DateTime.Now.ToString("HH:mm")
+            : $"{DateTime.Now:HH:mm} · {activeName}";
+    }
+
+    private bool IsRailCurrentlyCollapsed()
+    {
+        var collapseEnabled = _store.ActiveWorkspace.Payload.Settings.SidebarCollapseEnabled;
+        return collapseEnabled && !_isRailPinned && !_isRailHovered;
+    }
 
     private void SaveAndRefresh()
     {
@@ -98,39 +140,83 @@ public partial class MainWindow : Window
         {
             var hadPrevious = _lastSidebarCollapseSetting.HasValue;
             _lastSidebarCollapseSetting = settings.SidebarCollapseEnabled;
-            _isRailCollapsed = settings.SidebarCollapseEnabled;
-            ApplyRailState(_isRailCollapsed, settings.SidebarCollapseEnabled, animate: hadPrevious && TacticalMotion.AnimationsEnabled);
+            _isRailPinned = !settings.SidebarCollapseEnabled;
+            if (settings.SidebarCollapseEnabled)
+            {
+                _isRailHovered = false;
+            }
+            UpdateRailFromState(animate: hadPrevious && TacticalMotion.AnimationsEnabled);
         }
         else
         {
-            ApplyRailState(_isRailCollapsed && settings.SidebarCollapseEnabled, settings.SidebarCollapseEnabled, animate: false);
+            UpdateRailFromState(animate: false);
         }
 
-        RailWorkspaceName.Text = active.Meta.Name;
         NavCommsBtn.Visibility = (settings.MeshEnabled || settings.RadioChannelsTabEnabled)
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        RailPdaTelemetryPill.Visibility = settings.PdaModeEnabled ? Visibility.Visible : Visibility.Collapsed;
+        UpdateClock();
 
         MapView.BindState(mountedObjects, settings);
         ObjectsView.BindState(mountedObjects, settings);
         BaseView.BindState(active.Payload.BaseArticles);
         ArchiveView.BindState(active.Payload.ArchiveItems);
         CommsView.BindState(settings, active.Payload.Profile, active.Payload.MeshMessages);
-        ProfileView.BindState(active.Payload.Profile);
+        ProfileView.BindState(
+            active.Payload.Profile,
+            mountedObjects.Count,
+            active.Payload.ArchiveItems.Count,
+            active.Payload.MeshMessages.Count,
+            active.Payload.BaseArticles.Count);
         SettingsView.BindState(_store, _tiles);
+        ApplyActiveNavStyling();
+    }
+
+    private void OnBrandClick(object sender, RoutedEventArgs e) => SwitchTab("map");
+
+    private void OnRailMouseEnter(object sender, MouseEventArgs e)
+    {
+        _railLeaveTimer.Stop();
+        var settings = _store.ActiveWorkspace.Payload.Settings;
+        if (!settings.SidebarCollapseEnabled || _isRailHovered) return;
+        _isRailHovered = true;
+        UpdateRailFromState(animate: TacticalMotion.AnimationsEnabled);
+    }
+
+    private void OnRailMouseLeave(object sender, MouseEventArgs e)
+    {
+        var settings = _store.ActiveWorkspace.Payload.Settings;
+        if (!settings.SidebarCollapseEnabled || _isRailPinned) return;
+        _railLeaveTimer.Stop();
+        _railLeaveTimer.Start();
     }
 
     private void OnToggleRailCollapseClick(object sender, RoutedEventArgs e)
     {
         var settings = _store.ActiveWorkspace.Payload.Settings;
         if (!settings.SidebarCollapseEnabled) return;
-        _isRailCollapsed = !_isRailCollapsed;
-        ApplyRailState(_isRailCollapsed, settings.SidebarCollapseEnabled, animate: TacticalMotion.AnimationsEnabled);
+        _isRailPinned = !_isRailPinned;
+        UpdateRailFromState(animate: TacticalMotion.AnimationsEnabled);
     }
 
-    private void ApplyRailState(bool collapsed, bool collapseSettingEnabled, bool animate)
+    private void UpdateRailFromState(bool animate)
     {
-        var targetWidth = collapsed ? 68.0 : 216.0;
+        var collapseEnabled = _store.ActiveWorkspace.Payload.Settings.SidebarCollapseEnabled;
+        var overlayMode = collapseEnabled && !_isRailPinned;
+        var collapsed = overlayMode && !_isRailHovered;
+        ApplyRailState(collapsed, collapseEnabled, overlayMode, animate);
+        UpdateClock();
+    }
+
+    private void ApplyRailState(bool collapsed, bool collapseSettingEnabled, bool overlayMode, bool animate)
+    {
+        RailSlotColumn.Width = new GridLength(overlayMode ? 68.0 : 224.0);
+        RailRightShadow.Visibility = overlayMode && !collapsed ? Visibility.Visible : Visibility.Collapsed;
+        RailBorder.BorderBrush = new SolidColorBrush(overlayMode && !collapsed ? NavActiveBorder : Color.FromRgb(0x25, 0x2E, 0x2A));
+
+        var targetWidth = collapsed ? 68.0 : 224.0;
         if (!animate)
         {
             RailBorder.BeginAnimation(WidthProperty, null);
@@ -146,33 +232,38 @@ public partial class MainWindow : Window
                 });
         }
 
-        RailBorder.Padding = collapsed ? new Thickness(8, 14, 8, 14) : new Thickness(12, 14, 12, 14);
+        RailBorder.Padding = collapsed ? new Thickness(8, 12, 8, 12) : new Thickness(12, 12, 12, 12);
         RailCollapsedHeader.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
         RailExpandedHeader.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         NavCollapseExpandedBtn.Visibility = collapseSettingEnabled ? Visibility.Visible : Visibility.Collapsed;
+        NavCollapseExpandedBtn.Background = new SolidColorBrush(_isRailPinned ? Color.FromRgb(0x1D, 0x31, 0x26) : Color.FromRgb(0x13, 0x18, 0x16));
+        NavCollapseExpandedBtn.BorderBrush = new SolidColorBrush(_isRailPinned ? NavGreenAccent : Color.FromRgb(0x25, 0x2E, 0x2A));
+        NavPinIcon.Stroke = new SolidColorBrush(_isRailPinned ? Color.FromRgb(0x6D, 0xB3, 0x86) : NavTextSecondary);
+        NavCollapseExpandedBtn.ToolTip = _isRailPinned
+            ? "Открепить панель (сворачивать при уводе курсора)"
+            : "Закрепить боковую панель открытой";
 
-        (Button Btn, string Icon, string Full)[] navButtons =
+        (Button Btn, TextBlock Label, TextBlock Sub)[] navItems =
         [
-            (NavMapBtn, "🗺", "🗺  КАРТА"),
-            (NavObjectsBtn, "▣", "▣  ОБЪЕКТЫ"),
-            (NavBaseBtn, "▤", "▤  БАЗА ЗНАНИЙ"),
-            (NavArchiveBtn, "◫", "◫  АРХИВ"),
-            (NavCommsBtn, "◎", "◎  СВЯЗЬ / РАДИО"),
-            (NavProfileBtn, "◈", "◈  ПРОФИЛЬ"),
-            (NavSettingsBtn, "⚙", "⚙  НАСТРОЙКИ"),
+            (NavMapBtn, NavMapLabel, NavMapSub),
+            (NavObjectsBtn, NavObjectsLabel, NavObjectsSub),
+            (NavCommsBtn, NavCommsLabel, NavCommsSub),
+            (NavBaseBtn, NavBaseLabel, NavBaseSub),
+            (NavArchiveBtn, NavArchiveLabel, NavArchiveSub),
+            (NavProfileBtn, NavProfileLabel, NavProfileSub),
+            (NavSettingsBtn, NavSettingsLabel, NavSettingsSub),
         ];
 
-        foreach (var (btn, icon, full) in navButtons)
+        foreach (var (btn, label, sub) in navItems)
         {
-            btn.Content = collapsed ? icon : full;
-            btn.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-            btn.Padding = collapsed ? new Thickness(0, 10, 0, 10) : new Thickness(12, 10, 12, 10);
-            btn.FontSize = collapsed ? 16 : 12.5;
+            label.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+            sub.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+            btn.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            btn.Padding = collapsed ? new Thickness(0, 9, 0, 9) : new Thickness(11, 9, 11, 9);
         }
 
-        QuickAddPointBtn.Content = collapsed ? "+" : "+ Точка";
-        QuickAddPointBtn.Padding = collapsed ? new Thickness(0, 8, 0, 8) : new Thickness(12, 7, 12, 7);
-        QuickAddPointBtn.FontSize = collapsed ? 15 : 12.5;
+        QuickAddPointLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        QuickAddPointBtn.Padding = collapsed ? new Thickness(0, 8, 0, 8) : new Thickness(12, 8, 12, 8);
     }
 
     private void ApplyUiScale(int scalePercent, bool animate)
@@ -254,23 +345,7 @@ public partial class MainWindow : Window
         ProfileView.Visibility = tab == "profile" ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = tab == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
-        var navMap = new Dictionary<string, Button>
-        {
-            ["map"] = NavMapBtn,
-            ["objects"] = NavObjectsBtn,
-            ["base"] = NavBaseBtn,
-            ["archive"] = NavArchiveBtn,
-            ["comms"] = NavCommsBtn,
-            ["profile"] = NavProfileBtn,
-            ["settings"] = NavSettingsBtn,
-        };
-        foreach (var kv in navMap)
-        {
-            var active = kv.Key == tab;
-            kv.Value.Background = active ? new SolidColorBrush(Color.FromRgb(27, 46, 36)) : Brushes.Transparent;
-            kv.Value.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(109, 179, 134)) : Brushes.Transparent;
-            kv.Value.Foreground = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(152, 164, 158));
-        }
+        ApplyActiveNavStyling();
 
         if (animate)
         {
@@ -305,6 +380,29 @@ public partial class MainWindow : Window
                     SettingsView.PlayEnterAnimation();
                     break;
             }
+        }
+    }
+
+    private void ApplyActiveNavStyling()
+    {
+        (string Key, Button Btn, Path Icon, TextBlock Label, Color Accent)[] items =
+        [
+            ("map", NavMapBtn, NavMapIcon, NavMapLabel, NavGreenAccent),
+            ("objects", NavObjectsBtn, NavObjectsIcon, NavObjectsLabel, NavGreenAccent),
+            ("comms", NavCommsBtn, NavCommsIcon, NavCommsLabel, NavGreenAccent),
+            ("base", NavBaseBtn, NavBaseIcon, NavBaseLabel, NavGreenAccent),
+            ("archive", NavArchiveBtn, NavArchiveIcon, NavArchiveLabel, NavGreenAccent),
+            ("profile", NavProfileBtn, NavProfileIcon, NavProfileLabel, NavAmberAccent),
+            ("settings", NavSettingsBtn, NavSettingsIcon, NavSettingsLabel, NavAmberAccent),
+        ];
+
+        foreach (var (key, btn, icon, label, accent) in items)
+        {
+            var active = string.Equals(key, _activeTab, StringComparison.Ordinal);
+            btn.Background = active ? new SolidColorBrush(NavActiveBg) : Brushes.Transparent;
+            btn.BorderBrush = active ? new SolidColorBrush(NavActiveBorder) : Brushes.Transparent;
+            label.Foreground = active ? new SolidColorBrush(NavTextPrimary) : new SolidColorBrush(NavTextSecondary);
+            icon.Stroke = active ? new SolidColorBrush(accent) : new SolidColorBrush(NavMutedStroke);
         }
     }
 

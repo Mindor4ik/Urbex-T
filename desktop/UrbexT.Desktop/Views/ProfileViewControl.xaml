@@ -1,56 +1,151 @@
 <UserControl x:Class="UrbexT.Desktop.Views.ProfileViewControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:services="clr-namespace:UrbexT.Desktop.Services">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="20">
-        <Border x:Name="ProfileCard" MaxWidth="680" HorizontalAlignment="Left" Background="#121715" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="22">
-            <StackPanel Width="620">
-                <StackPanel x:Name="ProfileHeaderBlock">
-                    <TextBlock Text="Профиль оператора" FontSize="19" FontWeight="Bold" Margin="0,0,0,4"/>
-                    <TextBlock Text="Идентификация узла при экспорте .urbexdb, постановке точек и работе в журнале Mesh" Foreground="#6B7771" FontSize="12" Margin="0,0,0,16"/>
-                </StackPanel>
+        <Grid MaxWidth="1120" HorizontalAlignment="Left">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="620"/>
+                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="420"/>
+            </Grid.ColumnDefinitions>
 
-                <Grid x:Name="ProfileRow1" Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="180"/>
-                    </Grid.ColumnDefinitions>
+            <!-- Left Column: Local Operator Profile Form (1:1 Web ProfileView.tsx) -->
+            <Border x:Name="ProfileCard" Grid.Column="0" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="12" Padding="22" VerticalAlignment="Top">
+                <StackPanel>
+                    <Grid x:Name="ProfileHeaderBlock" Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="{StaticResource IconUserGeom}" Stroke="#5B9D72" StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Width="19" Height="19" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock Text="Локальный профиль оператора" FontSize="17" FontWeight="Bold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="9,4" VerticalAlignment="Center">
+                            <TextBlock x:Name="NodeBadgeText" Text="!a48f20c1" FontFamily="Consolas" FontSize="12" Foreground="#98A49E"/>
+                        </Border>
+                    </Grid>
+
+                    <Border Height="1" Background="#252E2A" Margin="0,0,0,16"/>
+
+                    <Grid x:Name="ProfileRow1" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="190"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Позывной" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                            <TextBox x:Name="CallsignBox" Style="{StaticResource TacticalTextBox}"
+                                     services:TextBoxHelper.Placeholder="Например: Сокол-1"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Mesh Node ID (HEX)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                            <TextBox x:Name="NodeIdBox" Style="{StaticResource TacticalTextBox}" FontFamily="Consolas"
+                                     services:TextBoxHelper.Placeholder="!a48f20c1"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid x:Name="ProfileRow2" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Роль в группе" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                            <ComboBox x:Name="RoleBox" Style="{StaticResource TacticalComboBox}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Аварийный контакт / резервная частота" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                            <TextBox x:Name="EmergencyBox" Style="{StaticResource TacticalTextBox}"
+                                     services:TextBoxHelper.Placeholder="Канал / телефон / частота"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel x:Name="ProfileBioBlock">
+                        <TextBlock Text="Специализация и примечания" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                        <TextBox x:Name="BioBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="96" TextWrapping="Wrap"
+                                 VerticalContentAlignment="Top"
+                                 services:TextBoxHelper.Placeholder="Опыт, специализация и пометки по работе с сектором..."
+                                 Margin="0,0,0,16"/>
+                    </StackPanel>
+
+                    <Grid x:Name="ProfileActionsRow">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="SavedBadge" Text="Профиль сохранён локально." Foreground="#6DB386" FontSize="12.5" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        <Button Grid.Column="1" Content="Сохранить профиль" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Right Column: Local DB Summary Stats + Autonomy Card -->
+            <StackPanel Grid.Column="2">
+                <Border x:Name="ProfileStatsCard" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="12" Padding="20" Margin="0,0,0,16">
                     <StackPanel>
-                        <TextBlock Text="Позывной" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                        <TextBox x:Name="CallsignBox" Style="{StaticResource TacticalTextBox}"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="Node ID (Meshtastic HEX)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                        <TextBox x:Name="NodeIdBox" Style="{StaticResource TacticalTextBox}" FontFamily="Consolas"/>
-                    </StackPanel>
-                </Grid>
+                        <TextBlock Text="Сводка локальной базы" FontSize="15.5" FontWeight="Bold" Foreground="#E6EBE8" Margin="0,0,0,12"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="10"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
 
-                <Grid x:Name="ProfileRow2" Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="220"/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+                            <Border Grid.Row="0" Grid.Column="0" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="9" Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="Объекты" FontSize="11.5" Foreground="#98A49E"/>
+                                    <TextBlock x:Name="StatObjectsCount" Text="0" FontFamily="Consolas" FontSize="24" FontWeight="Bold" Foreground="#E6EBE8" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Row="0" Grid.Column="2" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="9" Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="Файлы архива" FontSize="11.5" Foreground="#98A49E"/>
+                                    <TextBlock x:Name="StatArchiveCount" Text="0" FontFamily="Consolas" FontSize="24" FontWeight="Bold" Foreground="#E6EBE8" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Row="2" Grid.Column="0" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="9" Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="Mesh-пакеты" FontSize="11.5" Foreground="#98A49E"/>
+                                    <TextBlock x:Name="StatMeshCount" Text="0" FontFamily="Consolas" FontSize="24" FontWeight="Bold" Foreground="#E6EBE8" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Row="2" Grid.Column="2" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="9" Padding="14,12">
+                                <StackPanel>
+                                    <TextBlock Text="Справочники" FontSize="11.5" Foreground="#98A49E"/>
+                                    <TextBlock x:Name="StatBaseCount" Text="0" FontFamily="Consolas" FontSize="24" FontWeight="Bold" Foreground="#E6EBE8" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="ProfileAutonomyCard" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="12" Padding="20">
                     <StackPanel>
-                        <TextBlock Text="Роль в группе" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="RoleBox" Style="{StaticResource TacticalComboBox}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Path Data="{StaticResource IconShieldGeom}" Stroke="#DF9E43" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="Автономность идентификации" FontSize="14" FontWeight="Bold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="Учётная запись хранится только в локальной базе устройства без облачных серверов и привязки к аккаунтам. Ваш Node ID подписывает создаваемые точки и пакеты в Mesh-сети и экспортируется в резервную копию .urbexdb."
+                                   FontSize="12" Foreground="#98A49E" TextWrapping="Wrap" LineHeight="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="Экстренный контакт" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                        <TextBox x:Name="EmergencyBox" Style="{StaticResource TacticalTextBox}"/>
-                    </StackPanel>
-                </Grid>
-
-                <StackPanel x:Name="ProfileBioBlock">
-                    <TextBlock Text="Специализация и заметка" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                    <TextBox x:Name="BioBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="90" TextWrapping="Wrap" Margin="0,0,0,16"/>
-                </StackPanel>
-
-                <StackPanel x:Name="ProfileActionsRow" Orientation="Horizontal">
-                    <Button Content="Сохранить профиль" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
-                    <TextBlock x:Name="SavedBadge" Text="Сохранено" Foreground="#6DB386" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
-                </StackPanel>
+                </Border>
             </StackPanel>
-        </Border>
+        </Grid>
     </ScrollViewer>
 </UserControl>

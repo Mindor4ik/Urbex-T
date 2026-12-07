@@ -44,6 +44,8 @@ public sealed class MapCanvas : FrameworkElement
     public double CenterLat { get; private set; } = 55.751244;
     public double CenterLon { get; private set; } = 37.618423;
     public int ZoomLevel { get; private set; } = 14;
+    public double CursorLat { get; private set; } = 55.751244;
+    public double CursorLon { get; private set; } = 37.618423;
 
     public bool PickMode
     {
@@ -57,6 +59,7 @@ public sealed class MapCanvas : FrameworkElement
     }
 
     public event Action<double, double, int>? CameraChanged;
+    public event Action<double, double>? CursorMoved;
     public event Action<UrbexObject?>? ObjectClicked;
     public event Action<double, double>? CoordinatePicked;
 
@@ -81,6 +84,8 @@ public sealed class MapCanvas : FrameworkElement
         CenterLat = Math.Clamp(lat, -85.0, 85.0);
         CenterLon = Math.Clamp(lon, -179.999999, 179.999999);
         ZoomLevel = Math.Clamp(zoom, 3, 18);
+        CursorLat = CenterLat;
+        CursorLon = CenterLon;
         InvalidateVisual();
         CameraChanged?.Invoke(CenterLat, CenterLon, ZoomLevel);
     }
@@ -130,6 +135,8 @@ public sealed class MapCanvas : FrameworkElement
 
         CenterLat = _glideStartLat + (_glideTargetLat - _glideStartLat) * ease;
         CenterLon = _glideStartLon + (_glideTargetLon - _glideStartLon) * ease;
+        CursorLat = CenterLat;
+        CursorLon = CenterLon;
         InvalidateVisual();
         CameraChanged?.Invoke(CenterLat, CenterLon, ZoomLevel);
 
@@ -156,9 +163,18 @@ public sealed class MapCanvas : FrameworkElement
         InvalidateVisual();
     }
 
-    public void ZoomBy(int delta)
+    public void ZoomBy(int delta) => SetCamera(CenterLat, CenterLon, ZoomLevel + delta);
+
+    public static int GetScaleBarMeters(int zoomLevel, double centerLat)
     {
-        SetCamera(CenterLat, CenterLon, ZoomLevel + delta);
+        var metersPerPx = 156543.03392 * Math.Cos(centerLat * Math.PI / 180.0) / Math.Pow(2, zoomLevel);
+        var raw = Math.Max(10.0, metersPerPx * 96.0);
+        int[] steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
+        foreach (var step in steps)
+        {
+            if (raw <= step * 1.25) return step;
+        }
+        return steps[^1];
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -171,7 +187,6 @@ public sealed class MapCanvas : FrameworkElement
         if (nextZoom == ZoomLevel) return;
 
         ZoomLevel = nextZoom;
-        // Re-center so the point under cursor stays stationary
         var (nx, ny) = GeoMath.LatLonToScreen(latUnder, lonUnder, CenterLat, CenterLon, ZoomLevel, ActualWidth, ActualHeight);
         var dx = nx - pos.X;
         var dy = ny - pos.Y;
@@ -195,23 +210,32 @@ public sealed class MapCanvas : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!_isDragging) return;
         var cur = e.GetPosition(this);
-        var dx = cur.X - _dragStartMouse.X;
-        var dy = cur.Y - _dragStartMouse.Y;
-        if (Math.Abs(dx) > 4 || Math.Abs(dy) > 4) _dragMoved = true;
-
-        if (_dragMoved)
+        if (_isDragging)
         {
-            var (nLat, nLon) = GeoMath.ScreenToLatLon(
-                ActualWidth / 2.0 - dx,
-                ActualHeight / 2.0 - dy,
-                _dragStartCenterLat,
-                _dragStartCenterLon,
-                ZoomLevel,
-                ActualWidth,
-                ActualHeight);
-            SetCamera(nLat, nLon, ZoomLevel);
+            var dx = cur.X - _dragStartMouse.X;
+            var dy = cur.Y - _dragStartMouse.Y;
+            if (Math.Abs(dx) > 4 || Math.Abs(dy) > 4) _dragMoved = true;
+
+            if (_dragMoved)
+            {
+                var (nLat, nLon) = GeoMath.ScreenToLatLon(
+                    ActualWidth / 2.0 - dx,
+                    ActualHeight / 2.0 - dy,
+                    _dragStartCenterLat,
+                    _dragStartCenterLon,
+                    ZoomLevel,
+                    ActualWidth,
+                    ActualHeight);
+                SetCamera(nLat, nLon, ZoomLevel);
+            }
+        }
+        else if (ActualWidth > 2 && ActualHeight > 2)
+        {
+            var (cLat, cLon) = GeoMath.ScreenToLatLon(cur.X, cur.Y, CenterLat, CenterLon, ZoomLevel, ActualWidth, ActualHeight);
+            CursorLat = cLat;
+            CursorLon = cLon;
+            CursorMoved?.Invoke(cLat, cLon);
         }
     }
 
@@ -248,7 +272,7 @@ public sealed class MapCanvas : FrameworkElement
     private UrbexObject? HitTestObject(double x, double y)
     {
         UrbexObject? best = null;
-        var bestDist = 22.0 * 22.0;
+        var bestDist = 24.0 * 24.0;
         foreach (var obj in _objects)
         {
             var (px, py) = GeoMath.LatLonToScreen(obj.Lat, obj.Lon, CenterLat, CenterLon, ZoomLevel, ActualWidth, ActualHeight);
@@ -272,9 +296,9 @@ public sealed class MapCanvas : FrameworkElement
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         // 1. Base background
-        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(11, 16, 14)), null, new Rect(0, 0, w, h));
+        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(12, 15, 14)), null, new Rect(0, 0, w, h));
 
-        // 2. Satellite tiles (when satellite layer is enabled)
+        // 2. Satellite tiles
         const double tileSize = 256.0;
         var centerTileX = GeoMath.LonToTileX(CenterLon, ZoomLevel);
         var centerTileY = GeoMath.LatToTileY(CenterLat, ZoomLevel);
@@ -313,7 +337,7 @@ public sealed class MapCanvas : FrameworkElement
                         if (TacticalMotion.AnimationsEnabled && ageMs < 200.0)
                         {
                             anyTileFading = true;
-                            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
+                            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
                             dc.PushOpacity(Math.Clamp(ageMs / 200.0, 0.05, 1.0));
                             dc.DrawImage(img, new Rect(sx, sy, tileSize + 0.5, tileSize + 0.5));
                             dc.Pop();
@@ -325,8 +349,7 @@ public sealed class MapCanvas : FrameworkElement
                     }
                     else
                     {
-                        // Subtle dark placeholder tile while downloading
-                        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
+                        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
                     }
                 }
             }
@@ -334,14 +357,13 @@ public sealed class MapCanvas : FrameworkElement
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Render, InvalidateVisual);
             }
-            // Subtle tactical dark tint over bright imagery so markers & HUD pop sharply
-            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(42, 8, 12, 10)), null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(46, 8, 12, 10)), null, new Rect(0, 0, w, h));
         }
 
         // 3. Tactical coordinate grid
         if (_showGrid)
         {
-            var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(_isSatellite ? (byte)36 : (byte)55, 109, 179, 134)), 1);
+            var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(_isSatellite ? (byte)34 : (byte)52, 109, 179, 134)), 1);
             gridPen.Freeze();
             const double step = 96.0;
             var offsetX = -((topLeftWorldX % step) + step) % step;
@@ -374,16 +396,14 @@ public sealed class MapCanvas : FrameworkElement
 
             if (isSelected)
             {
-                var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(220, 230, 235, 232)), 2.2);
+                var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(225, 230, 235, 232)), 2.2);
                 dc.DrawEllipse(null, ringPen, new Point(mx, my), 18, 18);
             }
 
-            // Outer translucent glow halo
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, color.R, color.G, color.B)), null, new Point(mx, my), 14, 14);
-            // Marker badge
-            var fill = new SolidColorBrush(Color.FromRgb(16, 22, 19));
-            var stroke = new Pen(new SolidColorBrush(color), isSelected ? 2.6 : 1.9);
-            dc.DrawEllipse(fill, stroke, new Point(mx, my), 10.5, 10.5);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(50, color.R, color.G, color.B)), null, new Point(mx, my), 14.5, 14.5);
+            var fill = new SolidColorBrush(Color.FromRgb(19, 24, 22));
+            var stroke = new Pen(new SolidColorBrush(color), isSelected ? 2.5 : 1.9);
+            dc.DrawEllipse(fill, stroke, new Point(mx, my), 11, 11);
 
             var glyph = Catalogs.GetEffectiveGlyph(obj);
             var glyphText = new FormattedText(
@@ -403,23 +423,25 @@ public sealed class MapCanvas : FrameworkElement
                     CultureInfo.CurrentUICulture,
                     FlowDirection.LeftToRight,
                     _uiTypeface,
-                    11.5,
-                    new SolidColorBrush(Color.FromRgb(234, 240, 236)),
+                    11,
+                    new SolidColorBrush(Color.FromRgb(230, 235, 232)),
                     dpi);
-                var padX = 6.0;
-                var labelRect = new Rect(mx + 14, my - 10, Math.Min(230, titleText.Width + padX * 2), titleText.Height + 4);
+                titleText.MaxTextWidth = 220;
+                titleText.Trimming = TextTrimming.CharacterEllipsis;
+                var padX = 7.0;
+                var labelRect = new Rect(mx + 15, my - 11, Math.Min(234, titleText.Width + padX * 2), titleText.Height + 5);
                 dc.DrawRoundedRectangle(
-                    new SolidColorBrush(Color.FromArgb(205, 12, 16, 14)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(140, color.R, color.G, color.B)), 1),
-                    labelRect, 4, 4);
-                dc.DrawText(titleText, new Point(labelRect.X + padX, labelRect.Y + 2));
+                    new SolidColorBrush(Color.FromArgb(225, 12, 15, 14)),
+                    new Pen(new SolidColorBrush(Color.FromArgb(145, color.R, color.G, color.B)), 1),
+                    labelRect, 6, 6);
+                dc.DrawText(titleText, new Point(labelRect.X + padX, labelRect.Y + 2.5));
             }
         }
 
         // 6. Center tactical reticle
         var cx = w / 2.0;
         var cy = h / 2.0;
-        var reticleColor = _pickMode ? Color.FromRgb(223, 158, 67) : Color.FromArgb(140, 109, 179, 134);
+        var reticleColor = _pickMode ? Color.FromRgb(223, 158, 67) : Color.FromArgb(150, 109, 179, 134);
         var reticlePen = new Pen(new SolidColorBrush(reticleColor), 1.3);
         dc.DrawLine(reticlePen, new Point(cx - 14, cy), new Point(cx - 4, cy));
         dc.DrawLine(reticlePen, new Point(cx + 4, cy), new Point(cx + 14, cy));
@@ -427,20 +449,34 @@ public sealed class MapCanvas : FrameworkElement
         dc.DrawLine(reticlePen, new Point(cx, cy + 4), new Point(cx, cy + 14));
         dc.DrawEllipse(null, reticlePen, new Point(cx, cy), 3, 3);
 
-        // 7. Bottom-left mini zoom/scale telemetry badge
-        var telemetry = new FormattedText(
-            string.Create(CultureInfo.InvariantCulture, $"Z{ZoomLevel}  ·  {CenterLat:F5}, {CenterLon:F5}"),
+        // 7. Bottom-left Web-style Metric Scale Bar + Zoom Badge
+        var scaleMeters = GetScaleBarMeters(ZoomLevel, CenterLat);
+        var metersPerPx = Math.Max(0.01, 156543.03392 * Math.Cos(CenterLat * Math.PI / 180.0) / Math.Pow(2, ZoomLevel));
+        var barWidth = Math.Clamp(scaleMeters / metersPerPx, 48.0, 150.0);
+        var scaleLabel = scaleMeters >= 1000 ? $"{scaleMeters / 1000.0:0.#} км" : $"{scaleMeters} м";
+        var scaleText = new FormattedText(
+            $"{scaleLabel}  ·  Z{ZoomLevel}",
             CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight,
             _monoTypeface,
             11,
-            new SolidColorBrush(Color.FromRgb(185, 205, 193)),
+            new SolidColorBrush(Color.FromRgb(230, 235, 232)),
             dpi);
+
+        var pillWidth = Math.Max(barWidth + 16, scaleText.Width + 20);
+        var pillRect = new Rect(14, h - 46, pillWidth, 32);
         dc.DrawRoundedRectangle(
-            new SolidColorBrush(Color.FromArgb(190, 12, 15, 14)),
+            new SolidColorBrush(Color.FromArgb(220, 19, 24, 22)),
             new Pen(new SolidColorBrush(Color.FromRgb(37, 46, 42)), 1),
-            new Rect(12, h - 32, telemetry.Width + 16, 22), 4, 4);
-        dc.DrawText(telemetry, new Point(20, h - 29));
+            pillRect, 8, 8);
+        var barPen = new Pen(new SolidColorBrush(Color.FromRgb(109, 179, 134)), 1.6);
+        var bx1 = pillRect.X + 9;
+        var bx2 = bx1 + barWidth - 2;
+        var by = pillRect.Bottom - 8;
+        dc.DrawLine(barPen, new Point(bx1, by - 4), new Point(bx1, by));
+        dc.DrawLine(barPen, new Point(bx1, by), new Point(bx2, by));
+        dc.DrawLine(barPen, new Point(bx2, by - 4), new Point(bx2, by));
+        dc.DrawText(scaleText, new Point(pillRect.X + 9, pillRect.Y + 5));
     }
 
     private void DrawZone(DrawingContext dc, UrbexObject obj, double w, double h)

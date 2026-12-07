@@ -8,7 +8,10 @@ using UrbexT.Desktop.Services;
 
 namespace UrbexT.Desktop.Dialogs;
 
-public sealed record SelectItem(string Id, string Label);
+public sealed record SelectItem(string Id, string Label)
+{
+    public override string ToString() => Label;
+}
 
 public partial class PointEditorDialog : Window
 {
@@ -32,6 +35,7 @@ public partial class PointEditorDialog : Window
         int uiScalePercent = 100)
     {
         InitializeComponent();
+        WindowThemeHelper.ApplyDarkTitleBar(this);
         var scale = Math.Clamp(uiScalePercent, 75, 160) / 100.0;
         DialogScaleTransform.ScaleX = scale;
         DialogScaleTransform.ScaleY = scale;

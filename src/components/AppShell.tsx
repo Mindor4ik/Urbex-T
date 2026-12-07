@@ -1,18 +1,18 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
   ArrowLeft,
   BookOpen,
   Building2,
-  ChevronsLeft,
-  ChevronsRight,
   Compass,
   LayoutGrid,
   Map as MapIcon,
   Maximize2,
   Menu,
   Minimize2,
+  Pin,
+  PinOff,
   Plus,
   Radio,
   Settings,
@@ -89,11 +89,45 @@ export function AppShell({
       ? window.matchMedia('(max-width: 1023px) and (orientation: landscape) and (min-width: 560px)').matches
       : false
   );
-  const [sidebarExpanded, setSidebarExpanded] = useState(!sidebarCollapseEnabled);
+  const [sidebarPinned, setSidebarPinned] = useState(!sidebarCollapseEnabled);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const hoverCollapseTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setSidebarExpanded(!sidebarCollapseEnabled);
+    setSidebarPinned(!sidebarCollapseEnabled);
+    if (sidebarCollapseEnabled) {
+      setSidebarHovered(false);
+    }
   }, [sidebarCollapseEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverCollapseTimerRef.current !== null) {
+        window.clearTimeout(hoverCollapseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleRailMouseEnter = () => {
+    if (hoverCollapseTimerRef.current !== null) {
+      window.clearTimeout(hoverCollapseTimerRef.current);
+      hoverCollapseTimerRef.current = null;
+    }
+    if (sidebarCollapseEnabled) {
+      setSidebarHovered(true);
+    }
+  };
+
+  const handleRailMouseLeave = () => {
+    if (!sidebarCollapseEnabled || sidebarPinned) return;
+    if (hoverCollapseTimerRef.current !== null) {
+      window.clearTimeout(hoverCollapseTimerRef.current);
+    }
+    hoverCollapseTimerRef.current = window.setTimeout(() => {
+      setSidebarHovered(false);
+      hoverCollapseTimerRef.current = null;
+    }, 140);
+  };
 
   useEffect(() => {
     const desktopMq = window.matchMedia('(min-width: 1024px)');
@@ -151,7 +185,8 @@ export function AppShell({
   };
 
   const isRailLayout = isDesktop || isLandscapeMobile;
-  const isSidebarCollapsed = isDesktop && sidebarCollapseEnabled && !sidebarExpanded;
+  const isSidebarOverlayMode = isDesktop && sidebarCollapseEnabled && !sidebarPinned;
+  const isSidebarCollapsed = isSidebarOverlayMode && !sidebarHovered;
   const commsVisible = meshEnabled || radioChannelsTabEnabled;
   const visibleDesktopPrimary = [
     ...PRIMARY_NAV.filter((item) => item.id !== 'mesh' || commsVisible),
@@ -330,69 +365,90 @@ export function AppShell({
           </motion.aside>
         )}
 
-        {/* Single Desktop Left Module Rail (>= 1024px) — collapsible to icons */}
+        {/* Single Desktop Left Module Rail (>= 1024px) — collapsed when inactive, expands on hover */}
         {isDesktop && (
-          <motion.aside
-            initial={{ opacity: 0, x: -16, width: isSidebarCollapsed ? 68 : 224 }}
-            animate={{ opacity: 1, x: 0, width: isSidebarCollapsed ? 68 : 224 }}
-            transition={{ duration: 0.22, ease: EASE_OUT_TACTICAL }}
-            aria-label="Модули терминала"
-            data-testid="desktop-left-rail"
-            data-collapsed={isSidebarCollapsed ? 'true' : 'false'}
-            className={`shrink-0 sticky top-0 h-dvh overflow-x-hidden overflow-y-auto flex flex-col justify-between gap-2 border-r border-[#252E2A] bg-[#0C0F0E] ${
-              isSidebarCollapsed ? 'p-2' : 'p-3'
-            }`}
+          <div
+            className="relative shrink-0 z-40 transition-[width] duration-200"
+            style={{ width: isSidebarOverlayMode ? 68 : 224 }}
           >
-            <div className="space-y-2">
-              {/* Brand header + Collapse toggle strictly inside the left rail */}
-              <div
-                className={`flex ${
-                  isSidebarCollapsed
-                    ? 'flex-col items-center gap-1.5 pb-2 border-b border-[#252E2A]'
-                    : 'items-center justify-between gap-2 px-1 pb-2.5 border-b border-[#252E2A]'
-                }`}
+            <div className="sticky top-0 h-dvh w-full">
+              <motion.aside
+                initial={{ opacity: 0, x: -16, width: isSidebarCollapsed ? 68 : 224 }}
+                animate={{ opacity: 1, x: 0, width: isSidebarCollapsed ? 68 : 224 }}
+                transition={{ duration: 0.22, ease: EASE_OUT_TACTICAL }}
+                onMouseEnter={handleRailMouseEnter}
+                onMouseLeave={handleRailMouseLeave}
+                aria-label="Модули терминала"
+                data-testid="desktop-left-rail"
+                data-collapsed={isSidebarCollapsed ? 'true' : 'false'}
+                className={`h-full overflow-x-hidden overflow-y-auto flex flex-col justify-between gap-2 border-r border-[#252E2A] bg-[#0C0F0E] ${
+                  isSidebarOverlayMode ? 'absolute top-0 left-0 bottom-0' : 'w-full'
+                } ${
+                  isSidebarOverlayMode && !isSidebarCollapsed
+                    ? 'shadow-[10px_0_28px_rgba(0,0,0,0.62)]'
+                    : ''
+                } ${isSidebarCollapsed ? 'p-2' : 'p-3'}`}
               >
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => handleNavigate('map')}
-                  title="Urbex-T — На карту"
-                  aria-label="Urbex-T — На карту"
-                  className={
-                    isSidebarCollapsed
-                      ? 'w-11 h-10 rounded-lg bg-[#131816] border border-[#252E2A] hover:border-[#5B9D72] flex items-center justify-center transition-colors'
-                      : 'flex items-center gap-2 text-left min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9D72]'
-                  }
-                >
-                  <span className="w-7 h-7 rounded-md bg-[#1D3126] border border-[#5B9D72]/50 flex items-center justify-center shrink-0">
-                    <Compass className="w-4 h-4 text-[#6DB386]" />
-                  </span>
-                  {!isSidebarCollapsed && (
-                    <span className="text-base font-bold tracking-tight text-[#E6EBE8] whitespace-nowrap truncate">
-                      Urbex-T
-                    </span>
-                  )}
-                </motion.button>
-
-                {sidebarCollapseEnabled && (
-                  <button
-                    type="button"
-                    data-testid="sidebar-collapse-toggle"
-                    onClick={() => setSidebarExpanded((prev) => !prev)}
-                    title={isSidebarCollapsed ? 'Развернуть боковую панель' : 'Свернуть боковую панель до иконок'}
-                    aria-label={isSidebarCollapsed ? 'Развернуть боковую панель' : 'Свернуть боковую панель до иконок'}
-                    className={`${
-                      isSidebarCollapsed ? 'w-11 h-8' : 'w-8 h-8'
-                    } rounded-lg border border-[#252E2A] bg-[#131816] text-[#98A49E] hover:text-[#E6EBE8] hover:border-[#5B9D72] flex items-center justify-center transition-colors shrink-0`}
+                <div className="space-y-2">
+                  {/* Brand header + Pin toggle strictly inside the left rail */}
+                  <div
+                    className={`flex ${
+                      isSidebarCollapsed
+                        ? 'flex-col items-center gap-1.5 pb-2 border-b border-[#252E2A]'
+                        : 'items-center justify-between gap-2 px-1 pb-2.5 border-b border-[#252E2A]'
+                    }`}
                   >
-                    {isSidebarCollapsed ? (
-                      <ChevronsRight className="w-4 h-4" />
-                    ) : (
-                      <ChevronsLeft className="w-4 h-4" />
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => handleNavigate('map')}
+                      title="Urbex-T — На карту"
+                      aria-label="Urbex-T — На карту"
+                      className={
+                        isSidebarCollapsed
+                          ? 'w-11 h-10 rounded-lg bg-[#131816] border border-[#252E2A] hover:border-[#5B9D72] flex items-center justify-center transition-colors'
+                          : 'flex items-center gap-2 text-left min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9D72]'
+                      }
+                    >
+                      <span className="w-7 h-7 rounded-md bg-[#1D3126] border border-[#5B9D72]/50 flex items-center justify-center shrink-0">
+                        <Compass className="w-4 h-4 text-[#6DB386]" />
+                      </span>
+                      {!isSidebarCollapsed && (
+                        <span className="text-base font-bold tracking-tight text-[#E6EBE8] whitespace-nowrap truncate">
+                          Urbex-T
+                        </span>
+                      )}
+                    </motion.button>
+
+                    {sidebarCollapseEnabled && !isSidebarCollapsed && (
+                      <button
+                        type="button"
+                        data-testid="sidebar-collapse-toggle"
+                        onClick={() => setSidebarPinned((prev) => !prev)}
+                        title={
+                          sidebarPinned
+                            ? 'Открепить панель (сворачивать при уводе курсора)'
+                            : 'Закрепить боковую панель открытой'
+                        }
+                        aria-label={
+                          sidebarPinned
+                            ? 'Открепить панель (сворачивать при уводе курсора)'
+                            : 'Закрепить боковую панель открытой'
+                        }
+                        className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+                          sidebarPinned
+                            ? 'border-[#5B9D72] bg-[#1D3126] text-[#6DB386]'
+                            : 'border-[#252E2A] bg-[#131816] text-[#98A49E] hover:text-[#E6EBE8] hover:border-[#5B9D72]'
+                        }`}
+                      >
+                        {sidebarPinned ? (
+                          <PinOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Pin className="w-3.5 h-3.5" />
+                        )}
+                      </button>
                     )}
-                  </button>
-                )}
-              </div>
+                  </div>
 
               <div className="space-y-1">
                 <AnimatePresence initial={false}>
@@ -537,7 +593,9 @@ export function AppShell({
                 })}
               </div>
             </div>
-          </motion.aside>
+              </motion.aside>
+            </div>
+          </div>
         )}
 
         {/* Active Module Viewport */}
