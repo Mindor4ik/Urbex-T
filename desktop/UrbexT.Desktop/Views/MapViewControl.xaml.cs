@@ -50,7 +50,7 @@ public partial class MapViewControl : UserControl
 
     public void PlayEnterAnimation()
     {
-        var cards = new List<UIElement> { HudTelemetryCard };
+        var cards = new List<FrameworkElement?> { HudTelemetryCard };
         if (CompassHudCard.Visibility == Visibility.Visible) cards.Add(CompassHudCard);
         cards.Add(MapToolsCard);
         TacticalMotion.AnimateTileCascade(cards, offsetY: 10);
