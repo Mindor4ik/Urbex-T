@@ -38,9 +38,17 @@ public partial class BaseViewControl : UserControl
         TacticalMotion.AnimateListBoxItems(ArticlesList, offsetY: 8);
     }
 
-    public void BindState(List<BaseArticle> articles)
+    public void BindState(List<BaseArticle> articles, bool editorEnabled = true)
     {
         _articles = articles;
+        NewArticleBtn.Visibility = editorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        DeleteArticleBtn.Visibility = editorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        SaveArticleBtn.Visibility = editorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        TitleBox.IsReadOnly = !editorEnabled;
+        SummaryBox.IsReadOnly = !editorEnabled;
+        ContentBox.IsReadOnly = !editorEnabled;
+        SectionBox.IsEnabled = editorEnabled;
+        PinnedCheck.IsEnabled = editorEnabled;
         RefreshList(_selected?.Id);
     }
 

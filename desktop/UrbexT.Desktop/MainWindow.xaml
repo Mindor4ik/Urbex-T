@@ -152,20 +152,9 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Bottom Actions & System Navigation -->
+                <!-- Bottom System Navigation & Compact Telemetry -->
                 <StackPanel Grid.Row="2">
                     <Border Height="1" Background="#252E2A" Margin="0,0,0,10"/>
-
-                    <Button x:Name="QuickAddPointBtn" ToolTip="Добавить точку" Style="{StaticResource PrimaryButton}"
-                            MinHeight="40" Padding="0,8" Margin="0,0,0,8" Click="OnQuickAddPointClick">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Path Data="{StaticResource IconPlusGeom}" Stroke="#0C0F0E" StrokeThickness="2.2"
-                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                  Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="QuickAddPointLabel" Text="Точка" Foreground="#0C0F0E" FontWeight="Bold" FontSize="12.5"
-                                       Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-                        </StackPanel>
-                    </Button>
 
                     <!-- Compact PDA Clock / Active Sector Pill -->
                     <Border x:Name="RailPdaTelemetryPill" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8"

@@ -51,7 +51,7 @@ public static class SeedData
                 MaskCoordinatesOnScreen = false,
                 PdaModeEnabled = false,
                 PdaOrientation = "landscape",
-                EditorEnabled = false,
+                EditorEnabled = true,
                 RadioChannels = RadioTools.CreateDefaultChannels(now - 3_600_000),
                 CloudSync = new CloudSyncConfig(),
                 OfflineSectors =

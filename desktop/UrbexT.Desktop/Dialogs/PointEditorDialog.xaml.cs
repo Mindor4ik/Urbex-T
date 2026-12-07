@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Geo;
@@ -24,12 +26,15 @@ public sealed record StatusSelectItem(string Id, string Label, Brush DotBrush)
     public override string ToString() => Label;
 }
 
+public sealed record PhotoThumbItem(int Index, string Badge, string SourceUrl, BitmapImage? Thumbnail);
+
 public partial class PointEditorDialog : Window
 {
     private readonly double _mapCenterLat;
     private readonly double _mapCenterLon;
     private readonly UrbexObject? _existing;
     private readonly string _authorNodeId;
+    private readonly int _uiScalePercent;
     private readonly List<string> _photos = new();
     private List<GeoPoint>? _zone;
 
@@ -57,6 +62,7 @@ public partial class PointEditorDialog : Window
         _mapCenterLon = mapCenterLon;
         _existing = existing;
         _authorNodeId = authorNodeId;
+        _uiScalePercent = uiScalePercent;
         ZoneRadiusBox.Text = defaultZoneRadiusM.ToString(CultureInfo.InvariantCulture);
 
         PopulateDropdowns();
@@ -164,7 +170,41 @@ public partial class PointEditorDialog : Window
         UpdateZoneText();
     }
 
-    private void UpdatePhotosText() => PhotosSummaryText.Text = $"Фотографии: {_photos.Count}";
+    private void UpdatePhotosText()
+    {
+        PhotosSummaryText.Text = $"Фотографии: {_photos.Count}";
+        if (_photos.Count == 0)
+        {
+            PhotosPreviewList.ItemsSource = null;
+            PhotosPreviewList.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var items = _photos.Select((url, idx) =>
+            new PhotoThumbItem(idx, $"#{idx + 1}", url, ImageHelper.LoadBitmapSource(url))).ToList();
+        PhotosPreviewList.ItemsSource = items;
+        PhotosPreviewList.Visibility = Visibility.Visible;
+    }
+
+    private void OnPreviewThumbClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not int idx) return;
+        if (_photos.Count == 0) return;
+        e.Handled = true;
+        var title = string.IsNullOrWhiteSpace(TitleBox.Text) ? "Просмотр фото объекта" : TitleBox.Text.Trim();
+        var viewer = new PhotoViewerDialog(_photos, idx, title, _uiScalePercent) { Owner = this };
+        viewer.ShowDialog();
+    }
+
+    private void OnRemoveSinglePhotoClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not int idx) return;
+        if (idx >= 0 && idx < _photos.Count)
+        {
+            _photos.RemoveAt(idx);
+            UpdatePhotosText();
+        }
+    }
 
     private void UpdateZoneText()
     {

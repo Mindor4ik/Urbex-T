@@ -195,6 +195,42 @@
                                      services:TextBoxHelper.Placeholder="Вставьте HTTPS-ссылку на фото или Data URI"/>
                             <Button Grid.Column="2" Content="+ URL фото" Style="{StaticResource TacticalButton}" Click="OnAddPhotoUrlClick"/>
                         </Grid>
+
+                        <ItemsControl x:Name="PhotosPreviewList" Margin="0,10,0,0" Visibility="Collapsed">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Width="100" Height="74" Margin="0,0,8,8" CornerRadius="8"
+                                            Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" ClipToBounds="True">
+                                        <Grid>
+                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" Cursor="Hand"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   Tag="{Binding Index}" MouseLeftButtonUp="OnPreviewThumbClick"
+                                                   ToolTip="Нажмите для просмотра и приближения"/>
+                                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4"
+                                                    Background="#CC131816" BorderBrush="#252E2A" BorderThickness="1"
+                                                    CornerRadius="4" Padding="5,1" IsHitTestVisible="False">
+                                                <TextBlock Text="{Binding Badge}" FontFamily="Consolas" FontSize="10" Foreground="#E6EBE8"/>
+                                            </Border>
+                                            <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4"
+                                                    Width="22" Height="22" Padding="0"
+                                                    Style="{StaticResource TacticalButton}"
+                                                    Background="#CC2D1615" BorderBrush="#C7564E"
+                                                    Tag="{Binding Index}" Click="OnRemoveSinglePhotoClick"
+                                                    ToolTip="Удалить это фото">
+                                                <Path Data="{StaticResource IconCloseGeom}" Stroke="#FCDAD8" StrokeThickness="2"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="9" Height="9" Stretch="Uniform"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Border>
 

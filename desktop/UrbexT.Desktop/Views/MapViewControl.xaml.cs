@@ -10,6 +10,7 @@ using UrbexT.Core.Geo;
 using UrbexT.Core.Models;
 using UrbexT.Core.Search;
 using UrbexT.Desktop.Controls;
+using UrbexT.Desktop.Dialogs;
 using UrbexT.Desktop.Services;
 
 namespace UrbexT.Desktop.Views;
@@ -22,6 +23,8 @@ public partial class MapViewControl : UserControl
     private AppSettings _settings = new();
     private UrbexObject? _selectedObject;
     private string? _lastCardObjectId;
+    private IReadOnlyList<string> _selectedPhotos = [];
+    private int _selectedPhotoIndex;
     private CancellationTokenSource? _searchCts;
     private bool _isSearchOpen;
 
@@ -171,6 +174,9 @@ public partial class MapViewControl : UserControl
 
         ZonesToggleBtn.Style = (Style)FindResource(_settings.ShowObjectZones ? "FilterPillActiveButton" : "TacticalButton");
         ZonesToggleIcon.Stroke = _settings.ShowObjectZones ? greenStroke : mutedStroke;
+
+        PickPointBtn.Visibility = _settings.EditorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        SelEditBtn.Visibility = _settings.EditorEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnCanvasObjectClicked(UrbexObject? obj)
@@ -238,6 +244,37 @@ public partial class MapViewControl : UserControl
             _settings.MaskCoordinatesOnScreen);
         SelAuthorText.Text = $"Узел: {_selectedObject.AuthorNodeId} · Высота: {_selectedObject.ElevationM} м";
         SelCopyBtn.Content = "Копировать";
+        SelEditBtn.Visibility = _settings.EditorEnabled ? Visibility.Visible : Visibility.Collapsed;
+
+        _selectedPhotos = Catalogs.GetObjectPhotos(_selectedObject);
+        _selectedPhotoIndex = 0;
+        RenderSelectedPhoto();
+    }
+
+    private void RenderSelectedPhoto()
+    {
+        if (_selectedPhotos.Count == 0)
+        {
+            SelPhotoFrame.Visibility = Visibility.Collapsed;
+            SelPreviewImage.Source = null;
+            return;
+        }
+
+        var idx = Math.Clamp(_selectedPhotoIndex, 0, _selectedPhotos.Count - 1);
+        var bmp = ImageHelper.LoadBitmapSource(_selectedPhotos[idx]);
+        if (bmp is null)
+        {
+            SelPhotoFrame.Visibility = Visibility.Collapsed;
+            SelPreviewImage.Source = null;
+            return;
+        }
+
+        SelPhotoFrame.Visibility = Visibility.Visible;
+        SelPreviewImage.Source = bmp;
+        SelPhotoCounterText.Text = $"Фото {idx + 1} / {_selectedPhotos.Count}";
+        var hasMulti = _selectedPhotos.Count > 1;
+        SelPrevPhotoBtn.Visibility = hasMulti ? Visibility.Visible : Visibility.Collapsed;
+        SelNextPhotoBtn.Visibility = hasMulti ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnToggleSearchClick(object sender, RoutedEventArgs e) => SetSearchOpen(!_isSearchOpen);
@@ -378,6 +415,38 @@ public partial class MapViewControl : UserControl
     private void OnEditSelectedClick(object sender, RoutedEventArgs e)
     {
         if (_selectedObject is not null) EditObjectRequested?.Invoke(_selectedObject);
+    }
+
+    private void OnSelPrevPhotoClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedPhotos.Count <= 1) return;
+        _selectedPhotoIndex = (_selectedPhotoIndex - 1 + _selectedPhotos.Count) % _selectedPhotos.Count;
+        RenderSelectedPhoto();
+    }
+
+    private void OnSelNextPhotoClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedPhotos.Count <= 1) return;
+        _selectedPhotoIndex = (_selectedPhotoIndex + 1) % _selectedPhotos.Count;
+        RenderSelectedPhoto();
+    }
+
+    private void OnSelPhotoClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        OpenSelectedPhotoViewer();
+    }
+
+    private void OnSelZoomPhotoClick(object sender, RoutedEventArgs e) => OpenSelectedPhotoViewer();
+
+    private void OpenSelectedPhotoViewer()
+    {
+        if (_selectedObject is null || _selectedPhotos.Count == 0) return;
+        var viewer = new PhotoViewerDialog(_selectedPhotos, _selectedPhotoIndex, _selectedObject.Title, _settings.UiScalePercent)
+        {
+            Owner = Window.GetWindow(this),
+        };
+        viewer.ShowDialog();
     }
 
     private static Brush ParseBrush(string hex)

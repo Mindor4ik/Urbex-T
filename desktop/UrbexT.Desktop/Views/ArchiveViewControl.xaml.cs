@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Models;
+using UrbexT.Desktop.Dialogs;
 using UrbexT.Desktop.Services;
 
 namespace UrbexT.Desktop.Views;
@@ -35,9 +36,14 @@ public partial class ArchiveViewControl : UserControl
         TacticalMotion.AnimateListBoxItems(ArchiveList, offsetY: 8);
     }
 
-    public void BindState(List<ArchiveItem> items)
+    public void BindState(List<ArchiveItem> items, bool editorEnabled = true)
     {
         _items = items;
+        ImportFileBtn.Visibility = editorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        NewNoteBtn.Visibility = editorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        DeleteArchiveBtn.Visibility = editorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        SaveArchiveBtn.Visibility = editorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        NotesBox.IsReadOnly = !editorEnabled;
         RefreshList(_selected?.Id);
     }
 
@@ -171,6 +177,16 @@ public partial class ArchiveViewControl : UserControl
         _selected.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         ArchiveChanged?.Invoke();
         RefreshList(_selected.Id);
+    }
+
+    private void OnArchiveImageClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_selected is null || string.IsNullOrWhiteSpace(_selected.DataUrl)) return;
+        var viewer = new PhotoViewerDialog([_selected.DataUrl], 0, _selected.Title)
+        {
+            Owner = Window.GetWindow(this),
+        };
+        viewer.ShowDialog();
     }
 
     private void OnDeleteClick(object sender, RoutedEventArgs e)

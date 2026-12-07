@@ -161,8 +161,8 @@ public partial class MainWindow : Window
 
         MapView.BindState(mountedObjects, settings);
         ObjectsView.BindState(mountedObjects, settings);
-        BaseView.BindState(active.Payload.BaseArticles);
-        ArchiveView.BindState(active.Payload.ArchiveItems);
+        BaseView.BindState(active.Payload.BaseArticles, settings.EditorEnabled);
+        ArchiveView.BindState(active.Payload.ArchiveItems, settings.EditorEnabled);
         CommsView.BindState(settings, active.Payload.Profile, active.Payload.MeshMessages);
         ProfileView.BindState(
             active.Payload.Profile,
@@ -261,9 +261,6 @@ public partial class MainWindow : Window
             btn.HorizontalContentAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
             btn.Padding = collapsed ? new Thickness(0, 9, 0, 9) : new Thickness(11, 9, 11, 9);
         }
-
-        QuickAddPointLabel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        QuickAddPointBtn.Padding = collapsed ? new Thickness(0, 8, 0, 8) : new Thickness(12, 8, 12, 8);
     }
 
     private void ApplyUiScale(int scalePercent, bool animate)
@@ -405,9 +402,6 @@ public partial class MainWindow : Window
             icon.Stroke = active ? new SolidColorBrush(accent) : new SolidColorBrush(NavMutedStroke);
         }
     }
-
-    private void OnQuickAddPointClick(object sender, RoutedEventArgs e) =>
-        OpenCreateObjectDialog(MapView.CenterLat, MapView.CenterLon);
 
     private void OpenCreateObjectDialog(double lat, double lon)
     {

@@ -8,6 +8,7 @@ using System.Windows.Media;
 using ShapesPath = System.Windows.Shapes.Path;
 using Microsoft.Win32;
 using UrbexT.Core.Catalogs;
+using UrbexT.Core.Data;
 using UrbexT.Core.Storage;
 using UrbexT.Desktop.Controls;
 using UrbexT.Desktop.Dialogs;
@@ -77,11 +78,32 @@ public partial class SettingsViewControl : UserControl
 
         DefaultObjectsViewBox.ItemsSource = new List<SelectItem>
         {
-            new("cards", "Карточки (подробный вид)"),
-            new("list", "Компактный список"),
+            new("cards", "Карточки"),
+            new("list", "Компактный"),
         };
         DefaultObjectsViewBox.DisplayMemberPath = nameof(SelectItem.Label);
         DefaultObjectsViewBox.SelectedValuePath = nameof(SelectItem.Id);
+
+        PageSizeBox.ItemsSource = new List<SelectItem>
+        {
+            new("8", "8 записей"),
+            new("12", "12 записей"),
+            new("16", "16 записей"),
+            new("24", "24 записи"),
+            new("50", "50 записей"),
+        };
+        PageSizeBox.DisplayMemberPath = nameof(SelectItem.Label);
+        PageSizeBox.SelectedValuePath = nameof(SelectItem.Id);
+
+        ImageCacheLimitBox.ItemsSource = new List<SelectItem>
+        {
+            new("32", "32 МБ"),
+            new("64", "64 МБ"),
+            new("128", "128 МБ"),
+            new("256", "256 МБ"),
+        };
+        ImageCacheLimitBox.DisplayMemberPath = nameof(SelectItem.Label);
+        ImageCacheLimitBox.SelectedValuePath = nameof(SelectItem.Id);
     }
 
     public void SelectCategory(int index)
@@ -121,17 +143,17 @@ public partial class SettingsViewControl : UserControl
         switch (_activeCategory)
         {
             case 0:
-                TacticalMotion.AnimateTileCascade([CategoryGridBar, DbListCard, DbImportCard]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, DbListCard, DbImportCard, DbResetCard]);
                 TacticalMotion.AnimateListBoxItems(WorkspacesList, 8.0);
                 break;
             case 1:
-                TacticalMotion.AnimateTileCascade([CategoryGridBar, MapSettingsCard, TileCacheBox]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, MapSettingsCard, MapLayersCard, TileCacheBox]);
                 break;
             case 2:
-                TacticalMotion.AnimateTileCascade([CategoryGridBar, RadioSettingsCard]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, RadioSettingsCard, RadioSummaryCard]);
                 break;
             case 3:
-                TacticalMotion.AnimateTileCascade([CategoryGridBar, UiScaleCard, UiSettingsCard]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, UiScaleCard, UiDisplayParamsCard, UiSettingsCard]);
                 break;
         }
     }
@@ -154,6 +176,8 @@ public partial class SettingsViewControl : UserControl
         MapLayerBox.SelectedValue = s.MapLayer;
         PowerProfileBox.SelectedValue = s.PowerProfile;
         DefaultObjectsViewBox.SelectedValue = string.Equals(s.DefaultObjectsView, "list", StringComparison.OrdinalIgnoreCase) ? "list" : "cards";
+        PageSizeBox.SelectedValue = MatchOrNearestOption([8, 12, 16, 24, 50], s.PageSize).ToString(CultureInfo.InvariantCulture);
+        ImageCacheLimitBox.SelectedValue = MatchOrNearestOption([32, 64, 128, 256], s.ImageCacheLimitMb).ToString(CultureInfo.InvariantCulture);
         DefaultZoneRadiusBox.Text = s.DefaultZoneRadiusM.ToString(CultureInfo.InvariantCulture);
         HazardAlertBox.Text = s.HazardProximityAlertM.ToString(CultureInfo.InvariantCulture);
 
@@ -166,10 +190,14 @@ public partial class SettingsViewControl : UserControl
         MeshEnabledSwitch.SetCheckedSilently(s.MeshEnabled);
         RadioTabSwitch.SetCheckedSilently(s.RadioChannelsTabEnabled);
         AutoSyncMeshSwitch.SetCheckedSilently(s.AutoSyncOnMesh);
+        RadioPresetsSummaryText.Text = $"Активных пресетов радиоканалов в базе: {s.RadioChannels.Count}. Откройте раздел «Связь» для настройки частот, субтонов, ключей шифрования и экспорта в CHIRP.";
 
+        EditorEnabledSwitch.SetCheckedSilently(s.EditorEnabled);
         SidebarCollapseSwitch.SetCheckedSilently(s.SidebarCollapseEnabled);
         AnimationsSwitch.SetCheckedSilently(s.MapLoadAnimationEnabled);
         PdaModeSwitch.SetCheckedSilently(s.PdaModeEnabled);
+        KeepScreenAwakeSwitch.SetCheckedSilently(s.KeepScreenAwake);
+        HapticFeedbackSwitch.SetCheckedSilently(s.HapticFeedback);
         MaskCoordsSwitch.SetCheckedSilently(s.MaskCoordinatesOnScreen);
         ConfirmDeleteSwitch.SetCheckedSilently(s.ConfirmBeforeDelete);
         LowMemorySwitch.SetCheckedSilently(s.LowMemoryMode);
@@ -183,6 +211,9 @@ public partial class SettingsViewControl : UserControl
         SelectCategory(_activeCategory);
         _suppress = false;
     }
+
+    private static int MatchOrNearestOption(int[] allowed, int val) =>
+        allowed.OrderBy(a => Math.Abs(a - val)).First();
 
     private void UpdateUiScaleVisuals(int scalePercent)
     {
@@ -221,7 +252,7 @@ public partial class SettingsViewControl : UserControl
                 Name = w.Meta.Name,
                 BadgeText = badge,
                 BadgeVisibility = string.IsNullOrEmpty(badge) ? Visibility.Collapsed : Visibility.Visible,
-                Subtitle = $"{w.Meta.RegionLabel} · объектов: {w.Payload.Objects.Count}",
+                Subtitle = $"{w.Meta.RegionLabel} · объектов: {w.Payload.Objects.Count} · статей: {w.Payload.BaseArticles.Count}",
             };
         }).ToList();
     }
@@ -295,6 +326,10 @@ public partial class SettingsViewControl : UserControl
             _ => 10_000,
         };
         s.DefaultObjectsView = DefaultObjectsViewBox.SelectedValue as string ?? "cards";
+        if (PageSizeBox.SelectedValue is string psRaw && int.TryParse(psRaw, out var ps))
+            s.PageSize = ps;
+        if (ImageCacheLimitBox.SelectedValue is string icRaw && int.TryParse(icRaw, out var ic))
+            s.ImageCacheLimitMb = ic;
 
         if (int.TryParse(DefaultZoneRadiusBox.Text.Trim(), out var zr))
             s.DefaultZoneRadiusM = Math.Clamp(zr, 10, 5000);
@@ -311,9 +346,12 @@ public partial class SettingsViewControl : UserControl
         s.RadioChannelsTabEnabled = RadioTabSwitch.IsChecked;
         s.AutoSyncOnMesh = AutoSyncMeshSwitch.IsChecked;
 
+        s.EditorEnabled = EditorEnabledSwitch.IsChecked;
         s.SidebarCollapseEnabled = SidebarCollapseSwitch.IsChecked;
         s.MapLoadAnimationEnabled = AnimationsSwitch.IsChecked;
         s.PdaModeEnabled = PdaModeSwitch.IsChecked;
+        s.KeepScreenAwake = KeepScreenAwakeSwitch.IsChecked;
+        s.HapticFeedback = HapticFeedbackSwitch.IsChecked;
         s.MaskCoordinatesOnScreen = MaskCoordsSwitch.IsChecked;
         s.ConfirmBeforeDelete = ConfirmDeleteSwitch.IsChecked;
         s.LowMemoryMode = LowMemorySwitch.IsChecked;
@@ -343,11 +381,47 @@ public partial class SettingsViewControl : UserControl
     private void OnDeleteWorkspaceClick(object sender, RoutedEventArgs e)
     {
         if (_store is null || sender is not Button btn || btn.Tag is not string id) return;
+        if (_store.Workspaces.Count <= 1)
+        {
+            DbStatusText.Text = "Нельзя удалить единственную базу данных.";
+            return;
+        }
+        var target = _store.Workspaces.FirstOrDefault(w => w.Meta.Id == id);
+        if (_store.ActiveWorkspace.Payload.Settings.ConfirmBeforeDelete && target is not null)
+        {
+            var ok = TacticalConfirmDialog.Confirm(
+                Window.GetWindow(this),
+                "Удаление базы данных",
+                $"Удалить сектор «{target.Meta.Name}» ({target.Payload.Objects.Count} объектов)?",
+                "Удалить",
+                "Отмена",
+                danger: true);
+            if (!ok) return;
+        }
         if (!_store.DeleteWorkspace(id))
         {
             DbStatusText.Text = "Нельзя удалить единственную базу данных.";
             return;
         }
+        RefreshWorkspacesList();
+        StateReloaded?.Invoke();
+    }
+
+    private void OnResetSeedClick(object sender, RoutedEventArgs e)
+    {
+        if (_store is null) return;
+        var ok = TacticalConfirmDialog.Confirm(
+            Window.GetWindow(this),
+            "Сброс активной базы",
+            $"Восстановить базу «{_store.ActiveWorkspace.Meta.Name}» к исходному полевому набору?\nВсе несохранённые изменения в этой базе будут заменены.",
+            "Сбросить",
+            "Отмена",
+            danger: true);
+        if (!ok) return;
+
+        _store.ActiveWorkspace.Payload = SeedData.CreateSeedPayload();
+        _store.SaveActiveWorkspace();
+        DbStatusText.Text = "Активная локальная база восстановлена к исходному набору.";
         RefreshWorkspacesList();
         StateReloaded?.Invoke();
     }

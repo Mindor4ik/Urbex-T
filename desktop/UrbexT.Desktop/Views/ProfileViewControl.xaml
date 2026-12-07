@@ -3,11 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:services="clr-namespace:UrbexT.Desktop.Services">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="20">
-        <Grid MaxWidth="1120" HorizontalAlignment="Left">
+        <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="620"/>
+                <ColumnDefinition Width="1.35*"/>
                 <ColumnDefinition Width="18"/>
-                <ColumnDefinition Width="420"/>
+                <ColumnDefinition Width="0.9*"/>
             </Grid.ColumnDefinitions>
 
             <!-- Left Column: Local Operator Profile Form (1:1 Web ProfileView.tsx) -->

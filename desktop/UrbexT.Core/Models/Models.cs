@@ -463,7 +463,7 @@ public sealed class AppSettings
     public string PdaOrientation { get; set; } = "landscape";
 
     [JsonPropertyName("editorEnabled")]
-    public bool EditorEnabled { get; set; }
+    public bool EditorEnabled { get; set; } = true;
 
     [JsonPropertyName("radioChannels")]
     public List<RadioChannelPreset> RadioChannels { get; set; } = new();

@@ -11,25 +11,27 @@
         <!-- Top search, section pills & +Article CTA -->
         <Grid x:Name="BaseTopBar" Grid.Row="0" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="300"/>
-                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="380"/>
+                <ColumnDefinition Width="16"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}"
+            <TextBox x:Name="SearchBox" Grid.Column="0" MinHeight="38" Style="{StaticResource TacticalTextBox}"
                      services:TextBoxHelper.Placeholder="Поиск по инструкциям и заметкам..."
                      TextChanged="OnSearchChanged"/>
-            <Border Grid.Column="2" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
-                <WrapPanel>
-                    <Button x:Name="SecAllBtn" Content="Все" Style="{StaticResource FilterPillActiveButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="all"/>
-                    <Button x:Name="SecSafetyBtn" Content="Безопасность" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="safety"/>
-                    <Button x:Name="SecNavBtn" Content="Навигация" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="navigation"/>
-                    <Button x:Name="SecCommsBtn" Content="Связь" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="comms"/>
-                    <Button x:Name="SecArchBtn" Content="Конструкции" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="architecture"/>
-                    <Button x:Name="SecNoteBtn" Content="Заметки" Style="{StaticResource FilterPillButton}" Click="OnSectionFilterClick" Tag="field_note"/>
-                </WrapPanel>
-            </Border>
-            <Button Grid.Column="3" Content="+ Статья" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" Click="OnNewArticleClick"/>
+            <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalAlignment="Left">
+                <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="SecAllBtn" Content="Все" Style="{StaticResource FilterPillActiveButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="all"/>
+                        <Button x:Name="SecSafetyBtn" Content="Безопасность" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="safety"/>
+                        <Button x:Name="SecNavBtn" Content="Навигация" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="navigation"/>
+                        <Button x:Name="SecCommsBtn" Content="Связь" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="comms"/>
+                        <Button x:Name="SecArchBtn" Content="Конструкции" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnSectionFilterClick" Tag="architecture"/>
+                        <Button x:Name="SecNoteBtn" Content="Заметки" Style="{StaticResource FilterPillButton}" Click="OnSectionFilterClick" Tag="field_note"/>
+                    </StackPanel>
+                </Border>
+            </ScrollViewer>
+            <Button x:Name="NewArticleBtn" Grid.Column="3" Content="+ Статья" MinHeight="38" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" Click="OnNewArticleClick"/>
         </Grid>
 
         <Grid Grid.Row="1">
@@ -143,8 +145,8 @@
                             </Grid.ColumnDefinitions>
                             <CheckBox x:Name="PinnedCheck" Content="Закрепить статью вверху списка" VerticalAlignment="Center"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Button Content="Удалить" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="OnDeleteClick"/>
-                                <Button Content="Сохранить статью" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
+                                <Button x:Name="DeleteArticleBtn" Content="Удалить" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="OnDeleteClick"/>
+                                <Button x:Name="SaveArticleBtn" Content="Сохранить статью" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
                             </StackPanel>
                         </Grid>
                     </Grid>

@@ -175,7 +175,7 @@
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Width="15" Height="15" Stretch="Uniform"/>
                     </Button>
-                    <Button Width="36" Height="32" Style="{StaticResource PrimaryButton}" Padding="0"
+                    <Button x:Name="PickPointBtn" Width="36" Height="32" Style="{StaticResource PrimaryButton}" Padding="0"
                             Click="OnPickModeClick" ToolTip="Поставить точку на карте">
                         <Path Data="{StaticResource IconPlusGeom}" Stroke="#0C0F0E" StrokeThickness="2.2"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -216,6 +216,60 @@
                     </Button>
                 </Grid>
 
+                <!-- Photo Preview Carousel inside Map Selected Card -->
+                <Border x:Name="SelPhotoFrame" Visibility="Collapsed" Height="148" Background="#0C0F0E"
+                        BorderBrush="#252E2A" BorderThickness="1" CornerRadius="9" Margin="0,0,0,10" ClipToBounds="True">
+                    <Grid>
+                        <Image x:Name="SelPreviewImage" Stretch="Uniform" Cursor="Hand"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               MouseLeftButtonUp="OnSelPhotoClick"
+                               ToolTip="Нажмите для открытия в окне просмотра"/>
+
+                        <Border VerticalAlignment="Bottom" Height="42" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#000C0F0E" Offset="0"/>
+                                    <GradientStop Color="#D90C0F0E" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+
+                        <Button x:Name="SelPrevPhotoBtn" Style="{StaticResource TacticalButton}"
+                                Width="28" Height="28" Padding="0"
+                                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0"
+                                Background="#CC131816" BorderBrush="#323E39"
+                                ToolTip="Предыдущее фото" Click="OnSelPrevPhotoClick">
+                            <Path Data="{StaticResource IconChevronLeftGeom}" Stroke="#E6EBE8" StrokeThickness="2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Width="12" Height="12" Stretch="Uniform"/>
+                        </Button>
+
+                        <Button x:Name="SelNextPhotoBtn" Style="{StaticResource TacticalButton}"
+                                Width="28" Height="28" Padding="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"
+                                Background="#CC131816" BorderBrush="#323E39"
+                                ToolTip="Следующее фото" Click="OnSelNextPhotoClick">
+                            <Path Data="{StaticResource IconChevronRightGeom}" Stroke="#E6EBE8" StrokeThickness="2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Width="12" Height="12" Stretch="Uniform"/>
+                        </Button>
+
+                        <Grid VerticalAlignment="Bottom" Margin="8,0,8,7">
+                            <Border HorizontalAlignment="Left" Background="#CC131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="5" Padding="6,2"
+                                    VerticalAlignment="Center" IsHitTestVisible="False">
+                                <TextBlock x:Name="SelPhotoCounterText" FontFamily="Consolas" FontSize="10.5" Foreground="#E6EBE8"/>
+                            </Border>
+                            <Button HorizontalAlignment="Right" Style="{StaticResource TacticalButton}" Width="26" Height="24" Padding="0"
+                                    Background="#CC131816" BorderBrush="#323E39"
+                                    ToolTip="Приблизить фото" Click="OnSelZoomPhotoClick">
+                                <Path Data="{StaticResource IconMaximizeGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="11" Height="11" Stretch="Uniform"/>
+                            </Button>
+                        </Grid>
+                    </Grid>
+                </Border>
+
                 <WrapPanel Margin="0,0,0,8">
                     <Border x:Name="SelStatusPill" Background="#1A201E" BorderBrush="#5B9D72" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,6,4">
                         <StackPanel Orientation="Horizontal">
@@ -250,7 +304,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <Button Grid.Column="0" Content="Открыть в реестре" Style="{StaticResource PrimaryButton}" Click="OnOpenInRegistryClick"/>
-                    <Button Grid.Column="2" Content="Редактировать" Style="{StaticResource TacticalButton}" Click="OnEditSelectedClick"/>
+                    <Button x:Name="SelEditBtn" Grid.Column="2" Content="Редактировать" Style="{StaticResource TacticalButton}" Click="OnEditSelectedClick"/>
                 </Grid>
             </StackPanel>
         </Border>

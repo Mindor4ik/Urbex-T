@@ -166,9 +166,67 @@
                                     <TextBlock x:Name="DetailCategory" FontSize="12.5" Foreground="#98A49E" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <Button Grid.Column="2" Content="На карте" Style="{StaticResource PrimaryButton}" Margin="10,0,6,0" VerticalAlignment="Center" Click="OnShowOnMapClick"/>
-                                <Button Grid.Column="3" Content="Изменить" Style="{StaticResource TacticalButton}" Margin="0,0,6,0" VerticalAlignment="Center" Click="OnEditObjectClick"/>
-                                <Button Grid.Column="4" Content="Удалить" Style="{StaticResource DangerButton}" VerticalAlignment="Center" Click="OnDeleteObjectClick"/>
+                                <Button x:Name="EditObjectBtn" Grid.Column="3" Content="Изменить" Style="{StaticResource TacticalButton}" Margin="0,0,6,0" VerticalAlignment="Center" Click="OnEditObjectClick"/>
+                                <Button x:Name="DeleteObjectBtn" Grid.Column="4" Content="Удалить" Style="{StaticResource DangerButton}" VerticalAlignment="Center" Click="OnDeleteObjectClick"/>
                             </Grid>
+
+                            <!-- Full-width Top Photo Gallery (below header, above status & coordinates) -->
+                            <Border x:Name="PhotoFrame" Visibility="Collapsed" Height="240" Background="#0C0F0E"
+                                    BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Margin="0,0,0,14" ClipToBounds="True">
+                                <Grid>
+                                    <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Hand"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           MouseLeftButtonUp="OnPhotoSurfaceClick"
+                                           ToolTip="Нажмите для просмотра и масштабирования"/>
+
+                                    <!-- Subtle bottom vignette for crisp counter & zoom button -->
+                                    <Border VerticalAlignment="Bottom" Height="56" IsHitTestVisible="False">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#000C0F0E" Offset="0"/>
+                                                <GradientStop Color="#D90C0F0E" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+
+                                    <Button x:Name="PrevPhotoBtn" Style="{StaticResource TacticalButton}"
+                                            Width="34" Height="34" Padding="0"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
+                                            Background="#CC131816" BorderBrush="#323E39"
+                                            ToolTip="Предыдущее фото" Click="OnPrevPhotoClick">
+                                        <Path Data="{StaticResource IconChevronLeftGeom}" Stroke="#E6EBE8" StrokeThickness="2.1"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Width="14" Height="14" Stretch="Uniform"/>
+                                    </Button>
+
+                                    <Button x:Name="NextPhotoBtn" Style="{StaticResource TacticalButton}"
+                                            Width="34" Height="34" Padding="0"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
+                                            Background="#CC131816" BorderBrush="#323E39"
+                                            ToolTip="Следующее фото" Click="OnNextPhotoClick">
+                                        <Path Data="{StaticResource IconChevronRightGeom}" Stroke="#E6EBE8" StrokeThickness="2.1"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Width="14" Height="14" Stretch="Uniform"/>
+                                    </Button>
+
+                                    <Grid VerticalAlignment="Bottom" Margin="10,0,10,10">
+                                        <Border HorizontalAlignment="Left" Background="#CC131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,3"
+                                                VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <TextBlock x:Name="PhotoCounterText" FontFamily="Consolas" FontSize="11.5" Foreground="#E6EBE8"/>
+                                        </Border>
+                                        <Button HorizontalAlignment="Right" Style="{StaticResource TacticalButton}" Padding="9,4"
+                                                Background="#CC131816" BorderBrush="#323E39"
+                                                ToolTip="Открыть в окне с приближением" Click="OnZoomPhotoClick">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconMaximizeGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="12" Height="12" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Приблизить" FontSize="11.5" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                </Grid>
+                            </Border>
 
                             <!-- Quick status & buildingState selectors -->
                             <Grid Margin="0,0,0,14">
@@ -230,30 +288,6 @@
                                     <TextBlock x:Name="DetailFloorsChip" FontSize="12" Foreground="#98A49E"/>
                                 </Border>
                             </WrapPanel>
-
-                            <!-- Photo preview -->
-                            <Border x:Name="PhotoFrame" Visibility="Collapsed" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <Image x:Name="PreviewImage" MaxHeight="260" Stretch="Uniform" Cursor="Hand" Margin="0,0,0,8"
-                                           MouseLeftButtonUp="OnZoomPhotoClick" ToolTip="Нажмите для увеличения"/>
-                                    <Grid>
-                                        <TextBlock x:Name="PhotoCounterText" FontSize="11.5" Foreground="#98A49E" VerticalAlignment="Center"/>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button Content="Увеличить" Style="{StaticResource TacticalButton}" Padding="10,4" Margin="0,0,6,0" Click="OnZoomPhotoClick"/>
-                                            <Button Style="{StaticResource TacticalButton}" Width="30" Height="28" Padding="0" Margin="0,0,6,0" ToolTip="Предыдущее фото" Click="OnPrevPhotoClick">
-                                                <Path Data="{StaticResource IconChevronLeftGeom}" Stroke="#E6EBE8" StrokeThickness="2"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                      Width="13" Height="13" Stretch="Uniform"/>
-                                            </Button>
-                                            <Button Style="{StaticResource TacticalButton}" Width="30" Height="28" Padding="0" ToolTip="Следующее фото" Click="OnNextPhotoClick">
-                                                <Path Data="{StaticResource IconChevronRightGeom}" Stroke="#E6EBE8" StrokeThickness="2"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                      Width="13" Height="13" Stretch="Uniform"/>
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
 
                             <!-- Description & Access Notes Cards -->
                             <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">

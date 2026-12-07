@@ -15,18 +15,18 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal">
-                <Button Content="+ Фото/файл" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="OnImportFileClick"/>
-                <Button Content="+ Заметка" Style="{StaticResource TacticalButton}" Click="OnNewNoteClick"/>
+                <Button x:Name="ImportFileBtn" Content="+ Фото/файл" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="OnImportFileClick"/>
+                <Button x:Name="NewNoteBtn" Content="+ Заметка" Style="{StaticResource TacticalButton}" Click="OnNewNoteClick"/>
             </StackPanel>
             <Border Grid.Column="1" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Right">
-                <WrapPanel>
+                <StackPanel Orientation="Horizontal">
                     <Button x:Name="ArchAllBtn" Content="Все" Style="{StaticResource FilterPillActiveButton}" Margin="0,0,2,0" Click="OnTypeFilterClick" Tag="all"/>
                     <Button x:Name="ArchPhotoBtn" Content="Фото" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnTypeFilterClick" Tag="photo"/>
                     <Button x:Name="ArchVideoBtn" Content="Видео" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnTypeFilterClick" Tag="video"/>
                     <Button x:Name="ArchAudioBtn" Content="Аудио" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnTypeFilterClick" Tag="audio"/>
                     <Button x:Name="ArchNoteBtn" Content="Заметки" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnTypeFilterClick" Tag="note"/>
                     <Button x:Name="ArchDocBtn" Content="Документы" Style="{StaticResource FilterPillButton}" Click="OnTypeFilterClick" Tag="document"/>
-                </WrapPanel>
+                </StackPanel>
             </Border>
         </Grid>
 
@@ -127,7 +127,8 @@
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                             <StackPanel>
                                 <Border x:Name="ImageContainer" Visibility="Collapsed" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,12">
-                                    <Image x:Name="ItemImage" MaxHeight="340" Stretch="Uniform"/>
+                                    <Image x:Name="ItemImage" MaxHeight="340" Stretch="Uniform" Cursor="Hand"
+                                           MouseLeftButtonUp="OnArchiveImageClick" ToolTip="Нажмите для приближения"/>
                                 </Border>
                                 <TextBlock Text="Заметка / текстовое содержимое" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,5"/>
                                 <TextBox x:Name="NotesBox" Style="{StaticResource TacticalTextBox}" AcceptsReturn="True" Height="220" TextWrapping="Wrap"
@@ -137,8 +138,8 @@
                         </ScrollViewer>
 
                         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                            <Button Content="Удалить" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="OnDeleteClick"/>
-                            <Button Content="Сохранить заметку" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
+                            <Button x:Name="DeleteArchiveBtn" Content="Удалить" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="OnDeleteClick"/>
+                            <Button x:Name="SaveArchiveBtn" Content="Сохранить заметку" Style="{StaticResource PrimaryButton}" Click="OnSaveClick"/>
                         </StackPanel>
                     </Grid>
                 </Grid>

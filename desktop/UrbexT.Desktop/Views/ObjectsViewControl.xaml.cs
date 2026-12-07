@@ -77,7 +77,17 @@ public partial class ObjectsViewControl : UserControl
         _settings = settings;
         _viewMode = string.Equals(settings.DefaultObjectsView, "list", StringComparison.OrdinalIgnoreCase) ? "compact" : "cards";
         UpdateViewModeButtons();
+        ApplyEditorMode();
         ApplyFilters(selectObjectId ?? _selected?.Id, animateList: false);
+    }
+
+    private void ApplyEditorMode()
+    {
+        var editable = _settings.EditorEnabled;
+        EditObjectBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        DeleteObjectBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        QuickStatusCombo.IsEnabled = editable;
+        QuickBuildingStateCombo.IsEnabled = editable;
     }
 
     private void UpdateViewModeButtons()
@@ -237,6 +247,9 @@ public partial class ObjectsViewControl : UserControl
         PhotoFrame.Visibility = Visibility.Visible;
         PreviewImage.Source = bmp;
         PhotoCounterText.Text = $"Фото {idx + 1} / {_photos.Count}";
+        var hasMulti = _photos.Count > 1;
+        PrevPhotoBtn.Visibility = hasMulti ? Visibility.Visible : Visibility.Collapsed;
+        NextPhotoBtn.Visibility = hasMulti ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnFilterChanged(object sender, TextChangedEventArgs e) => ApplyFilters(_selected?.Id);
@@ -343,32 +356,22 @@ public partial class ObjectsViewControl : UserControl
         RenderPhoto();
     }
 
-    private void OnZoomPhotoClick(object sender, RoutedEventArgs e)
+    private void OnPhotoSurfaceClick(object sender, MouseButtonEventArgs e)
     {
-        if (PreviewImage.Source is null || _selected is null) return;
-        var modal = new Window
+        e.Handled = true;
+        OpenPhotoViewer();
+    }
+
+    private void OnZoomPhotoClick(object sender, RoutedEventArgs e) => OpenPhotoViewer();
+
+    private void OpenPhotoViewer()
+    {
+        if (_photos.Count == 0 || _selected is null) return;
+        var viewer = new PhotoViewerDialog(_photos, _photoIndex, _selected.Title, _settings.UiScalePercent)
         {
-            Title = $"{_selected.Title} — Фото {_photoIndex + 1}/{_photos.Count}",
-            Width = 920,
-            Height = 680,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = Window.GetWindow(this),
-            Background = new SolidColorBrush(Color.FromRgb(12, 15, 14)),
-            Content = new Grid
-            {
-                Margin = new Thickness(12),
-                Children =
-                {
-                    new Image
-                    {
-                        Source = PreviewImage.Source,
-                        Stretch = Stretch.Uniform,
-                    }
-                }
-            }
         };
-        WindowThemeHelper.ApplyDarkTitleBar(modal);
-        modal.ShowDialog();
+        viewer.ShowDialog();
     }
 
     private static Brush ParseBrush(string hex)

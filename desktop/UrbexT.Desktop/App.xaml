@@ -66,6 +66,8 @@
             <Geometry x:Key="IconLocateGeom">M12,2 V6 M12,18 V22 M2,12 H6 M18,12 H22 M12,5 A7,7 0 1,1 12,19 A7,7 0 1,1 12,5 Z M12,10 A2,2 0 1,1 12,14 A2,2 0 1,1 12,10 Z</Geometry>
             <Geometry x:Key="IconCopyGeom">M9,9 H20 V20 H9 Z M5,15 H4 C3.45,15 3,14.55 3,14 V4 C3,3.45 3.45,3 4,3 H14 C14.55,3 15,3.45 15,4 V5</Geometry>
             <Geometry x:Key="IconPinGeom">M12,17 V22 M9,10.76 A2,2 0 0,1 7.89,12.55 L5.6,13.7 C5.23,13.88 5,14.26 5,14.67 V16 C5,16.55 5.45,17 6,17 H18 C18.55,17 19,16.55 19,16 V14.67 C19,14.26 18.77,13.88 18.4,13.7 L16.11,12.55 A2,2 0 0,1 15,10.76 V6 C15,5.45 15.45,5 16,5 C16.55,5 17,4.55 17,4 V3 C17,2.45 16.55,2 16,2 H8 C7.45,2 7,2.45 7,3 V4 C7,4.55 7.45,5 8,5 C8.55,5 9,5.45 9,6 Z</Geometry>
+            <Geometry x:Key="IconMaximizeGeom">M15,3 H21 V9 M9,21 H3 V15 M21,3 L14,10 M3,21 L10,14</Geometry>
+            <Geometry x:Key="IconRotateCcwGeom">M3,12 A9,9 0 1,0 9,3.7 L3,8 M3,3 V8 H8</Geometry>
 
             <!-- Global defaults -->
             <Style TargetType="Window">
@@ -362,6 +364,7 @@
                 <Setter Property="SelectionBrush" Value="{StaticResource AccentPrimaryGreenBrush}"/>
                 <Setter Property="SelectionOpacity" Value="0.35"/>
                 <Setter Property="Padding" Value="10,8"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Template">
                     <Setter.Value>
@@ -376,13 +379,13 @@
                                                Text="{Binding Path=(services:TextBoxHelper.Placeholder), RelativeSource={RelativeSource TemplatedParent}}"
                                                Foreground="#5A6660"
                                                FontSize="{TemplateBinding FontSize}"
-                                               Margin="11,8"
-                                               VerticalAlignment="Center"
+                                               Margin="12,8,10,8"
+                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                                IsHitTestVisible="False"
                                                TextTrimming="CharacterEllipsis"
                                                Visibility="Collapsed"/>
                                     <ScrollViewer x:Name="PART_ContentHost"
-                                                  Margin="{TemplateBinding Padding}"
+                                                  Margin="0"
                                                   VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                                 </Grid>
                             </Border>
