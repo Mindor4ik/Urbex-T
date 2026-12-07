@@ -48,14 +48,21 @@
             <Geometry x:Key="IconBookGeom">M2,3 H8 C10.2,3 12,4.8 12,7 V21 C12,19.3 10.7,18 9,18 H2 Z M22,3 H16 C13.8,3 12,4.8 12,7 V21 C12,19.3 13.3,18 15,18 H22 Z</Geometry>
             <Geometry x:Key="IconArchiveGeom">M2,4 H22 V8 H2 Z M4,8 V20 C4,20.55 4.45,21 5,21 H19 C19.55,21 20,20.55 20,20 V8 M10,12 H14</Geometry>
             <Geometry x:Key="IconUserGeom">M19,21 V19 C19,16.8 17.2,15 15,15 H9 C6.8,15 5,16.8 5,19 V21 M12,3 A4,4 0 1,1 12,11 A4,4 0 1,1 12,3 Z</Geometry>
-            <Geometry x:Key="IconSettingsGeom">M12,8.5 A3.5,3.5 0 1,1 12,15.5 A3.5,3.5 0 1,1 12,8.5 Z M12,2 V4.5 M12,19.5 V22 M4.93,4.93 L6.7,6.7 M17.3,17.3 L19.07,19.07 M2,12 H4.5 M19.5,12 H22 M4.93,19.07 L6.7,17.3 M17.3,6.7 L19.07,4.93 M12,5 A7,7 0 1,1 12,19 A7,7 0 1,1 12,5 Z</Geometry>
+            <Geometry x:Key="IconSettingsGeom">M12,15 A3,3 0 1,1 12,9 A3,3 0 1,1 12,15 Z M19.4,15 A1.65,1.65 0 0,0 19.73,16.82 L19.79,16.88 A2,2 0 0,1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0,0 15.08,19.32 A1.65,1.65 0 0,0 14.08,20.83 V21 A2,2 0 0,1 10.08,21 V20.91 A1.65,1.65 0 0,0 9,19.4 A1.65,1.65 0 0,0 7.18,19.73 L7.12,19.79 A2,2 0 0,1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0,0 4.68,15.08 A1.65,1.65 0 0,0 3.17,14.08 H3 A2,2 0 0,1 3,10.08 H3.09 A1.65,1.65 0 0,0 4.6,9 A1.65,1.65 0 0,0 4.27,7.18 L4.21,7.12 A2,2 0 0,1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0,0 8.92,4.68 H9 A1.65,1.65 0 0,0 10,3.17 V3 A2,2 0 0,1 14,3 V3.09 A1.65,1.65 0 0,0 15,4.6 A1.65,1.65 0 0,0 16.82,4.27 L16.88,4.21 A2,2 0 0,1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0,0 19.32,8.92 V9 A1.65,1.65 0 0,0 20.83,10 H21 A2,2 0 0,1 21,14 H20.91 A1.65,1.65 0 0,0 19.4,15 Z</Geometry>
             <Geometry x:Key="IconDatabaseGeom">M12,3 C7.03,3 3,4.34 3,6 C3,7.66 7.03,9 12,9 C16.97,9 21,7.66 21,6 C21,4.34 16.97,3 12,3 Z M3,6 V18 C3,19.66 7.03,21 12,21 C16.97,21 21,19.66 21,18 V6 M3,12 C3,13.66 7.03,15 12,15 C16.97,15 21,13.66 21,12</Geometry>
             <Geometry x:Key="IconSmartphoneGeom">M7,2 H17 C18.1,2 19,2.9 19,4 V20 C19,21.1 18.1,22 17,22 H7 C5.9,22 5,21.1 5,20 V4 C5,2.9 5.9,2 7,2 Z M11,18 H13</Geometry>
             <Geometry x:Key="IconShieldGeom">M12,2 L20,5 V11 C20,16.2 16.6,20.8 12,22 C7.4,20.8 4,16.2 4,11 V5 Z</Geometry>
             <Geometry x:Key="IconSearchGeom">M11,3 A8,8 0 1,1 11,19 A8,8 0 1,1 11,3 Z M21,21 L16.65,16.65</Geometry>
             <Geometry x:Key="IconPlusGeom">M12,5 V19 M5,12 H19</Geometry>
+            <Geometry x:Key="IconMinusGeom">M5,12 H19</Geometry>
+            <Geometry x:Key="IconCloseGeom">M18,6 L6,18 M6,6 L18,18</Geometry>
+            <Geometry x:Key="IconGlobeGeom">M12,2 A10,10 0 1,1 12,22 A10,10 0 1,1 12,2 Z M2,12 H22 M12,2 C14.5,4.7 16,8.2 16,12 C16,15.8 14.5,19.3 12,22 C9.5,19.3 8,15.8 8,12 C8,8.2 9.5,4.7 12,2 Z</Geometry>
+            <Geometry x:Key="IconGridGeom">M3,3 H21 V21 H3 Z M3,9 H21 M3,15 H21 M9,3 V21 M15,3 V21</Geometry>
+            <Geometry x:Key="IconPolygonGeom">M12,2 L21,8.5 L17.5,20 H6.5 L3,8.5 Z</Geometry>
             <Geometry x:Key="IconChevronsLeftGeom">M11,17 L6,12 L11,7 M18,17 L13,12 L18,7</Geometry>
             <Geometry x:Key="IconChevronsRightGeom">M13,17 L18,12 L13,7 M6,17 L11,12 L6,7</Geometry>
+            <Geometry x:Key="IconChevronLeftGeom">M15,18 L9,12 L15,6</Geometry>
+            <Geometry x:Key="IconChevronRightGeom">M9,18 L15,12 L9,6</Geometry>
             <Geometry x:Key="IconLocateGeom">M12,2 V6 M12,18 V22 M2,12 H6 M18,12 H22 M12,5 A7,7 0 1,1 12,19 A7,7 0 1,1 12,5 Z M12,10 A2,2 0 1,1 12,14 A2,2 0 1,1 12,10 Z</Geometry>
             <Geometry x:Key="IconCopyGeom">M9,9 H20 V20 H9 Z M5,15 H4 C3.45,15 3,14.55 3,14 V4 C3,3.45 3.45,3 4,3 H14 C14.55,3 15,3.45 15,4 V5</Geometry>
             <Geometry x:Key="IconPinGeom">M12,17 V22 M9,10.76 A2,2 0 0,1 7.89,12.55 L5.6,13.7 C5.23,13.88 5,14.26 5,14.67 V16 C5,16.55 5.45,17 6,17 H18 C18.55,17 19,16.55 19,16 V14.67 C19,14.26 18.77,13.88 18.4,13.7 L16.11,12.55 A2,2 0 0,1 15,10.76 V6 C15,5.45 15.45,5 16,5 C16.55,5 17,4.55 17,4 V3 C17,2.45 16.55,2 16,2 H8 C7.45,2 7,2.45 7,3 V4 C7,4.55 7.45,5 8,5 C8.55,5 9,5.45 9,6 Z</Geometry>
@@ -71,6 +78,78 @@
             <!-- Prevent black TextBlocks inside dark cards/templates -->
             <Style TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            </Style>
+
+            <!-- Dark Tactical ToolTips (fixes bright white Win32 tooltips) -->
+            <Style TargetType="ToolTip">
+                <Setter Property="Background" Value="#131816"/>
+                <Setter Property="Foreground" Value="#E6EBE8"/>
+                <Setter Property="BorderBrush" Value="#323E39"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="9,5"/>
+                <Setter Property="FontSize" Value="11.5"/>
+                <Setter Property="FontFamily" Value="Segoe UI"/>
+                <Setter Property="HasDropShadow" Value="True"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToolTip">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="7"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Dark Tactical ContextMenu & MenuItem -->
+            <Style TargetType="ContextMenu">
+                <Setter Property="Background" Value="#131816"/>
+                <Setter Property="Foreground" Value="#E6EBE8"/>
+                <Setter Property="BorderBrush" Value="#323E39"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="4"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ContextMenu">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}">
+                                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style TargetType="MenuItem">
+                <Setter Property="Foreground" Value="#E6EBE8"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Padding" Value="10,6"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="MenuItem">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}" Cursor="Hand">
+                                <ContentPresenter ContentSource="Header" TextElement.Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsHighlighted" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#1D3126"/>
+                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Foreground" Value="#5A6660"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
 
             <!-- Minimalist dark ScrollBar matching Web Tailwind dark scrollbars -->
@@ -125,6 +204,7 @@
 
             <!-- Secondary Tactical Button (Web dark border card button) -->
             <Style x:Key="TacticalButton" TargetType="Button">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}"/>
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                 <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}"/>
@@ -191,6 +271,7 @@
 
             <!-- Web Primary CTA Button (#5B9D72 fill with dark #0C0F0E text) -->
             <Style x:Key="PrimaryButton" TargetType="Button">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Background" Value="{StaticResource AccentPrimaryGreenBrush}"/>
                 <Setter Property="Foreground" Value="#0C0F0E"/>
                 <Setter Property="BorderBrush" Value="{StaticResource AccentPrimaryGreenBrush}"/>
@@ -271,13 +352,15 @@
                 <Setter Property="FontSize" Value="12"/>
             </Style>
 
-            <!-- TacticalTextBox with built-in placeholder watermark -->
+            <!-- TacticalTextBox with built-in placeholder watermark & green selection -->
             <Style x:Key="TacticalTextBox" TargetType="TextBox">
                 <Setter Property="Background" Value="{StaticResource BgInputBrush}"/>
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                 <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="CaretBrush" Value="{StaticResource AccentGreenBrush}"/>
+                <Setter Property="SelectionBrush" Value="{StaticResource AccentPrimaryGreenBrush}"/>
+                <Setter Property="SelectionOpacity" Value="0.35"/>
                 <Setter Property="Padding" Value="10,8"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Template">
@@ -327,6 +410,7 @@
 
             <!-- TacticalComboBox matching Web UrbexSelect -->
             <Style x:Key="TacticalComboBox" TargetType="ComboBox">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Background" Value="{StaticResource BgInputBrush}"/>
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                 <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}"/>
@@ -441,12 +525,70 @@
             </Style>
 
             <Style TargetType="CheckBox">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border x:Name="Box" Width="18" Height="18" CornerRadius="5"
+                                        Background="#0C0F0E" BorderBrush="#323E39" BorderThickness="1.2"
+                                        Margin="0,0,8,0" VerticalAlignment="Center">
+                                    <Path x:Name="CheckMark" Data="M4,9.5 L7.5,13 L14,5.5"
+                                          Stroke="#0C0F0E" StrokeThickness="2.2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="12" Height="12" Stretch="Uniform"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Visibility="Collapsed"/>
+                                </Border>
+                                <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentPrimaryGreenBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentPrimaryGreenBrush}"/>
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentGreenBrush}"/>
+                                    <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="GhostButton" TargetType="Button">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="4,3"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="7" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#131816"/>
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#252E2A"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
 
             <Style x:Key="NavButton" TargetType="Button">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
                 <Setter Property="BorderBrush" Value="Transparent"/>
@@ -480,6 +622,7 @@
             </Style>
 
             <Style x:Key="TacticalSlider" TargetType="Slider">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Foreground" Value="{StaticResource AccentGreenBrush}"/>
                 <Setter Property="Height" Value="24"/>
                 <Setter Property="Cursor" Value="Hand"/>
@@ -532,12 +675,39 @@
                 </Setter>
             </Style>
 
+            <Style TargetType="ListBoxItem">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Padding" Value="8,6"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#1D3126"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#1A201E"/>
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#5B9D72"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <Style TargetType="TabControl">
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="BorderThickness" Value="0"/>
             </Style>
 
             <Style TargetType="TabItem">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
                 <Setter Property="Background" Value="{StaticResource BgPanelBrush}"/>
                 <Setter Property="Padding" Value="14,7"/>

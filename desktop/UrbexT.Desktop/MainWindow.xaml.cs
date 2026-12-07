@@ -461,12 +461,14 @@ public partial class MainWindow : Window
     {
         if (_store.ActiveWorkspace.Payload.Settings.ConfirmBeforeDelete)
         {
-            var ans = MessageBox.Show(
-                $"Удалить объект «{target.Title}»?",
+            var confirmed = TacticalConfirmDialog.Confirm(
+                this,
                 "Удаление объекта",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (ans != MessageBoxResult.Yes) return;
+                $"Удалить объект «{target.Title}»?\nОбъект и привязанная зона периметра будут удалены из базы.",
+                "Удалить",
+                "Отмена",
+                danger: true);
+            if (!confirmed) return;
         }
 
         foreach (var ws in _store.Workspaces)

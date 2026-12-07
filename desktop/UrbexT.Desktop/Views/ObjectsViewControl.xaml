@@ -22,10 +22,30 @@
             <Border Grid.Column="2" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
                     <Button x:Name="FilterAllBtn" Content="Все" Style="{StaticResource FilterPillActiveButton}" Margin="0,0,2,0" Click="OnStatusFilterClick" Tag="all"/>
-                    <Button x:Name="FilterVerifiedBtn" Content="● Подтверждён" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnStatusFilterClick" Tag="verified"/>
-                    <Button x:Name="FilterUnverifiedBtn" Content="▲ Проверка" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnStatusFilterClick" Tag="unverified"/>
-                    <Button x:Name="FilterContestedBtn" Content="◆ Спорный" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnStatusFilterClick" Tag="contested"/>
-                    <Button x:Name="FilterHazardousBtn" Content="✖ Опасен" Style="{StaticResource FilterPillButton}" Click="OnStatusFilterClick" Tag="hazardous"/>
+                    <Button x:Name="FilterVerifiedBtn" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnStatusFilterClick" Tag="verified">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6.5" Height="6.5" Fill="#5B9D72" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Подтверждён" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="FilterUnverifiedBtn" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnStatusFilterClick" Tag="unverified">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6.5" Height="6.5" Fill="#D39239" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Проверка" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="FilterContestedBtn" Style="{StaticResource FilterPillButton}" Margin="0,0,2,0" Click="OnStatusFilterClick" Tag="contested">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6.5" Height="6.5" Fill="#DF9E43" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Спорный" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="FilterHazardousBtn" Style="{StaticResource FilterPillButton}" Click="OnStatusFilterClick" Tag="hazardous">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6.5" Height="6.5" Fill="#DC6860" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Опасен" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Border>
             <Border Grid.Column="3" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="3" Margin="10,0,0,0">
@@ -57,6 +77,7 @@
                              SelectionChanged="OnObjectSelectionChanged">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 <Setter Property="Padding" Value="0"/>
                                 <Setter Property="Margin" Value="4"/>
@@ -90,7 +111,9 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Border Width="28" Height="28" CornerRadius="7" Background="#131816" BorderBrush="{Binding StatusBrush}" BorderThickness="1" Margin="0,0,9,0">
-                                            <TextBlock Text="{Binding Glyph}" Foreground="{Binding StatusBrush}" FontSize="13.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <Path Data="{Binding IconGeom}" Stroke="{Binding StatusBrush}" StrokeThickness="1.8"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Width="15" Height="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Title}" Foreground="#E6EBE8" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
@@ -134,7 +157,9 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <Border x:Name="DetailIconBadge" Width="42" Height="42" CornerRadius="10" Background="#0C0F0E" BorderBrush="#5B9D72" BorderThickness="1.5" Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="DetailGlyphText" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <Path x:Name="DetailIconPath" StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock x:Name="DetailTitle" FontSize="18" FontWeight="Bold" Foreground="#E6EBE8" TextWrapping="Wrap"/>
@@ -154,7 +179,16 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Статус достоверности" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                                    <ComboBox x:Name="QuickStatusCombo" Style="{StaticResource TacticalComboBox}" SelectionChanged="OnQuickStatusChanged"/>
+                                    <ComboBox x:Name="QuickStatusCombo" Style="{StaticResource TacticalComboBox}" SelectionChanged="OnQuickStatusChanged">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse Width="7" Height="7" Fill="{Binding DotBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Состояние здания (16 вариантов)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
@@ -206,8 +240,16 @@
                                         <TextBlock x:Name="PhotoCounterText" FontSize="11.5" Foreground="#98A49E" VerticalAlignment="Center"/>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                             <Button Content="Увеличить" Style="{StaticResource TacticalButton}" Padding="10,4" Margin="0,0,6,0" Click="OnZoomPhotoClick"/>
-                                            <Button Content="◀" Style="{StaticResource TacticalButton}" Padding="9,4" Margin="0,0,6,0" Click="OnPrevPhotoClick"/>
-                                            <Button Content="▶" Style="{StaticResource TacticalButton}" Padding="9,4" Click="OnNextPhotoClick"/>
+                                            <Button Style="{StaticResource TacticalButton}" Width="30" Height="28" Padding="0" Margin="0,0,6,0" ToolTip="Предыдущее фото" Click="OnPrevPhotoClick">
+                                                <Path Data="{StaticResource IconChevronLeftGeom}" Stroke="#E6EBE8" StrokeThickness="2"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="13" Height="13" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button Style="{StaticResource TacticalButton}" Width="30" Height="28" Padding="0" ToolTip="Следующее фото" Click="OnNextPhotoClick">
+                                                <Path Data="{StaticResource IconChevronRightGeom}" Stroke="#E6EBE8" StrokeThickness="2"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="13" Height="13" Stretch="Uniform"/>
+                                            </Button>
                                         </StackPanel>
                                     </Grid>
                                 </StackPanel>

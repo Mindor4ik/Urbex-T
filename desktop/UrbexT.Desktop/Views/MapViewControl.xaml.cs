@@ -23,6 +23,7 @@ public partial class MapViewControl : UserControl
     private UrbexObject? _selectedObject;
     private string? _lastCardObjectId;
     private CancellationTokenSource? _searchCts;
+    private bool _isSearchOpen;
 
     public double CenterLat => Canvas.CenterLat;
     public double CenterLon => Canvas.CenterLon;
@@ -49,7 +50,11 @@ public partial class MapViewControl : UserControl
 
     public void PlayEnterAnimation()
     {
-        TacticalMotion.AnimateTileCascade([HudTelemetryCard, CompassHudCard, SearchBarCard, MapToolsCard], offsetY: 10);
+        var cards = new List<UIElement> { HudTelemetryCard };
+        if (CompassHudCard.Visibility == Visibility.Visible) cards.Add(CompassHudCard);
+        cards.Add(MapToolsCard);
+        TacticalMotion.AnimateTileCascade(cards, offsetY: 10);
+
         if (_selectedObject is not null && SelectedCard.Visibility == Visibility.Visible)
         {
             TacticalMotion.AnimateCardShow(SelectedCard, offsetY: 10);
@@ -89,8 +94,34 @@ public partial class MapViewControl : UserControl
 
     public void StartPickCoordinateMode()
     {
+        SetSearchOpen(false);
         Canvas.PickMode = true;
         TacticalMotion.AnimateCardShow(PickBanner, offsetY: -8);
+    }
+
+    private void SetSearchOpen(bool open)
+    {
+        if (_isSearchOpen == open && (open ? SearchPopoverCard.Visibility == Visibility.Visible : SearchPopoverCard.Visibility == Visibility.Collapsed))
+            return;
+
+        _isSearchOpen = open;
+        if (open)
+        {
+            TacticalMotion.AnimateCardShow(SearchPopoverCard, offsetY: -6);
+            SearchToggleBtn.Background = new SolidColorBrush(Color.FromRgb(0x20, 0x33, 0x28));
+            SearchToggleBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x5B, 0x9D, 0x72));
+            Dispatcher.BeginInvoke(() =>
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+            }, DispatcherPriority.Input);
+        }
+        else
+        {
+            TacticalMotion.AnimateCardHide(SearchPopoverCard, offsetY: -6);
+            SearchToggleBtn.Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x13, 0x18, 0x16));
+            SearchToggleBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x2E, 0x2A));
+        }
     }
 
     private void RefreshHudSettings()
@@ -126,10 +157,20 @@ public partial class MapViewControl : UserControl
     private void RefreshLayerButtons()
     {
         var isSat = string.Equals(_settings.MapLayer, "satellite", StringComparison.OrdinalIgnoreCase);
-        LayerToggleBtn.Content = isSat ? "СПТ" : "ВЕК";
+        var greenStroke = new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
+        var mutedStroke = new SolidColorBrush(Color.FromRgb(0x6B, 0x77, 0x71));
+        var neutralStroke = new SolidColorBrush(Color.FromRgb(0x98, 0xA4, 0x9E));
+
+        LayerToggleIcon.Data = (Geometry)FindResource(isSat ? "IconGlobeGeom" : "IconMapGeom");
+        LayerToggleIcon.Stroke = isSat ? greenStroke : neutralStroke;
         LayerToggleBtn.Style = (Style)FindResource(isSat ? "FilterPillActiveButton" : "TacticalButton");
+        LayerToggleBtn.ToolTip = isSat ? "Слой: Спутник (нажмите для Вектора)" : "Слой: Офлайн-вектор (нажмите для Спутника)";
+
         GridToggleBtn.Style = (Style)FindResource(_settings.ShowMapGrid ? "FilterPillActiveButton" : "TacticalButton");
+        GridToggleIcon.Stroke = _settings.ShowMapGrid ? greenStroke : mutedStroke;
+
         ZonesToggleBtn.Style = (Style)FindResource(_settings.ShowObjectZones ? "FilterPillActiveButton" : "TacticalButton");
+        ZonesToggleIcon.Stroke = _settings.ShowObjectZones ? greenStroke : mutedStroke;
     }
 
     private void OnCanvasObjectClicked(UrbexObject? obj)
@@ -162,16 +203,22 @@ public partial class MapViewControl : UserControl
             TacticalMotion.AnimateCardShow(SelectedCard, offsetY: 12);
         }
 
-        SelTitleText.Text = $"{Catalogs.GetEffectiveGlyph(_selectedObject)}  {_selectedObject.Title}";
         var cat = Catalogs.CategoryLabels.TryGetValue(_selectedObject.Category, out var cLbl) ? cLbl : _selectedObject.Category;
         var st = Catalogs.StatusMap.TryGetValue(_selectedObject.Status, out var stMeta) ? stMeta : Catalogs.Statuses[1];
         var dist = GeoMath.FormatDistance(GeoMath.HaversineDistanceM(Canvas.CenterLat, Canvas.CenterLon, _selectedObject.Lat, _selectedObject.Lon));
+        var stBrush = ParseBrush(st.ColorHex);
+
+        SelIconBadge.BorderBrush = stBrush;
+        SelIconPath.Data = ObjectIconGeometry.GetForObject(_selectedObject);
+        SelIconPath.Stroke = stBrush;
+
+        SelTitleText.Text = _selectedObject.Title;
         SelMetaText.Text = $"{cat} · от центра {dist}";
 
-        var stBrush = ParseBrush(st.ColorHex);
         SelStatusPill.BorderBrush = stBrush;
+        SelStatusDot.Fill = stBrush;
         SelStatusPillText.Foreground = stBrush;
-        SelStatusPillText.Text = $"{st.Glyph} {st.Label}";
+        SelStatusPillText.Text = st.Label;
 
         if (!string.IsNullOrEmpty(_selectedObject.BuildingState) &&
             Catalogs.BuildingStateMap.TryGetValue(_selectedObject.BuildingState, out var bs))
@@ -193,6 +240,10 @@ public partial class MapViewControl : UserControl
         SelCopyBtn.Content = "Копировать";
     }
 
+    private void OnToggleSearchClick(object sender, RoutedEventArgs e) => SetSearchOpen(!_isSearchOpen);
+
+    private void OnCloseSearchClick(object sender, RoutedEventArgs e) => SetSearchOpen(false);
+
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
     {
         var q = SearchBox.Text.Trim();
@@ -210,7 +261,11 @@ public partial class MapViewControl : UserControl
     private void OnSearchKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) OnOnlineSearchClick(sender, e);
-        else if (e.Key == Key.Escape) SearchResultsList.Visibility = Visibility.Collapsed;
+        else if (e.Key == Key.Escape)
+        {
+            SearchResultsList.Visibility = Visibility.Collapsed;
+            SetSearchOpen(false);
+        }
     }
 
     private async void OnOnlineSearchClick(object sender, RoutedEventArgs e)
@@ -246,6 +301,7 @@ public partial class MapViewControl : UserControl
         }
         SearchResultsList.SelectedItem = null;
         SearchResultsList.Visibility = Visibility.Collapsed;
+        SetSearchOpen(false);
     }
 
     private void OnZoomInClick(object sender, RoutedEventArgs e) => Canvas.ZoomBy(1);

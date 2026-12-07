@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Media;
 using Microsoft.Win32;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Geo;
@@ -9,6 +10,16 @@ using UrbexT.Desktop.Services;
 namespace UrbexT.Desktop.Dialogs;
 
 public sealed record SelectItem(string Id, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record IconSelectItem(string Id, string Label, Geometry IconGeom, Visibility IconVisibility)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record StatusSelectItem(string Id, string Label, Brush DotBrush)
 {
     public override string ToString() => Label;
 }
@@ -59,15 +70,19 @@ public partial class PointEditorDialog : Window
         CategoryBox.DisplayMemberPath = nameof(SelectItem.Label);
         CategoryBox.SelectedValuePath = nameof(SelectItem.Id);
 
-        var icons = new List<SelectItem> { new(string.Empty, "По категории (авто)") };
-        icons.AddRange(Catalogs.ObjectIcons.Select(i => new SelectItem(i.Id, $"{i.Glyph}  {i.Label}")));
+        var icons = new List<IconSelectItem>
+        {
+            new(string.Empty, "По категории (авто)", Geometry.Empty, Visibility.Collapsed),
+        };
+        icons.AddRange(Catalogs.ObjectIcons.Select(i =>
+            new IconSelectItem(i.Id, i.Label, ObjectIconGeometry.GetGeometry(i.Id), Visibility.Visible)));
         IconBox.ItemsSource = icons;
-        IconBox.DisplayMemberPath = nameof(SelectItem.Label);
-        IconBox.SelectedValuePath = nameof(SelectItem.Id);
+        IconBox.SelectedValuePath = nameof(IconSelectItem.Id);
 
-        StatusBox.ItemsSource = Catalogs.Statuses.Select(s => new SelectItem(s.Id, $"{s.Glyph}  {s.Label}")).ToList();
-        StatusBox.DisplayMemberPath = nameof(SelectItem.Label);
-        StatusBox.SelectedValuePath = nameof(SelectItem.Id);
+        StatusBox.ItemsSource = Catalogs.Statuses
+            .Select(s => new StatusSelectItem(s.Id, s.Label, ParseBrush(s.ColorHex)))
+            .ToList();
+        StatusBox.SelectedValuePath = nameof(StatusSelectItem.Id);
 
         var states = new List<SelectItem> { new(string.Empty, "Не указано") };
         states.AddRange(Catalogs.BuildingStates.Select(b => new SelectItem(b.Id, b.Label)));
@@ -319,5 +334,15 @@ public partial class PointEditorDialog : Window
 
         DialogResult = true;
         Close();
+    }
+
+    private static Brush ParseBrush(string hex)
+    {
+        try
+        {
+            if (ColorConverter.ConvertFromString(hex) is Color c) return new SolidColorBrush(c);
+        }
+        catch { }
+        return Brushes.LightGray;
     }
 }

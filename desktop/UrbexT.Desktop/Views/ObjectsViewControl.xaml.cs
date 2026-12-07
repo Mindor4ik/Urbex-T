@@ -15,7 +15,7 @@ namespace UrbexT.Desktop.Views;
 public sealed class ObjectListRow
 {
     public required UrbexObject Model { get; init; }
-    public required string Glyph { get; init; }
+    public required Geometry IconGeom { get; init; }
     public required string Title { get; init; }
     public required string Subtitle { get; init; }
     public required string StatusBadge { get; init; }
@@ -47,9 +47,10 @@ public partial class ObjectsViewControl : UserControl
     {
         InitializeComponent();
 
-        QuickStatusCombo.ItemsSource = Catalogs.Statuses.Select(s => new SelectItem(s.Id, $"{s.Glyph}  {s.Label}")).ToList();
-        QuickStatusCombo.DisplayMemberPath = nameof(SelectItem.Label);
-        QuickStatusCombo.SelectedValuePath = nameof(SelectItem.Id);
+        QuickStatusCombo.ItemsSource = Catalogs.Statuses
+            .Select(s => new StatusSelectItem(s.Id, s.Label, ParseBrush(s.ColorHex)))
+            .ToList();
+        QuickStatusCombo.SelectedValuePath = nameof(StatusSelectItem.Id);
 
         var states = new List<SelectItem> { new(string.Empty, "Не указано") };
         states.AddRange(Catalogs.BuildingStates.Select(b => new SelectItem(b.Id, b.Label)));
@@ -117,7 +118,7 @@ public partial class ObjectsViewControl : UserControl
             return new ObjectListRow
             {
                 Model = obj,
-                Glyph = Catalogs.GetEffectiveGlyph(obj),
+                IconGeom = ObjectIconGeometry.GetForObject(obj),
                 Title = obj.Title,
                 Subtitle = $"{cat}{bState}",
                 StatusBadge = st.Label,
@@ -159,8 +160,8 @@ public partial class ObjectsViewControl : UserControl
         var st = Catalogs.StatusMap.TryGetValue(_selected.Status, out var stMeta) ? stMeta : Catalogs.Statuses[1];
         var stBrush = ParseBrush(st.ColorHex);
         DetailIconBadge.BorderBrush = stBrush;
-        DetailGlyphText.Text = Catalogs.GetEffectiveGlyph(_selected);
-        DetailGlyphText.Foreground = stBrush;
+        DetailIconPath.Data = ObjectIconGeometry.GetForObject(_selected);
+        DetailIconPath.Stroke = stBrush;
 
         DetailTitle.Text = _selected.Title;
         var cat = Catalogs.CategoryLabels.TryGetValue(_selected.Category, out var cLbl) ? cLbl : _selected.Category;

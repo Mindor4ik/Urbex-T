@@ -405,16 +405,20 @@ public sealed class MapCanvas : FrameworkElement
             var stroke = new Pen(new SolidColorBrush(color), isSelected ? 2.5 : 1.9);
             dc.DrawEllipse(fill, stroke, new Point(mx, my), 11, 11);
 
-            var glyph = Catalogs.GetEffectiveGlyph(obj);
-            var glyphText = new FormattedText(
-                glyph,
-                CultureInfo.CurrentUICulture,
-                FlowDirection.LeftToRight,
-                _uiTypeface,
-                11,
-                new SolidColorBrush(color),
-                dpi);
-            dc.DrawText(glyphText, new Point(mx - glyphText.Width / 2.0, my - glyphText.Height / 2.0));
+            var geom = ObjectIconGeometry.GetForObject(obj);
+            const double iconSize = 13.0;
+            var tx = new TransformGroup();
+            tx.Children.Add(new ScaleTransform(iconSize / 24.0, iconSize / 24.0));
+            tx.Children.Add(new TranslateTransform(mx - iconSize / 2.0, my - iconSize / 2.0));
+            var iconPen = new Pen(new SolidColorBrush(color), 1.6)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round,
+            };
+            dc.PushTransform(tx);
+            dc.DrawGeometry(null, iconPen, geom);
+            dc.Pop();
 
             if (_showLabels && (ZoomLevel >= 13 || isSelected))
             {

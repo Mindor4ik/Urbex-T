@@ -50,7 +50,19 @@
                     </StackPanel>
                     <StackPanel Grid.Column="4">
                         <TextBlock Text="Иконка (96)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="IconBox" Style="{StaticResource TacticalComboBox}"/>
+                        <ComboBox x:Name="IconBox" Style="{StaticResource TacticalComboBox}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{Binding IconGeom}" Stroke="#6DB386" StrokeThickness="1.75"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Width="14" Height="14" Stretch="Uniform" Margin="0,0,8,0"
+                                              VerticalAlignment="Center" Visibility="{Binding IconVisibility}"/>
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
                 </Grid>
 
@@ -62,7 +74,16 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
                         <TextBlock Text="Статус достоверности" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="StatusBox" Style="{StaticResource TacticalComboBox}"/>
+                        <ComboBox x:Name="StatusBox" Style="{StaticResource TacticalComboBox}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="7" Height="7" Fill="{Binding DotBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
                         <TextBlock Text="Состояние здания (16 вариантов)" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>

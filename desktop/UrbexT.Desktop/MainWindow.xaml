@@ -50,7 +50,7 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Padding="0" Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                <Button Grid.Column="0" Style="{StaticResource GhostButton}" Padding="3,2"
                                         HorizontalContentAlignment="Left" Click="OnBrandClick" ToolTip="Urbex-T — На карту">
                                     <StackPanel Orientation="Horizontal">
                                         <Border Width="28" Height="28" CornerRadius="6" Background="#1D3126" BorderBrush="#5B9D72" BorderThickness="1" Margin="0,0,8,0">
