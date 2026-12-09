@@ -5,14 +5,39 @@ namespace UrbexT.Desktop;
 
 public partial class App : Application
 {
+    private static string GetCrashLogPath()
+    {
+        var dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "UrbexT");
+        Directory.CreateDirectory(dir);
+        return Path.Combine(dir, "crash.log");
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
-        base.OnStartup(e);
-
         DispatcherUnhandledException += (_, args) =>
         {
             WriteCrashLog("DispatcherUnhandledException", args.Exception);
-            args.Handled = true;
+            if (MainWindow is { IsVisible: true })
+            {
+                args.Handled = true;
+            }
+            else
+            {
+                try
+                {
+                    MessageBox.Show(
+                        $"Ошибка запуска Urbex-T:\n\n{args.Exception.GetBaseException().Message}\n\nЛог: {GetCrashLogPath()}",
+                        "Urbex-T — Ошибка запуска",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                }
+                catch
+                {
+                    // Ignore MessageBox failure
+                }
+            }
         };
 
         TaskScheduler.UnobservedTaskException += (_, args) =>
@@ -28,18 +53,40 @@ public partial class App : Application
                 WriteCrashLog("DomainUnhandledException", ex);
             }
         };
+
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        base.OnStartup(e);
+
+        try
+        {
+            var window = new MainWindow();
+            MainWindow = window;
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            WriteCrashLog("Startup", ex);
+            try
+            {
+                MessageBox.Show(
+                    $"Не удалось запустить Urbex-T:\n\n{ex.GetBaseException().Message}\n\nЛог: {GetCrashLogPath()}",
+                    "Urbex-T — Ошибка запуска",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            catch
+            {
+                // Ignore MessageBox failure
+            }
+            Shutdown(1);
+        }
     }
 
     private static void WriteCrashLog(string source, Exception ex)
     {
         try
         {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "UrbexT");
-            Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, "crash.log");
-            File.AppendAllText(path, $"[{DateTime.UtcNow:O}] {source}: {ex}\n\n");
+            File.AppendAllText(GetCrashLogPath(), $"[{DateTime.UtcNow:O}] {source}: {ex}\n\n");
         }
         catch
         {

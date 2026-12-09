@@ -191,17 +191,31 @@ public sealed class WorkspaceStore
 
     private void SaveWorkspace(DatabaseWorkspaceRecord ws)
     {
-        var target = GetWorkspaceFilePath(ws.Meta.Id);
-        var tmp = target + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(ws, JsonOpts));
-        File.Move(tmp, target, overwrite: true);
+        try
+        {
+            var target = GetWorkspaceFilePath(ws.Meta.Id);
+            var tmp = target + $".{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(ws, JsonOpts));
+            File.Move(tmp, target, overwrite: true);
+        }
+        catch
+        {
+            // Avoid aborting UI if another instance or AV briefly locks target file
+        }
     }
 
     private void SaveIndex()
     {
-        var tmp = _indexPath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(Index, JsonOpts));
-        File.Move(tmp, _indexPath, overwrite: true);
+        try
+        {
+            var tmp = _indexPath + $".{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(Index, JsonOpts));
+            File.Move(tmp, _indexPath, overwrite: true);
+        }
+        catch
+        {
+            // Avoid aborting startup if workspace index is momentarily locked
+        }
     }
 
     private string GetWorkspaceFilePath(string dbId)
