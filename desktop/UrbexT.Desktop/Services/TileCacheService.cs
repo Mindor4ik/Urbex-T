@@ -306,8 +306,7 @@ public sealed class TileCacheService
 
         if (bytes is not null)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(primaryDiskPath)!);
-            await File.WriteAllBytesAsync(primaryDiskPath, bytes, ct).ConfigureAwait(false);
+            await TryWriteTileDiskAsync(primaryDiskPath, bytes, ct).ConfigureAwait(false);
             _sessionVerifiedUtc[key] = DateTime.UtcNow;
             return new ReconFetchedTile(bytes, true, false);
         }
@@ -325,13 +324,44 @@ public sealed class TileCacheService
             }
             if (fbBytes is not null)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(fbDiskPath)!);
-                await File.WriteAllBytesAsync(fbDiskPath, fbBytes, ct).ConfigureAwait(false);
+                await TryWriteTileDiskAsync(fbDiskPath, fbBytes, ct).ConfigureAwait(false);
                 return new ReconFetchedTile(fbBytes, true, true);
             }
         }
 
         return new ReconFetchedTile(null, false, false);
+    }
+
+    private static async Task TryWriteTileDiskAsync(string diskPath, byte[] bytes, CancellationToken ct)
+    {
+        var dir = Path.GetDirectoryName(diskPath);
+        if (string.IsNullOrEmpty(dir)) return;
+        var tmpPath = $"{diskPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Directory.CreateDirectory(dir);
+            await File.WriteAllBytesAsync(tmpPath, bytes, ct).ConfigureAwait(false);
+            File.Move(tmpPath, diskPath, overwrite: true);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Ignore transient disk/sharing lock from concurrent tile save
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+            }
+            catch
+            {
+                // Ignore temp cleanup failure
+            }
+        }
     }
 
     private async Task<(HttpStatusCode Status, byte[]? Bytes)> SendFreshTileRequestAsync(
@@ -388,7 +418,7 @@ public sealed class TileCacheService
 
     private void PutInMemory(string key, BitmapImage bmp)
     {
-        if (_memCache.Count > 1200)
+        if (_memCache.Count > 800)
         {
             _memCache.Clear();
         }
@@ -441,6 +471,7 @@ public sealed class TileCacheService
             using var ms = new MemoryStream(bytes);
             var bmp = new BitmapImage();
             bmp.BeginInit();
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.StreamSource = ms;
             bmp.EndInit();

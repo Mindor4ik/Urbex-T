@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
@@ -121,6 +122,18 @@ public sealed record OsmFeatureHint(
 public static class SatelliteAnalyzer
 {
     public const int CellSizePx = 16;
+    public const int MaxHeatmapCells = 4200;
+
+    public static List<ReconHeatCell> CompactHeatmapCells(
+        IReadOnlyList<ReconHeatCell> cells,
+        int maxCells = MaxHeatmapCells)
+    {
+        if (cells.Count <= maxCells) return cells is List<ReconHeatCell> l ? l : cells.ToList();
+        return cells
+            .OrderByDescending(c => c.Score)
+            .Take(Math.Max(1, maxCells))
+            .ToList();
+    }
 
     public static readonly IReadOnlyList<(string Id, string Label)> Profiles =
     [
@@ -284,42 +297,57 @@ public static class SatelliteAnalyzer
         gridRows = Math.Max(1, gridRows);
         var mosaicW = gridCols * tilePx;
         var mosaicH = gridRows * tilePx;
-        var mosaic = new byte[mosaicW * mosaicH * 4];
-        var validTiles = 0;
-
-        foreach (var tile in tiles)
+        var mosaicByteLenLong = (long)mosaicW * mosaicH * 4L;
+        if (mosaicByteLenLong <= 0 || mosaicByteLenLong > 256L * 1024L * 1024L)
         {
-            var offsetTileX = tile.TileX - minTileX;
-            var offsetTileY = tile.TileY - minTileY;
-            if (offsetTileX < 0 || offsetTileX >= gridCols || offsetTileY < 0 || offsetTileY >= gridRows)
-                continue;
-            if (tile.Width != tilePx || tile.Height != tilePx || tile.BgraPixels.Length < tilePx * tilePx * 4)
-                continue;
-
-            validTiles++;
-            var dstX0 = offsetTileX * tilePx;
-            var dstY0 = offsetTileY * tilePx;
-            for (var row = 0; row < tilePx; row++)
-            {
-                var srcIdx = row * tilePx * 4;
-                var dstIdx = ((dstY0 + row) * mosaicW + dstX0) * 4;
-                Buffer.BlockCopy(tile.BgraPixels, srcIdx, mosaic, dstIdx, tilePx * 4);
-            }
+            throw new ArgumentOutOfRangeException(nameof(gridCols), "Tile mosaic dimensions exceed safe buffer limit.");
         }
 
-        double PxToLat(double py) => GeoMath.TileYToLat(minTileY + py / tilePx, zoom);
-        double PxToLon(double px) => GeoMath.TileXToLon(minTileX + px / tilePx, zoom);
+        var mosaicByteLen = (int)mosaicByteLenLong;
+        var mosaic = ArrayPool<byte>.Shared.Rent(mosaicByteLen);
+        Array.Clear(mosaic, 0, mosaicByteLen);
+        try
+        {
+            var validTiles = 0;
 
-        var centerLat = PxToLat(mosaicH / 2.0);
-        var centerLon = PxToLon(mosaicW / 2.0);
-        var res = AnalyzeMosaicBuffer(
-            mosaic, mosaicW, mosaicH,
-            PxToLat, PxToLon,
-            centerLat, centerLon, zoom, Math.Max(gridCols, gridRows), validTiles,
-            options, existingObjects);
-        sw.Stop();
-        res.ElapsedMs = sw.ElapsedMilliseconds;
-        return res;
+            foreach (var tile in tiles)
+            {
+                var offsetTileX = tile.TileX - minTileX;
+                var offsetTileY = tile.TileY - minTileY;
+                if (offsetTileX < 0 || offsetTileX >= gridCols || offsetTileY < 0 || offsetTileY >= gridRows)
+                    continue;
+                if (tile.Width != tilePx || tile.Height != tilePx || tile.BgraPixels.Length < tilePx * tilePx * 4)
+                    continue;
+
+                validTiles++;
+                var dstX0 = offsetTileX * tilePx;
+                var dstY0 = offsetTileY * tilePx;
+                for (var row = 0; row < tilePx; row++)
+                {
+                    var srcIdx = row * tilePx * 4;
+                    var dstIdx = ((dstY0 + row) * mosaicW + dstX0) * 4;
+                    Buffer.BlockCopy(tile.BgraPixels, srcIdx, mosaic, dstIdx, tilePx * 4);
+                }
+            }
+
+            double PxToLat(double py) => GeoMath.TileYToLat(minTileY + py / tilePx, zoom);
+            double PxToLon(double px) => GeoMath.TileXToLon(minTileX + px / tilePx, zoom);
+
+            var centerLat = PxToLat(mosaicH / 2.0);
+            var centerLon = PxToLon(mosaicW / 2.0);
+            var res = AnalyzeMosaicBuffer(
+                mosaic, mosaicW, mosaicH,
+                PxToLat, PxToLon,
+                centerLat, centerLon, zoom, Math.Max(gridCols, gridRows), validTiles,
+                options, existingObjects);
+            sw.Stop();
+            res.ElapsedMs = sw.ElapsedMilliseconds;
+            return res;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(mosaic);
+        }
     }
 
     public static SatelliteScanResult AnalyzeLargeTileGrid(
@@ -388,7 +416,7 @@ public static class SatelliteAnalyzer
 
                 foreach (var hc in chunkRes.HeatmapCells)
                 {
-                    if (hc.Score < 0.24) continue;
+                    if (hc.Score < 0.26) continue;
                     var gxTile = hc.GridX / (tilePx / CellSizePx);
                     var gyTile = hc.GridY / (tilePx / CellSizePx);
                     var localGx = hc.GridX % (tilePx / CellSizePx);
@@ -426,6 +454,8 @@ public static class SatelliteAnalyzer
         var sorted = deduped.Take(maxCandidates).ToList();
         for (var i = 0; i < sorted.Count; i++) sorted[i].Index = i + 1;
 
+        var compactHeat = CompactHeatmapCells(allHeat, MaxHeatmapCells);
+
         var topLeftLat = GeoMath.TileYToLat(minTileY, zoom);
         var topLeftLon = GeoMath.TileXToLon(minTileX, zoom);
         var botRightLat = GeoMath.TileYToLat(minTileY + gridRows, zoom);
@@ -447,7 +477,7 @@ public static class SatelliteAnalyzer
             CoverageWidthM = Math.Round(GeoMath.HaversineDistanceM(centerLat, topLeftLon, centerLat, botRightLon)),
             CoverageHeightM = Math.Round(GeoMath.HaversineDistanceM(topLeftLat, centerLon, botRightLat, centerLon)),
             MaxCellScore = maxCellScore,
-            HeatmapCells = allHeat,
+            HeatmapCells = compactHeat,
             Candidates = sorted,
         };
     }
@@ -508,8 +538,11 @@ public static class SatelliteAnalyzer
         //    3 = mineral / man-made roof & wall surface (concrete, weathered slate, true oxidized rust)
         //    4 = water / wet glint / pond (never mimics dark roof bay void)
         var pxTotal = width * height;
-        var lum = new float[pxTotal];
-        var pClass = new byte[pxTotal];
+        var lum = ArrayPool<float>.Shared.Rent(pxTotal);
+        var pClass = ArrayPool<byte>.Shared.Rent(pxTotal);
+        Array.Clear(pClass, 0, pxTotal);
+        try
+        {
         for (var i = 0; i < pxTotal; i++)
         {
             var bi = i * 4;
@@ -890,32 +923,36 @@ public static class SatelliteAnalyzer
                 center.SmoothedScore = smoothed;
                 if (smoothed > maxScore) maxScore = smoothed;
 
-                var px0 = gx * CellSizePx;
-                var py0 = gy * CellSizePx;
-                var px1 = Math.Min(width, px0 + CellSizePx);
-                var py1 = Math.Min(height, py0 + CellSizePx);
-
-                var latTop = pxToLat(py0);
-                var latBot = pxToLat(py1);
-                var lonLeft = pxToLon(px0);
-                var lonRight = pxToLon(px1);
-
-                heatCells.Add(new ReconHeatCell
+                var emitHeatMin = gridTilesSize <= 6 ? 0.14 : (isCoarseZoom ? 0.22 : 0.24);
+                if (smoothed >= emitHeatMin)
                 {
-                    GridX = gx,
-                    GridY = gy,
-                    Lat = (latTop + latBot) / 2.0,
-                    Lon = (lonLeft + lonRight) / 2.0,
-                    LatMin = Math.Min(latTop, latBot),
-                    LatMax = Math.Max(latTop, latBot),
-                    LonMin = Math.Min(lonLeft, lonRight),
-                    LonMax = Math.Max(lonLeft, lonRight),
-                    Score = smoothed,
-                    StructuralScore = center.EdgeDensity,
-                    RustScore = center.RustFrac,
-                    OvergrowthScore = center.OvergrowthInterleave,
-                    DecayScore = center.DecayScore,
-                });
+                    var px0 = gx * CellSizePx;
+                    var py0 = gy * CellSizePx;
+                    var px1 = Math.Min(width, px0 + CellSizePx);
+                    var py1 = Math.Min(height, py0 + CellSizePx);
+
+                    var latTop = pxToLat(py0);
+                    var latBot = pxToLat(py1);
+                    var lonLeft = pxToLon(px0);
+                    var lonRight = pxToLon(px1);
+
+                    heatCells.Add(new ReconHeatCell
+                    {
+                        GridX = gx,
+                        GridY = gy,
+                        Lat = (latTop + latBot) / 2.0,
+                        Lon = (lonLeft + lonRight) / 2.0,
+                        LatMin = Math.Min(latTop, latBot),
+                        LatMax = Math.Max(latTop, latBot),
+                        LonMin = Math.Min(lonLeft, lonRight),
+                        LonMax = Math.Max(lonLeft, lonRight),
+                        Score = smoothed,
+                        StructuralScore = center.EdgeDensity,
+                        RustScore = center.RustFrac,
+                        OvergrowthScore = center.OvergrowthInterleave,
+                        DecayScore = center.DecayScore,
+                    });
+                }
             }
         }
 
@@ -1106,9 +1143,15 @@ public static class SatelliteAnalyzer
             CoverageWidthM = Math.Round(GeoMath.HaversineDistanceM(centerLat, topLeftLon, centerLat, botRightLon)),
             CoverageHeightM = Math.Round(GeoMath.HaversineDistanceM(topLeftLat, centerLon, botRightLat, centerLon)),
             MaxCellScore = maxScore,
-            HeatmapCells = heatCells,
+            HeatmapCells = CompactHeatmapCells(heatCells, MaxHeatmapCells),
             Candidates = sorted,
         };
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(lum);
+            ArrayPool<byte>.Shared.Return(pClass);
+        }
     }
 
     private static double ComputeProfileScore(CellMetrics c, string profile)

@@ -876,6 +876,46 @@ var tests = new List<(string Name, Action Run)>
         var aptRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, BlurOnce(apt, w, h))], 178788, 80108, 1, 18, strictOpts);
         AssertEqual(aptRes.Candidates.Count, 0, $"Active flat HVAC roof produced {aptRes.Candidates.Count} false hits");
     }),
+
+    ("SatelliteAnalyzer: 32x32 large macro grid scan bounds heatmap cells cleanly", () =>
+    {
+        const int w = 256, h = 256;
+        var forestTile = new byte[w * h * 4];
+        var ruinTile = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            var bi = i * 4;
+            forestTile[bi] = 36; forestTile[bi + 1] = 92; forestTile[bi + 2] = 38; forestTile[bi + 3] = 255;
+            ruinTile[bi] = 36; ruinTile[bi + 1] = 92; ruinTile[bi + 2] = 38; ruinTile[bi + 3] = 255;
+        }
+        for (var y = 64; y < 192; y++)
+        {
+            for (var x = 64; x < 192; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var pat = ((x / 8) + (y / 8)) % 3;
+                if (pat == 0) { ruinTile[bi] = 148; ruinTile[bi + 1] = 146; ruinTile[bi + 2] = 142; }
+                else if (pat == 1) { ruinTile[bi] = 28; ruinTile[bi + 1] = 30; ruinTile[bi + 2] = 32; }
+                else { ruinTile[bi] = 44; ruinTile[bi + 1] = 74; ruinTile[bi + 2] = 146; }
+            }
+        }
+
+        const int minTx = 19800, minTy = 10200, side = 32;
+        var map = new Dictionary<(int tx, int ty), byte[]>(side * side);
+        for (var ty = 0; ty < side; ty++)
+        {
+            for (var tx = 0; tx < side; tx++)
+            {
+                var isRuin = (tx % 6 == 2 && ty % 6 == 2);
+                map[(minTx + tx, minTy + ty)] = isRuin ? ruinTile : forestTile;
+            }
+        }
+
+        var macroOpts = new ReconScanOptions { Profile = "all", ScanZoom = 15, GridTilesSize = 32, MinConfidence = 36, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeLargeTileGrid(map, minTx, minTy, side, side, 15, macroOpts, maxCandidates: 64);
+        AssertTrue(res.Candidates.Count >= 1 && res.Candidates.Count <= 64, $"Expected bounded macro candidates, got {res.Candidates.Count}");
+        AssertTrue(res.HeatmapCells.Count <= SatelliteAnalyzer.MaxHeatmapCells, $"Expected bounded heatmap <= {SatelliteAnalyzer.MaxHeatmapCells}, got {res.HeatmapCells.Count}");
+    }),
 };
 
 var passed = 0;

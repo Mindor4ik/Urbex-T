@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -12,7 +13,10 @@ public static class ReconImageService
         try
         {
             using var ms = new MemoryStream(encodedBytes);
-            var decoder = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var decoder = BitmapDecoder.Create(
+                ms,
+                BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile,
+                BitmapCacheOption.OnLoad);
             if (decoder.Frames.Count == 0) return null;
             return ExtractBgra32(decoder.Frames[0]);
         }
@@ -30,6 +34,7 @@ public static class ReconImageService
             using var ms = new MemoryStream(bytes);
             var bmp = new BitmapImage();
             bmp.BeginInit();
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.StreamSource = ms;
             bmp.EndInit();
@@ -53,17 +58,63 @@ public static class ReconImageService
 
     public static (int Width, int Height, byte[] BgraPixels) ExtractBgra32(BitmapSource source)
     {
-        var formatted = source.Format == PixelFormats.Bgra32
-            ? source
-            : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-        if (formatted.CanFreeze && !formatted.IsFrozen) formatted.Freeze();
+        var w = source.PixelWidth;
+        var h = source.PixelHeight;
+        if (w <= 0 || h <= 0 || (long)w * h * 4L > 128L * 1024L * 1024L)
+        {
+            return (0, 0, Array.Empty<byte>());
+        }
 
-        var w = formatted.PixelWidth;
-        var h = formatted.PixelHeight;
-        var stride = w * 4;
-        var pixels = new byte[stride * h];
-        formatted.CopyPixels(pixels, stride, 0);
-        return (w, h, pixels);
+        var pxCount = w * h;
+        var dstStride = w * 4;
+
+        if (source.Format == PixelFormats.Bgra32)
+        {
+            var pixels = new byte[dstStride * h];
+            source.CopyPixels(pixels, dstStride, 0);
+            return (w, h, pixels);
+        }
+
+        if (source.Format == PixelFormats.Bgr32)
+        {
+            var pixels = new byte[dstStride * h];
+            source.CopyPixels(pixels, dstStride, 0);
+            for (var i = 3; i < pixels.Length; i += 4)
+            {
+                pixels[i] = 255;
+            }
+            return (w, h, pixels);
+        }
+
+        if (source.Format == PixelFormats.Bgr24)
+        {
+            var srcStride = w * 3;
+            var srcLen = srcStride * h;
+            var srcBuf = ArrayPool<byte>.Shared.Rent(srcLen);
+            try
+            {
+                source.CopyPixels(srcBuf, srcStride, 0);
+                var pixels = new byte[dstStride * h];
+                for (int si = 0, di = 0, p = 0; p < pxCount; p++, si += 3, di += 4)
+                {
+                    pixels[di] = srcBuf[si];
+                    pixels[di + 1] = srcBuf[si + 1];
+                    pixels[di + 2] = srcBuf[si + 2];
+                    pixels[di + 3] = 255;
+                }
+                return (w, h, pixels);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(srcBuf);
+            }
+        }
+
+        var formatted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        if (formatted.CanFreeze && !formatted.IsFrozen) formatted.Freeze();
+        var fallbackPixels = new byte[dstStride * h];
+        formatted.CopyPixels(fallbackPixels, dstStride, 0);
+        return (w, h, fallbackPixels);
     }
 
     public static (BitmapSource? Bitmap, string? DataUri) BuildCandidateCrop(
@@ -88,23 +139,38 @@ public static class ReconImageService
         var safeW = Math.Clamp(cropW, 1, mosaicW - safeX);
         var safeH = Math.Clamp(cropH, 1, mosaicH - safeY);
 
-        var cropBytes = new byte[safeW * safeH * 4];
-        for (var y = 0; y < safeH; y++)
+        const int maxCropDim = 512;
+        byte[] cropBytes;
+        int outW, outH;
+        if (safeW > maxCropDim || safeH > maxCropDim)
         {
-            var srcOffset = ((safeY + y) * mosaicW + safeX) * 4;
-            var dstOffset = (y * safeW) * 4;
-            Buffer.BlockCopy(mosaicBgra, srcOffset, cropBytes, dstOffset, safeW * 4);
+            var scale = Math.Min((double)maxCropDim / safeW, (double)maxCropDim / safeH);
+            outW = Math.Max(32, (int)Math.Round(safeW * scale));
+            outH = Math.Max(32, (int)Math.Round(safeH * scale));
+            cropBytes = DownsampleBgraRegion(mosaicBgra, mosaicW, safeX, safeY, safeW, safeH, outW, outH);
+        }
+        else
+        {
+            outW = safeW;
+            outH = safeH;
+            cropBytes = new byte[outW * outH * 4];
+            for (var y = 0; y < outH; y++)
+            {
+                var srcOffset = ((safeY + y) * mosaicW + safeX) * 4;
+                var dstOffset = (y * outW) * 4;
+                Buffer.BlockCopy(mosaicBgra, srcOffset, cropBytes, dstOffset, outW * 4);
+            }
         }
 
         // Subtle local percentile luminance stretch so shadowed ruins/overgrown bunkers look crisp
-        EnhanceCropClarity(cropBytes, safeW, safeH);
+        EnhanceCropClarity(cropBytes, outW, outH);
 
         if (drawCrosshairOverlay)
         {
-            DrawTacticalReticleOnBgra(cropBytes, safeW, safeH, boxRelX, boxRelY, boxRelW, boxRelH);
+            DrawTacticalReticleOnBgra(cropBytes, outW, outH, boxRelX, boxRelY, boxRelW, boxRelH);
         }
 
-        var bmp = BitmapSource.Create(safeW, safeH, 96, 96, PixelFormats.Bgra32, null, cropBytes, safeW * 4);
+        var bmp = BitmapSource.Create(outW, outH, 96, 96, PixelFormats.Bgra32, null, cropBytes, outW * 4);
         bmp.Freeze();
 
         string? dataUri = null;
@@ -130,6 +196,53 @@ public static class ReconImageService
         var bmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
         bmp.Freeze();
         return bmp;
+    }
+
+    private static byte[] DownsampleBgraRegion(
+        byte[] src,
+        int srcStrideW,
+        int srcX0,
+        int srcY0,
+        int srcW,
+        int srcH,
+        int dstW,
+        int dstH)
+    {
+        var dst = new byte[dstW * dstH * 4];
+        for (var dy = 0; dy < dstH; dy++)
+        {
+            var syFloat = srcY0 + (dy + 0.5) * srcH / dstH - 0.5;
+            var y0 = Math.Clamp((int)Math.Floor(syFloat), srcY0, srcY0 + srcH - 1);
+            var y1 = Math.Min(srcY0 + srcH - 1, y0 + 1);
+            var fy = Math.Clamp(syFloat - y0, 0.0, 1.0);
+            var invFy = 1.0 - fy;
+
+            for (var dx = 0; dx < dstW; dx++)
+            {
+                var sxFloat = srcX0 + (dx + 0.5) * srcW / dstW - 0.5;
+                var x0 = Math.Clamp((int)Math.Floor(sxFloat), srcX0, srcX0 + srcW - 1);
+                var x1 = Math.Min(srcX0 + srcW - 1, x0 + 1);
+                var fx = Math.Clamp(sxFloat - x0, 0.0, 1.0);
+                var invFx = 1.0 - fx;
+
+                var w00 = invFx * invFy;
+                var w10 = fx * invFy;
+                var w01 = invFx * fy;
+                var w11 = fx * fy;
+
+                var i00 = (y0 * srcStrideW + x0) * 4;
+                var i10 = (y0 * srcStrideW + x1) * 4;
+                var i01 = (y1 * srcStrideW + x0) * 4;
+                var i11 = (y1 * srcStrideW + x1) * 4;
+                var di = (dy * dstW + dx) * 4;
+
+                dst[di] = (byte)Math.Clamp(Math.Round(src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11), 0, 255);
+                dst[di + 1] = (byte)Math.Clamp(Math.Round(src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11), 0, 255);
+                dst[di + 2] = (byte)Math.Clamp(Math.Round(src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11), 0, 255);
+                dst[di + 3] = 255;
+            }
+        }
+        return dst;
     }
 
     private static void EnhanceCropClarity(byte[] bgra, int w, int h)

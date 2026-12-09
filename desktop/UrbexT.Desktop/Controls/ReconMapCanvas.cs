@@ -38,12 +38,39 @@ public sealed class ReconMapCanvas : FrameworkElement
     private double _scanPulsePhase;
     private long _scanStartTicks;
 
+    private static readonly SolidColorBrush RootBgBrush = CreateFrozenBrush(Color.FromRgb(12, 15, 14));
+    private static readonly SolidColorBrush TilePlaceholderBrush = CreateFrozenBrush(Color.FromRgb(16, 22, 19));
+    private static readonly SolidColorBrush TileDimOverlayBrush = CreateFrozenBrush(Color.FromArgb(40, 8, 12, 10));
+    private static readonly Pen TacticalGridPen = CreateFrozenPen(Color.FromArgb(28, 109, 179, 134), 1.0);
+    private static readonly SolidColorBrush KnownFillBrush = CreateFrozenBrush(Color.FromArgb(145, 19, 24, 22));
+    private static readonly Pen KnownBorderPen = CreateFrozenPen(Color.FromArgb(190, 91, 157, 114), 1.4);
+    private static readonly SolidColorBrush KnownDotBrush = CreateFrozenBrush(Color.FromArgb(200, 109, 179, 134));
+    private static readonly Pen CenterReticlePen = CreateFrozenPen(Color.FromArgb(135, 109, 179, 134), 1.2);
+    private static readonly SolidColorBrush ScalePillBgBrush = CreateFrozenBrush(Color.FromArgb(220, 19, 24, 22));
+    private static readonly Pen ScalePillBorderPen = CreateFrozenPen(Color.FromRgb(37, 46, 42), 1.0);
+    private static readonly SolidColorBrush ScaleTextBrush = CreateFrozenBrush(Color.FromRgb(230, 235, 232));
+    private static readonly Pen ScaleBarPen = CreateFrozenPen(Color.FromRgb(109, 179, 134), 1.6);
+
     private static readonly SolidColorBrush ScannedZoneFillBrush = CreateFrozenBrush(Color.FromArgb(24, 56, 189, 248));
     private static readonly Pen ScannedZoneBorderPen = CreateFrozenPen(Color.FromArgb(150, 56, 189, 248), 1.4, new DashStyle([5, 4], 0));
     private static readonly SolidColorBrush ScannedZoneBadgeBgBrush = CreateFrozenBrush(Color.FromArgb(215, 12, 18, 20));
     private static readonly Pen ScannedZoneBadgePen = CreateFrozenPen(Color.FromArgb(165, 56, 189, 248), 1.0);
     private static readonly SolidColorBrush ScannedZoneLabelBrush = CreateFrozenBrush(Color.FromRgb(125, 211, 252));
+    private static readonly Pen ScanMeshPen = CreateFrozenPen(Color.FromArgb(36, 109, 179, 134), 1.0);
+    private static readonly Pen ScanTracePen = CreateFrozenPen(Color.FromArgb(85, 109, 179, 134), 1.1, new DashStyle([3, 3], 0));
+    private static readonly LinearGradientBrush ScanSweepBrush = CreateFrozenGradientBrush(Color.FromArgb(0, 223, 158, 67), Color.FromArgb(72, 223, 158, 67));
+    private static readonly Pen ScanLaserAuraPen = CreateFrozenPen(Color.FromArgb(95, 223, 158, 67), 6.0);
+    private static readonly Pen ScanLaserCorePen = CreateFrozenPen(Color.FromArgb(245, 252, 211, 77), 2.0);
+    private static readonly SolidColorBrush ScanLaserDotBrush = CreateFrozenBrush(Color.FromRgb(252, 211, 77));
+    private static readonly Pen ScanLaserDotBorderPen = CreateFrozenPen(Color.FromRgb(12, 15, 14), 1.4);
+    private static readonly SolidColorBrush SarPillBgBrush = CreateFrozenBrush(Color.FromArgb(225, 12, 15, 14));
+    private static readonly Pen SarPillBorderPen = CreateFrozenPen(Color.FromArgb(200, 223, 158, 67), 1.1);
+    private static readonly Pen SelOuterRingPen = CreateFrozenPen(Color.FromArgb(230, 230, 235, 232), 2.2);
+    private static readonly SolidColorBrush CandidateFillBrush = CreateFrozenBrush(Color.FromRgb(19, 24, 22));
+    private static readonly SolidColorBrush CandidatePillBgBrush = CreateFrozenBrush(Color.FromArgb(228, 12, 15, 14));
     private static readonly SolidColorBrush[,] HeatBrushPalette = BuildHeatBrushPalette();
+
+    private int _tileInvalidatePending;
 
     private bool _isDragging;
     private bool _dragMoved;
@@ -89,7 +116,17 @@ public sealed class ReconMapCanvas : FrameworkElement
     public void AttachTileService(TileCacheService service)
     {
         _tiles = service;
-        _tiles.TileReady += () => Dispatcher.BeginInvoke(InvalidateVisual);
+        _tiles.TileReady += () =>
+        {
+            if (Interlocked.Exchange(ref _tileInvalidatePending, 1) == 0)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+                {
+                    Interlocked.Exchange(ref _tileInvalidatePending, 0);
+                    InvalidateVisual();
+                });
+            }
+        };
         InvalidateVisual();
     }
 
@@ -407,7 +444,7 @@ public sealed class ReconMapCanvas : FrameworkElement
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         // 1. Dark Root Background
-        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(12, 15, 14)), null, new Rect(0, 0, w, h));
+        dc.DrawRectangle(RootBgBrush, null, new Rect(0, 0, w, h));
 
         // 2. Satellite Tiles
         const double tileSize = 256.0;
@@ -445,7 +482,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                         if (TacticalMotion.AnimationsEnabled && ageMs < 200.0)
                         {
                             anyTileFading = true;
-                            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
+                            dc.DrawRectangle(TilePlaceholderBrush, null, new Rect(sx, sy, tileSize, tileSize));
                             dc.PushOpacity(Math.Clamp(ageMs / 200.0, 0.05, 1.0));
                             dc.DrawImage(img, new Rect(sx, sy, tileSize + 0.5, tileSize + 0.5));
                             dc.Pop();
@@ -457,12 +494,12 @@ public sealed class ReconMapCanvas : FrameworkElement
                     }
                     else
                     {
-                        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
+                        dc.DrawRectangle(TilePlaceholderBrush, null, new Rect(sx, sy, tileSize, tileSize));
                     }
                 }
             }
             if (anyTileFading) Dispatcher.BeginInvoke(DispatcherPriority.Render, InvalidateVisual);
-            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(40, 8, 12, 10)), null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(TileDimOverlayBrush, null, new Rect(0, 0, w, h));
         }
 
         // Optional standalone local image overlay
@@ -476,17 +513,15 @@ public sealed class ReconMapCanvas : FrameworkElement
             var br = GeoMath.LatLonToScreen(_standaloneLat - halfH, _standaloneLon + halfW, CenterLat, CenterLon, ZoomLevel, w, h);
             var imgRect = new Rect(new Point(tl.x, tl.y), new Point(br.x, br.y));
             dc.DrawImage(_standaloneBitmap, imgRect);
-            dc.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(200, 56, 189, 248)), 1.6), imgRect);
+            dc.DrawRectangle(null, ScannedZoneBadgePen, imgRect);
         }
 
         // 3. Tactical coordinate grid
-        var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(28, 109, 179, 134)), 1);
-        gridPen.Freeze();
         const double step = 96.0;
         var offsetX = -((topLeftWorldX % step) + step) % step;
         var offsetY = -((topLeftWorldY % step) + step) % step;
-        for (var x = offsetX; x < w; x += step) dc.DrawLine(gridPen, new Point(x, 0), new Point(x, h));
-        for (var y = offsetY; y < h; y += step) dc.DrawLine(gridPen, new Point(0, y), new Point(w, y));
+        for (var x = offsetX; x < w; x += step) dc.DrawLine(TacticalGridPen, new Point(x, 0), new Point(x, h));
+        for (var y = offsetY; y < h; y += step) dc.DrawLine(TacticalGridPen, new Point(0, y), new Point(w, y));
 
         // 3.5 Scanned Zones Preview Overlay (history of scanned areas)
         if (_showScannedZones && _scannedZones.Count > 0)
@@ -534,10 +569,12 @@ public sealed class ReconMapCanvas : FrameworkElement
             }
         }
 
-        // 4. Anomaly Heatmap Overlay
+        // 4. Anomaly Heatmap Overlay (bounded per-frame budget prevents render-thread lockup on macro scans)
         if (_showHeatmap && _heatCells.Count > 0)
         {
+            const int maxRenderCells = 4000;
             var visMin = Math.Max(0.26, _minThreshold * 0.62);
+            var drawnCells = 0;
             foreach (var cell in _heatCells)
             {
                 if (cell.Score < visMin) continue;
@@ -552,6 +589,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                     GetHeatBrush(intensity),
                     null,
                     new Rect(tl.x, tl.y, cw + 0.4, ch + 0.4));
+                if (++drawnCells >= maxRenderCells) break;
             }
         }
 
@@ -562,11 +600,8 @@ public sealed class ReconMapCanvas : FrameworkElement
             {
                 var (ox, oy) = GeoMath.LatLonToScreen(obj.Lat, obj.Lon, CenterLat, CenterLon, ZoomLevel, w, h);
                 if (ox < -30 || ox > w + 30 || oy < -30 || oy > h + 30) continue;
-                dc.DrawEllipse(
-                    new SolidColorBrush(Color.FromArgb(145, 19, 24, 22)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(190, 91, 157, 114)), 1.4),
-                    new Point(ox, oy), 6.5, 6.5);
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(200, 109, 179, 134)), null, new Point(ox, oy), 2.2, 2.2);
+                dc.DrawEllipse(KnownFillBrush, KnownBorderPen, new Point(ox, oy), 6.5, 6.5);
+                dc.DrawEllipse(KnownDotBrush, null, new Point(ox, oy), 2.2, 2.2);
             }
         }
 
@@ -580,16 +615,20 @@ public sealed class ReconMapCanvas : FrameworkElement
 
         var pulse01 = _isScanning ? 0.5 + 0.5 * Math.Sin(_scanPulsePhase * 4.5) : 0.0;
         var frameColor = _isScanning ? Color.FromRgb(223, 158, 67) : Color.FromRgb(109, 179, 134);
-        var dashedPen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(_isScanning ? 195 : 150), frameColor.R, frameColor.G, frameColor.B)), _isScanning ? 1.5 : 1.3)
-        {
-            DashStyle = new DashStyle([6, 4], _isScanning ? -_scanPulsePhase * 22.0 : 0.0),
-        };
+        var frameBrush = new SolidColorBrush(Color.FromArgb((byte)(_isScanning ? 195 : 150), frameColor.R, frameColor.G, frameColor.B));
+        frameBrush.Freeze();
+        var frameDash = new DashStyle([6, 4], _isScanning ? -_scanPulsePhase * 22.0 : 0.0);
+        frameDash.Freeze();
+        var dashedPen = new Pen(frameBrush, _isScanning ? 1.5 : 1.3) { DashStyle = frameDash };
+        dashedPen.Freeze();
         dc.DrawRectangle(null, dashedPen, sectorRect);
         DrawCornerBrackets(dc, sectorRect, frameColor, _isScanning ? 22 : 18, _isScanning ? 2.4 + 0.7 * pulse01 : 2.2);
 
         if (_isScanning && sectorRect.Width > 8 && sectorRect.Height > 8)
         {
-            dc.PushClip(new RectangleGeometry(sectorRect));
+            var clipGeo = new RectangleGeometry(sectorRect);
+            clipGeo.Freeze();
+            dc.PushClip(clipGeo);
 
             // Faint tactical scan grid & active sweep wake
             var wakeTop = Math.Max(sectorRect.Top, sectorRect.Top + sectorRect.Height * _scanSweepPhase - Math.Min(110.0, sectorRect.Height * 0.36));
@@ -598,20 +637,16 @@ public sealed class ReconMapCanvas : FrameworkElement
             if (wakeH > 1.0)
             {
                 dc.DrawRectangle(
-                    new LinearGradientBrush(
-                        Color.FromArgb(0, 223, 158, 67),
-                        Color.FromArgb(72, 223, 158, 67),
-                        90),
+                    ScanSweepBrush,
                     null,
                     new Rect(sectorRect.Left, wakeTop, sectorRect.Width, wakeH));
             }
 
             // Highlighted SAR sub-sector lattice near the active laser wavefront
             var cellSpan = Math.Clamp(Math.Min(sectorRect.Width, sectorRect.Height) / 6.0, 22.0, 64.0);
-            var meshPen = new Pen(new SolidColorBrush(Color.FromArgb(36, 109, 179, 134)), 1.0);
             for (var mx = sectorRect.Left + cellSpan; mx < sectorRect.Right; mx += cellSpan)
             {
-                dc.DrawLine(meshPen, new Point(mx, sectorRect.Top), new Point(mx, sectorRect.Bottom));
+                dc.DrawLine(ScanMeshPen, new Point(mx, sectorRect.Top), new Point(mx, sectorRect.Bottom));
             }
             for (var my = sectorRect.Top + cellSpan; my < sectorRect.Bottom; my += cellSpan)
             {
@@ -619,22 +654,21 @@ public sealed class ReconMapCanvas : FrameworkElement
                 if (distToBeam < cellSpan * 1.6)
                 {
                     var alpha = (byte)Math.Clamp(85 * (1.0 - distToBeam / (cellSpan * 1.6)), 12, 85);
-                    dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(alpha, 223, 158, 67)), 1.0),
-                        new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
+                    var glowBrush = new SolidColorBrush(Color.FromArgb(alpha, 223, 158, 67));
+                    glowBrush.Freeze();
+                    var glowPen = new Pen(glowBrush, 1.0);
+                    glowPen.Freeze();
+                    dc.DrawLine(glowPen, new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
                 }
                 else
                 {
-                    dc.DrawLine(meshPen, new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
+                    dc.DrawLine(ScanMeshPen, new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
                 }
             }
 
             // Cross-axis telemetry tracer & locking diamond
             var traceX = sectorRect.Left + sectorRect.Width * (0.5 + 0.40 * Math.Sin(_scanPulsePhase * 1.65));
-            var tracePen = new Pen(new SolidColorBrush(Color.FromArgb(85, 109, 179, 134)), 1.1)
-            {
-                DashStyle = new DashStyle([3, 3], 0),
-            };
-            dc.DrawLine(tracePen, new Point(traceX, sectorRect.Top), new Point(traceX, sectorRect.Bottom));
+            dc.DrawLine(ScanTracePen, new Point(traceX, sectorRect.Top), new Point(traceX, sectorRect.Bottom));
 
             // Expanding SAR lock rings at intersection (traceX, sweepY)
             for (var ringIdx = 0; ringIdx < 2; ringIdx++)
@@ -642,22 +676,18 @@ public sealed class ReconMapCanvas : FrameworkElement
                 var rPhase = (_scanPulsePhase * 0.9 + ringIdx * 0.5) % 1.0;
                 var radius = 6.0 + rPhase * 30.0;
                 var rAlpha = (byte)Math.Clamp((1.0 - rPhase) * 190, 0, 190);
-                dc.DrawEllipse(
-                    null,
-                    new Pen(new SolidColorBrush(Color.FromArgb(rAlpha, 109, 179, 134)), 1.4),
-                    new Point(traceX, sweepY), radius, radius);
+                var ringBrush = new SolidColorBrush(Color.FromArgb(rAlpha, 109, 179, 134));
+                ringBrush.Freeze();
+                var ringPen = new Pen(ringBrush, 1.4);
+                ringPen.Freeze();
+                dc.DrawEllipse(null, ringPen, new Point(traceX, sweepY), radius, radius);
             }
 
             // Dual-layer core laser beam (soft outer aura + sharp bright core)
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(95, 223, 158, 67)), 6.0),
-                new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(245, 252, 211, 77)), 2.0),
-                new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
+            dc.DrawLine(ScanLaserAuraPen, new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
+            dc.DrawLine(ScanLaserCorePen, new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
 
-            dc.DrawEllipse(
-                new SolidColorBrush(Color.FromRgb(252, 211, 77)),
-                new Pen(new SolidColorBrush(Color.FromRgb(12, 15, 14)), 1.4),
-                new Point(traceX, sweepY), 4.2, 4.2);
+            dc.DrawEllipse(ScanLaserDotBrush, ScanLaserDotBorderPen, new Point(traceX, sweepY), 4.2, 4.2);
 
             // Compact top-center HUD pill inside active scan frame
             if (sectorRect.Width >= 150 && sectorRect.Height >= 70)
@@ -668,21 +698,17 @@ public sealed class ReconMapCanvas : FrameworkElement
                     FlowDirection.LeftToRight,
                     _monoTypeface,
                     10.5,
-                    new SolidColorBrush(Color.FromRgb(252, 211, 77)),
+                    ScanLaserDotBrush,
                     dpi);
                 var sarW = sarBadge.Width + 22;
                 var sarH = sarBadge.Height + 6;
                 var sarX = sectorRect.Left + (sectorRect.Width - sarW) / 2.0;
                 var sarY = sectorRect.Top + 10;
                 var sarRect = new Rect(sarX, sarY, sarW, sarH);
-                dc.DrawRoundedRectangle(
-                    new SolidColorBrush(Color.FromArgb(225, 12, 15, 14)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(200, 223, 158, 67)), 1.1),
-                    sarRect, 6, 6);
-                dc.DrawEllipse(
-                    new SolidColorBrush(Color.FromArgb((byte)(140 + 115 * pulse01), 223, 158, 67)),
-                    null,
-                    new Point(sarX + 9, sarY + sarH / 2.0), 3.0, 3.0);
+                dc.DrawRoundedRectangle(SarPillBgBrush, SarPillBorderPen, sarRect, 6, 6);
+                var pulseDotBrush = new SolidColorBrush(Color.FromArgb((byte)(140 + 115 * pulse01), 223, 158, 67));
+                pulseDotBrush.Freeze();
+                dc.DrawEllipse(pulseDotBrush, null, new Point(sarX + 9, sarY + sarH / 2.0), 3.0, 3.0);
                 dc.DrawText(sarBadge, new Point(sarX + 16, sarY + 3));
             }
 
@@ -701,13 +727,13 @@ public sealed class ReconMapCanvas : FrameworkElement
 
             var isSel = string.Equals(cand.Id, _selectedCandidateId, StringComparison.Ordinal);
             var col = ConfidenceColor(cand.ConfidencePercent);
+            var colBrush = CreateFrozenBrush(col);
 
             if (cRect.Right >= -40 && cRect.Left <= w + 40 && cRect.Bottom >= -40 && cRect.Top <= h + 40)
             {
-                dc.DrawRectangle(
-                    new SolidColorBrush(Color.FromArgb(isSel ? (byte)55 : (byte)28, col.R, col.G, col.B)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(isSel ? (byte)245 : (byte)175, col.R, col.G, col.B)), isSel ? 2.1 : 1.3),
-                    cRect);
+                var boxFill = CreateFrozenBrush(Color.FromArgb(isSel ? (byte)55 : (byte)28, col.R, col.G, col.B));
+                var boxPen = CreateFrozenPen(Color.FromArgb(isSel ? (byte)245 : (byte)175, col.R, col.G, col.B), isSel ? 2.1 : 1.3);
+                dc.DrawRectangle(boxFill, boxPen, cRect);
             }
 
             var (mx, my) = GeoMath.LatLonToScreen(cand.Lat, cand.Lon, CenterLat, CenterLon, ZoomLevel, w, h);
@@ -715,13 +741,12 @@ public sealed class ReconMapCanvas : FrameworkElement
 
             if (isSel)
             {
-                dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(230, 230, 235, 232)), 2.2), new Point(mx, my), 17, 17);
+                dc.DrawEllipse(null, SelOuterRingPen, new Point(mx, my), 17, 17);
             }
 
-            dc.DrawEllipse(
-                new SolidColorBrush(Color.FromRgb(19, 24, 22)),
-                new Pen(new SolidColorBrush(col), isSel ? 2.4 : 1.8),
-                new Point(mx, my), 11.5, 11.5);
+            var ringBorder = new Pen(colBrush, isSel ? 2.4 : 1.8);
+            ringBorder.Freeze();
+            dc.DrawEllipse(CandidateFillBrush, ringBorder, new Point(mx, my), 11.5, 11.5);
 
             var numTxt = new FormattedText(
                 cand.Index.ToString(CultureInfo.InvariantCulture),
@@ -729,7 +754,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                 FlowDirection.LeftToRight,
                 _monoTypeface,
                 10.5,
-                new SolidColorBrush(col),
+                colBrush,
                 dpi);
             dc.DrawText(numTxt, new Point(mx - numTxt.Width / 2.0, my - numTxt.Height / 2.0));
 
@@ -741,12 +766,12 @@ public sealed class ReconMapCanvas : FrameworkElement
                     FlowDirection.LeftToRight,
                     _monoTypeface,
                     10.5,
-                    new SolidColorBrush(Color.FromRgb(230, 235, 232)),
+                    ScaleTextBrush,
                     dpi);
                 var pill = new Rect(mx + 14, my - 10, badgeText.Width + 12, badgeText.Height + 4);
                 dc.DrawRoundedRectangle(
-                    new SolidColorBrush(Color.FromArgb(228, 12, 15, 14)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(180, col.R, col.G, col.B)), 1),
+                    CandidatePillBgBrush,
+                    CreateFrozenPen(Color.FromArgb(180, col.R, col.G, col.B), 1),
                     pill, 6, 6);
                 dc.DrawText(badgeText, new Point(pill.X + 6, pill.Y + 2));
             }
@@ -755,11 +780,10 @@ public sealed class ReconMapCanvas : FrameworkElement
         // 8. Center Reticle
         var cx = w / 2.0;
         var cy = h / 2.0;
-        var retPen = new Pen(new SolidColorBrush(Color.FromArgb(135, 109, 179, 134)), 1.2);
-        dc.DrawLine(retPen, new Point(cx - 12, cy), new Point(cx - 4, cy));
-        dc.DrawLine(retPen, new Point(cx + 4, cy), new Point(cx + 12, cy));
-        dc.DrawLine(retPen, new Point(cx, cy - 12), new Point(cx, cy - 4));
-        dc.DrawLine(retPen, new Point(cx, cy + 4), new Point(cx, cy + 12));
+        dc.DrawLine(CenterReticlePen, new Point(cx - 12, cy), new Point(cx - 4, cy));
+        dc.DrawLine(CenterReticlePen, new Point(cx + 4, cy), new Point(cx + 12, cy));
+        dc.DrawLine(CenterReticlePen, new Point(cx, cy - 12), new Point(cx, cy - 4));
+        dc.DrawLine(CenterReticlePen, new Point(cx, cy + 4), new Point(cx, cy + 12));
 
         // 9. Bottom-left Scale Bar
         var scaleMeters = MapCanvas.GetScaleBarMeters(ZoomLevel, CenterLat);
@@ -772,30 +796,27 @@ public sealed class ReconMapCanvas : FrameworkElement
             FlowDirection.LeftToRight,
             _monoTypeface,
             11,
-            new SolidColorBrush(Color.FromRgb(230, 235, 232)),
+            ScaleTextBrush,
             dpi);
         var pillRect = new Rect(14, h - 46, Math.Max(barWidth + 16, scaleText.Width + 20), 32);
-        dc.DrawRoundedRectangle(
-            new SolidColorBrush(Color.FromArgb(220, 19, 24, 22)),
-            new Pen(new SolidColorBrush(Color.FromRgb(37, 46, 42)), 1),
-            pillRect, 8, 8);
-        var barPen = new Pen(new SolidColorBrush(Color.FromRgb(109, 179, 134)), 1.6);
+        dc.DrawRoundedRectangle(ScalePillBgBrush, ScalePillBorderPen, pillRect, 8, 8);
         var bx1 = pillRect.X + 9;
         var bx2 = bx1 + barWidth - 2;
         var by = pillRect.Bottom - 8;
-        dc.DrawLine(barPen, new Point(bx1, by - 4), new Point(bx1, by));
-        dc.DrawLine(barPen, new Point(bx1, by), new Point(bx2, by));
-        dc.DrawLine(barPen, new Point(bx2, by - 4), new Point(bx2, by));
+        dc.DrawLine(ScaleBarPen, new Point(bx1, by - 4), new Point(bx1, by));
+        dc.DrawLine(ScaleBarPen, new Point(bx1, by), new Point(bx2, by));
+        dc.DrawLine(ScaleBarPen, new Point(bx2, by - 4), new Point(bx2, by));
         dc.DrawText(scaleText, new Point(pillRect.X + 9, pillRect.Y + 5));
     }
 
     private static void DrawCornerBrackets(DrawingContext dc, Rect r, Color c, double len, double thickness)
     {
-        var pen = new Pen(new SolidColorBrush(c), thickness)
+        var pen = new Pen(CreateFrozenBrush(c), thickness)
         {
             StartLineCap = PenLineCap.Round,
             EndLineCap = PenLineCap.Round,
         };
+        pen.Freeze();
         var l = Math.Min(len, Math.Min(r.Width, r.Height) * 0.35);
         dc.DrawLine(pen, new Point(r.Left, r.Top + l), new Point(r.Left, r.Top));
         dc.DrawLine(pen, new Point(r.Left, r.Top), new Point(r.Left + l, r.Top));
@@ -821,10 +842,21 @@ public sealed class ReconMapCanvas : FrameworkElement
         return b;
     }
 
+    private static LinearGradientBrush CreateFrozenGradientBrush(Color top, Color bottom)
+    {
+        var lg = new LinearGradientBrush(top, bottom, 90);
+        lg.Freeze();
+        return lg;
+    }
+
     private static Pen CreateFrozenPen(Color c, double thickness, DashStyle? dash = null)
     {
         var p = new Pen(CreateFrozenBrush(c), thickness);
-        if (dash is not null) p.DashStyle = dash;
+        if (dash is not null)
+        {
+            if (dash.CanFreeze && !dash.IsFrozen) dash.Freeze();
+            p.DashStyle = dash;
+        }
         p.Freeze();
         return p;
     }
