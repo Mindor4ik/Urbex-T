@@ -1295,10 +1295,12 @@ public static class SatelliteAnalyzer
 
         var cropW = Math.Max(32, Math.Min(side, mosaicW - cropX));
         var cropH = Math.Max(32, Math.Min(side, mosaicH - cropY));
-        var boxRelX = Math.Clamp((boxLeftPx - cropX) / (double)cropW, 0.04, 0.86);
-        var boxRelY = Math.Clamp((boxTopPx - cropY) / (double)cropH, 0.04, 0.86);
-        var boxRelW = Math.Clamp((boxRightPx - boxLeftPx) / (double)cropW, 0.10, 0.96 - boxRelX);
-        var boxRelH = Math.Clamp((boxBotPx - boxTopPx) / (double)cropH, 0.10, 0.96 - boxRelY);
+        var boxRelX = Math.Clamp((boxLeftPx - cropX) / (double)cropW, 0.04, 0.82);
+        var boxRelY = Math.Clamp((boxTopPx - cropY) / (double)cropH, 0.04, 0.82);
+        var maxRelW = Math.Max(0.10, 0.96 - boxRelX);
+        var maxRelH = Math.Max(0.10, 0.96 - boxRelY);
+        var boxRelW = Math.Clamp((boxRightPx - boxLeftPx) / (double)cropW, 0.10, maxRelW);
+        var boxRelH = Math.Clamp((boxBotPx - boxTopPx) / (double)cropH, 0.10, maxRelH);
 
         return new ReconCandidate
         {

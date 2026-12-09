@@ -916,6 +916,40 @@ var tests = new List<(string Name, Action Run)>
         AssertTrue(res.Candidates.Count >= 1 && res.Candidates.Count <= 64, $"Expected bounded macro candidates, got {res.Candidates.Count}");
         AssertTrue(res.HeatmapCells.Count <= SatelliteAnalyzer.MaxHeatmapCells, $"Expected bounded heatmap <= {SatelliteAnalyzer.MaxHeatmapCells}, got {res.HeatmapCells.Count}");
     }),
+    ("24. Edge-aligned macro candidate never throws Math.Clamp float precision ArgumentException", () =>
+    {
+        const int tileW = 256, tileH = 256;
+        var edgeTile = new byte[tileW * tileH * 4];
+        for (var y = 0; y < tileH; y++)
+        {
+            for (var x = 0; x < tileW; x++)
+            {
+                var bi = (y * tileW + x) * 4;
+                var inEdgeStructure = x >= 216 && y >= 216;
+                if (inEdgeStructure)
+                {
+                    var pat = ((x / 8) + (y / 8)) % 3;
+                    if (pat == 0) { edgeTile[bi] = 150; edgeTile[bi + 1] = 148; edgeTile[bi + 2] = 144; }
+                    else if (pat == 1) { edgeTile[bi] = 28; edgeTile[bi + 1] = 30; edgeTile[bi + 2] = 32; }
+                    else { edgeTile[bi] = 44; edgeTile[bi + 1] = 74; edgeTile[bi + 2] = 148; }
+                }
+                else
+                {
+                    edgeTile[bi] = 38; edgeTile[bi + 1] = 94; edgeTile[bi + 2] = 38;
+                }
+                edgeTile[bi + 3] = 255;
+            }
+        }
+        var edgeRes = SatelliteAnalyzer.AnalyzeTileMosaicRect(
+            [new ReconTilePatch(100, 100, tileW, tileH, edgeTile)],
+            100, 100, 1, 1, 16,
+            new ReconScanOptions { Profile = "all", ScanZoom = 16, GridTilesSize = 1, MinConfidence = 30, ExcludeKnownObjects = false });
+        foreach (var c in edgeRes.Candidates)
+        {
+            AssertTrue(c.BoxRelX >= 0.04 && c.BoxRelX <= 0.82, $"Expected BoxRelX in range, got {c.BoxRelX}");
+            AssertTrue(c.BoxRelW >= 0.10 && c.BoxRelX + c.BoxRelW <= 0.97, $"Expected BoxRelX+W bounded, got {c.BoxRelX + c.BoxRelW}");
+        }
+    }),
 };
 
 var passed = 0;

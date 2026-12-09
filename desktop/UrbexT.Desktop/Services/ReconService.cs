@@ -286,11 +286,16 @@ public static class ReconImageService
         double boxRelW,
         double boxRelH)
     {
-        var x0 = Math.Clamp((int)Math.Round(w * boxRelX), 4, w - 12);
-        var y0 = Math.Clamp((int)Math.Round(h * boxRelY), 4, h - 12);
-        var x1 = Math.Clamp((int)Math.Round(w * (boxRelX + boxRelW)), x0 + 8, w - 5);
-        var y1 = Math.Clamp((int)Math.Round(h * (boxRelY + boxRelH)), y0 + 8, h - 5);
-        var len = Math.Clamp(Math.Min(x1 - x0, y1 - y0) / 3, 7, 18);
+        if (w < 24 || h < 24) return;
+        var maxX0 = Math.Max(4, w - 16);
+        var maxY0 = Math.Max(4, h - 16);
+        var x0 = Math.Clamp((int)Math.Round(w * boxRelX), 4, maxX0);
+        var y0 = Math.Clamp((int)Math.Round(h * boxRelY), 4, maxY0);
+        var minX1 = Math.Min(w - 5, x0 + 8);
+        var minY1 = Math.Min(h - 5, y0 + 8);
+        var x1 = Math.Clamp((int)Math.Round(w * (boxRelX + boxRelW)), minX1, Math.Max(minX1, w - 5));
+        var y1 = Math.Clamp((int)Math.Round(h * (boxRelY + boxRelH)), minY1, Math.Max(minY1, h - 5));
+        var len = Math.Clamp(Math.Min(x1 - x0, y1 - y0) / 3, 5, 18);
 
         void Plot(int px, int py, byte b, byte g, byte r)
         {
