@@ -20,7 +20,7 @@ public sealed class TileCacheService
 
     private readonly string _cacheDir;
     private readonly HttpClient _http;
-    private readonly SemaphoreSlim _netSlots = new(6, 6);
+    private readonly SemaphoreSlim _netSlots = new(10, 10);
     private readonly ConcurrentDictionary<string, BitmapImage> _memCache = new();
     private readonly ConcurrentDictionary<string, byte> _inFlight = new();
     private readonly ConcurrentDictionary<string, DateTime> _sessionVerifiedUtc = new();
@@ -170,19 +170,32 @@ public sealed class TileCacheService
         return res.Bytes;
     }
 
-    public async Task<ReconFetchedTile> GetLatestTileBytesAsync(
+    public Task<ReconFetchedTile> GetLatestTileBytesAsync(
         int z,
         int x,
         int y,
         bool preferFresh = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool populateUiCache = true)
+    {
+        return GetLatestTileBytesForSourceAsync(_activeSource, z, x, y, preferFresh, ct, populateUiCache);
+    }
+
+    public async Task<ReconFetchedTile> GetLatestTileBytesForSourceAsync(
+        string sourceId,
+        int z,
+        int x,
+        int y,
+        bool preferFresh = true,
+        CancellationToken ct = default,
+        bool populateUiCache = true)
     {
         var maxTile = 1 << z;
         if (z < 1 || z > 18 || y < 0 || y >= maxTile)
             return new ReconFetchedTile(null, false, false);
 
         var wrappedX = ((x % maxTile) + maxTile) % maxTile;
-        var src = _activeSource;
+        var src = string.Equals(sourceId, "arcgis", StringComparison.OrdinalIgnoreCase) ? "arcgis" : "google";
         var key = BuildMemKey(src, z, wrappedX, y);
         var diskPath = GetDiskPath(src, z, wrappedX, y);
         var hasDisk = File.Exists(diskPath);
@@ -197,8 +210,11 @@ public sealed class TileCacheService
                 var existing = await File.ReadAllBytesAsync(diskPath, ct).ConfigureAwait(false);
                 if (existing.Length > 256)
                 {
-                    var bmp = TryLoadBitmapFromBytes(existing);
-                    if (bmp is not null) PutInMemory(key, bmp);
+                    if (populateUiCache)
+                    {
+                        var bmp = TryLoadBitmapFromBytes(existing);
+                        if (bmp is not null) PutInMemory(key, bmp);
+                    }
                     return new ReconFetchedTile(existing, false, false);
                 }
             }
@@ -218,7 +234,7 @@ public sealed class TileCacheService
                     .ConfigureAwait(false);
                 if (netResult.Bytes is not null)
                 {
-                    if (netResult.FromNetworkFresh)
+                    if (populateUiCache && netResult.FromNetworkFresh)
                     {
                         var bmp = TryLoadBitmapFromBytes(netResult.Bytes);
                         if (bmp is not null)
@@ -251,8 +267,11 @@ public sealed class TileCacheService
                 var offlineBytes = await File.ReadAllBytesAsync(diskPath, ct).ConfigureAwait(false);
                 if (offlineBytes.Length > 256)
                 {
-                    var bmp = TryLoadBitmapFromBytes(offlineBytes);
-                    if (bmp is not null) PutInMemory(key, bmp);
+                    if (populateUiCache)
+                    {
+                        var bmp = TryLoadBitmapFromBytes(offlineBytes);
+                        if (bmp is not null) PutInMemory(key, bmp);
+                    }
                     return new ReconFetchedTile(offlineBytes, false, false);
                 }
             }

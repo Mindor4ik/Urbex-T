@@ -30,9 +30,10 @@ public sealed class ReconScanOptions
     public string Profile { get; set; } = "all"; // all | industrial | overgrown_ruins | forest_bunker
     public string SatelliteSource { get; set; } = "google"; // google | arcgis
     public bool PreferFreshImagery { get; set; } = true;
+    public bool VerifyWithSecondarySource { get; set; } = true;
     public int ScanZoom { get; set; } = 18; // 16 | 17 | 18 (18 = max satellite resolution)
-    public int GridTilesSize { get; set; } = 5; // 3 | 5 | 7 | 9 | 11 | 15
-    public int MinConfidence { get; set; } = 56; // 35..85
+    public int GridTilesSize { get; set; } = 15; // 9 | 15 | 25 (direct Z18) | 64 | 128 | 192 | 256 (macro + Z18 lock)
+    public int MinConfidence { get; set; } = 60; // 40..88
     public bool ExcludeKnownObjects { get; set; } = true;
     public double KnownExclusionRadiusM { get; set; } = 75.0;
 }
@@ -82,6 +83,11 @@ public sealed class ReconCandidate
     public int CropY { get; set; }
     public int CropW { get; set; }
     public int CropH { get; set; }
+    public double BoxRelX { get; set; } = 0.16;
+    public double BoxRelY { get; set; } = 0.16;
+    public double BoxRelW { get; set; } = 0.68;
+    public double BoxRelH { get; set; } = 0.68;
+    public bool DualSourceVerified { get; set; }
     public List<GeoPoint> Polygon { get; set; } = new();
     public bool IsDismissed { get; set; }
 }
@@ -109,7 +115,8 @@ public sealed record OsmFeatureHint(
     double Lon,
     bool IsAbandonedOrRuins,
     bool IsActiveCivicOrResidential,
-    string TagSummary);
+    string TagSummary,
+    bool IsNonAbandonedLanduse = false);
 
 public static class SatelliteAnalyzer
 {
@@ -139,14 +146,104 @@ public static class SatelliteAnalyzer
             : $"https://mt{sub}.google.com/vt/lyrs=s&hl=ru&x={wrappedX}&y={y}&z={z}";
     }
 
+    public static bool IsMacroSectorGrid(int gridTilesSize) => gridTilesSize >= 48;
+
+    public static (int OverviewZoom, int MacroTilesSide) GetMacroOverviewConfig(int gridTilesSize)
+    {
+        var clamped = Math.Clamp(gridTilesSize, 48, 320);
+        var side = Math.Clamp((int)Math.Round(clamped / 8.0), 6, 40);
+        return (15, side);
+    }
+
+    public static (int minTx, int maxTx, int minTy, int maxTy) GetTargetZ18Window(ReconCandidate roi, int padTiles = 1)
+    {
+        var txMin = (int)Math.Floor(GeoMath.LonToTileX(roi.LonMin, 18)) - padTiles;
+        var txMax = (int)Math.Floor(GeoMath.LonToTileX(roi.LonMax, 18)) + padTiles;
+        var tyMin = (int)Math.Floor(GeoMath.LatToTileY(roi.LatMax, 18)) - padTiles;
+        var tyMax = (int)Math.Floor(GeoMath.LatToTileY(roi.LatMin, 18)) + padTiles;
+
+        const int maxZ18 = (1 << 18) - 1;
+        tyMin = Math.Clamp(tyMin, 0, maxZ18);
+        tyMax = Math.Clamp(tyMax, tyMin, maxZ18);
+
+        // Keep per-ROI Z18 verification window bounded to at most 5x5 Z18 tiles (~425x425 m)
+        if (txMax - txMin + 1 > 5)
+        {
+            var cx = (int)Math.Floor(GeoMath.LonToTileX(roi.Lon, 18));
+            txMin = cx - 2;
+            txMax = cx + 2;
+        }
+        if (tyMax - tyMin + 1 > 5)
+        {
+            var cy = (int)Math.Floor(GeoMath.LatToTileY(roi.Lat, 18));
+            tyMin = Math.Clamp(cy - 2, 0, maxZ18);
+            tyMax = Math.Clamp(cy + 2, tyMin, maxZ18);
+        }
+
+        return (txMin, txMax, tyMin, tyMax);
+    }
+
+    public static (byte[] Bgra, int Width, int Height)? ExtractTilePatchCrop(
+        IReadOnlyDictionary<(int tx, int ty), byte[]> tileBgraByCoord,
+        int minTileX,
+        int minTileY,
+        int gridCols,
+        int gridRows,
+        int cropX,
+        int cropY,
+        int cropW,
+        int cropH)
+    {
+        if (cropW <= 0 || cropH <= 0) return null;
+        const int tilePx = 256;
+        var outBuf = new byte[cropW * cropH * 4];
+        var copiedAny = false;
+
+        var txStart = Math.Max(0, cropX / tilePx);
+        var txEnd = Math.Min(gridCols - 1, (cropX + cropW - 1) / tilePx);
+        var tyStart = Math.Max(0, cropY / tilePx);
+        var tyEnd = Math.Min(gridRows - 1, (cropY + cropH - 1) / tilePx);
+
+        for (var ty = tyStart; ty <= tyEnd; ty++)
+        {
+            for (var tx = txStart; tx <= txEnd; tx++)
+            {
+                if (!tileBgraByCoord.TryGetValue((minTileX + tx, minTileY + ty), out var tileBgra) ||
+                    tileBgra.Length < tilePx * tilePx * 4)
+                    continue;
+
+                copiedAny = true;
+                var tilePxX0 = tx * tilePx;
+                var tilePxY0 = ty * tilePx;
+                var x0 = Math.Max(cropX, tilePxX0);
+                var x1 = Math.Min(cropX + cropW, tilePxX0 + tilePx);
+                var y0 = Math.Max(cropY, tilePxY0);
+                var y1 = Math.Min(cropY + cropH, tilePxY0 + tilePx);
+                var copyW = x1 - x0;
+                if (copyW <= 0) continue;
+
+                for (var py = y0; py < y1; py++)
+                {
+                    var srcIdx = ((py - tilePxY0) * tilePx + (x0 - tilePxX0)) * 4;
+                    var dstIdx = ((py - cropY) * cropW + (x0 - cropX)) * 4;
+                    Buffer.BlockCopy(tileBgra, srcIdx, outBuf, dstIdx, copyW * 4);
+                }
+            }
+        }
+
+        return copiedAny ? (outBuf, cropW, cropH) : null;
+    }
+
     private sealed class CellMetrics
     {
         public int Gx;
         public int Gy;
         public double EdgeDensity;
         public double RectilinearRatio;
+        public double CornerBalance;
         public double RustFrac;
         public double ConcreteFrac;
+        public double MineralFrac;
         public double VegFrac;
         public double DarkVoidFrac;
         public double BrightFrac;
@@ -167,10 +264,26 @@ public static class SatelliteAnalyzer
         ReconScanOptions options,
         IReadOnlyList<UrbexObject>? existingObjects = null)
     {
+        return AnalyzeTileMosaicRect(
+            tiles, minTileX, minTileY, gridTilesSize, gridTilesSize, zoom, options, existingObjects);
+    }
+
+    public static SatelliteScanResult AnalyzeTileMosaicRect(
+        IReadOnlyList<ReconTilePatch> tiles,
+        int minTileX,
+        int minTileY,
+        int gridCols,
+        int gridRows,
+        int zoom,
+        ReconScanOptions options,
+        IReadOnlyList<UrbexObject>? existingObjects = null)
+    {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         const int tilePx = 256;
-        var mosaicW = Math.Max(tilePx, gridTilesSize * tilePx);
-        var mosaicH = Math.Max(tilePx, gridTilesSize * tilePx);
+        gridCols = Math.Max(1, gridCols);
+        gridRows = Math.Max(1, gridRows);
+        var mosaicW = gridCols * tilePx;
+        var mosaicH = gridRows * tilePx;
         var mosaic = new byte[mosaicW * mosaicH * 4];
         var validTiles = 0;
 
@@ -178,7 +291,7 @@ public static class SatelliteAnalyzer
         {
             var offsetTileX = tile.TileX - minTileX;
             var offsetTileY = tile.TileY - minTileY;
-            if (offsetTileX < 0 || offsetTileX >= gridTilesSize || offsetTileY < 0 || offsetTileY >= gridTilesSize)
+            if (offsetTileX < 0 || offsetTileX >= gridCols || offsetTileY < 0 || offsetTileY >= gridRows)
                 continue;
             if (tile.Width != tilePx || tile.Height != tilePx || tile.BgraPixels.Length < tilePx * tilePx * 4)
                 continue;
@@ -202,11 +315,141 @@ public static class SatelliteAnalyzer
         var res = AnalyzeMosaicBuffer(
             mosaic, mosaicW, mosaicH,
             PxToLat, PxToLon,
-            centerLat, centerLon, zoom, gridTilesSize, validTiles,
+            centerLat, centerLon, zoom, Math.Max(gridCols, gridRows), validTiles,
             options, existingObjects);
         sw.Stop();
         res.ElapsedMs = sw.ElapsedMilliseconds;
         return res;
+    }
+
+    public static SatelliteScanResult AnalyzeLargeTileGrid(
+        IReadOnlyDictionary<(int tx, int ty), byte[]> tileBgraByCoord,
+        int minTileX,
+        int minTileY,
+        int gridCols,
+        int gridRows,
+        int zoom,
+        ReconScanOptions options,
+        IReadOnlyList<UrbexObject>? existingObjects = null,
+        int maxCandidates = 65)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        const int tilePx = 256;
+        const int chunkTiles = 10;
+        const int strideTiles = 8; // 2-tile overlap prevents splitting structures on chunk boundaries
+
+        if (gridCols <= 12 && gridRows <= 12)
+        {
+            var directPatches = new List<ReconTilePatch>(tileBgraByCoord.Count);
+            foreach (var kv in tileBgraByCoord)
+            {
+                directPatches.Add(new ReconTilePatch(kv.Key.tx, kv.Key.ty, tilePx, tilePx, kv.Value));
+            }
+            var directRes = AnalyzeTileMosaicRect(
+                directPatches, minTileX, minTileY, gridCols, gridRows, zoom, options, existingObjects);
+            directRes.Candidates = directRes.Candidates.Take(maxCandidates).ToList();
+            for (var i = 0; i < directRes.Candidates.Count; i++) directRes.Candidates[i].Index = i + 1;
+            return directRes;
+        }
+
+        var allHeat = new List<ReconHeatCell>(Math.Min(25000, tileBgraByCoord.Count * 12));
+        var rawCandidates = new List<ReconCandidate>();
+        var seenHeatKeys = new HashSet<(int tx, int ty, int gx, int gy)>();
+        var maxCellScore = 0.0;
+
+        for (var cy = 0; cy < gridRows; cy += strideTiles)
+        {
+            var cRows = Math.Min(chunkTiles, gridRows - cy);
+            for (var cx = 0; cx < gridCols; cx += strideTiles)
+            {
+                var cCols = Math.Min(chunkTiles, gridCols - cx);
+                var cMinTx = minTileX + cx;
+                var cMinTy = minTileY + cy;
+                var chunkPatches = new List<ReconTilePatch>(cCols * cRows);
+
+                for (var ry = 0; ry < cRows; ry++)
+                {
+                    for (var rx = 0; rx < cCols; rx++)
+                    {
+                        var key = (cMinTx + rx, cMinTy + ry);
+                        if (tileBgraByCoord.TryGetValue(key, out var bgra) && bgra.Length >= tilePx * tilePx * 4)
+                        {
+                            chunkPatches.Add(new ReconTilePatch(key.Item1, key.Item2, tilePx, tilePx, bgra));
+                        }
+                    }
+                }
+
+                if (chunkPatches.Count == 0) continue;
+
+                var chunkRes = AnalyzeTileMosaicRect(
+                    chunkPatches, cMinTx, cMinTy, cCols, cRows, zoom, options, existingObjects);
+
+                if (chunkRes.MaxCellScore > maxCellScore) maxCellScore = chunkRes.MaxCellScore;
+
+                foreach (var hc in chunkRes.HeatmapCells)
+                {
+                    if (hc.Score < 0.24) continue;
+                    var gxTile = hc.GridX / (tilePx / CellSizePx);
+                    var gyTile = hc.GridY / (tilePx / CellSizePx);
+                    var localGx = hc.GridX % (tilePx / CellSizePx);
+                    var localGy = hc.GridY % (tilePx / CellSizePx);
+                    var hKey = (cMinTx + gxTile, cMinTy + gyTile, localGx, localGy);
+                    if (seenHeatKeys.Add(hKey))
+                    {
+                        allHeat.Add(hc);
+                    }
+                }
+
+                foreach (var cand in chunkRes.Candidates)
+                {
+                    // Translate chunk-local CropX/CropY into full-grid pixel coordinates
+                    cand.CropX += cx * tilePx;
+                    cand.CropY += cy * tilePx;
+                    rawCandidates.Add(cand);
+                }
+
+                if (cy + cRows >= gridRows && cx + cCols >= gridCols) break;
+            }
+            if (cy + chunkTiles >= gridRows) break;
+        }
+
+        // Non-maximum suppression across chunks
+        var dedupDistM = zoom <= 15 ? 90.0 : 48.0;
+        var deduped = new List<ReconCandidate>(rawCandidates.Count);
+        foreach (var cand in rawCandidates.OrderByDescending(c => c.ConfidencePercent).ThenByDescending(c => c.EstimatedAreaM2))
+        {
+            var overlaps = deduped.Any(prev =>
+                GeoMath.HaversineDistanceM(prev.Lat, prev.Lon, cand.Lat, cand.Lon) < dedupDistM);
+            if (!overlaps) deduped.Add(cand);
+        }
+
+        var sorted = deduped.Take(maxCandidates).ToList();
+        for (var i = 0; i < sorted.Count; i++) sorted[i].Index = i + 1;
+
+        var topLeftLat = GeoMath.TileYToLat(minTileY, zoom);
+        var topLeftLon = GeoMath.TileXToLon(minTileX, zoom);
+        var botRightLat = GeoMath.TileYToLat(minTileY + gridRows, zoom);
+        var botRightLon = GeoMath.TileXToLon(minTileX + gridCols, zoom);
+        var centerLat = GeoMath.TileYToLat(minTileY + gridRows / 2.0, zoom);
+        var centerLon = GeoMath.TileXToLon(minTileX + gridCols / 2.0, zoom);
+
+        sw.Stop();
+        return new SatelliteScanResult
+        {
+            CenterLat = Math.Round(centerLat, 6),
+            CenterLon = Math.Round(centerLon, 6),
+            ScanZoom = zoom,
+            GridTilesSize = Math.Max(gridCols, gridRows),
+            MosaicWidthPx = gridCols * tilePx,
+            MosaicHeightPx = gridRows * tilePx,
+            AnalyzedTilesCount = tileBgraByCoord.Count,
+            ElapsedMs = sw.ElapsedMilliseconds,
+            CoverageWidthM = Math.Round(GeoMath.HaversineDistanceM(centerLat, topLeftLon, centerLat, botRightLon)),
+            CoverageHeightM = Math.Round(GeoMath.HaversineDistanceM(topLeftLat, centerLon, botRightLat, centerLon)),
+            MaxCellScore = maxCellScore,
+            HeatmapCells = allHeat,
+            Candidates = sorted,
+        };
     }
 
     public static SatelliteScanResult AnalyzeStandaloneImage(
@@ -258,15 +501,66 @@ public static class SatelliteAnalyzer
         var isFineZoom = zoom >= 17;
         var isUltraFineZoom = zoom >= 18;
 
-        // 1. Precompute luminance plane for fast Sobel edges & micro-perforation checks
-        var lum = new float[width * height];
-        for (var i = 0; i < width * height; i++)
+        // 1. Precompute luminance & pixel material classes:
+        //    0 = neutral / bare soil / structural void
+        //    1 = vegetation / foliage canopy shadow (never triggers roof perforation/decay)
+        //    2 = vivid modern synthetic paint (bright blue/cyan/modern red/greenhouse tint)
+        //    3 = mineral / man-made roof & wall surface (concrete, weathered slate, true oxidized rust)
+        //    4 = water / wet glint / pond (never mimics dark roof bay void)
+        var pxTotal = width * height;
+        var lum = new float[pxTotal];
+        var pClass = new byte[pxTotal];
+        for (var i = 0; i < pxTotal; i++)
         {
             var bi = i * 4;
-            lum[i] = 0.114f * bgra[bi] + 0.587f * bgra[bi + 1] + 0.299f * bgra[bi + 2];
+            int b = bgra[bi];
+            int g = bgra[bi + 1];
+            int r = bgra[bi + 2];
+            var l = 0.114f * b + 0.587f * g + 0.299f * r;
+            lum[i] = l;
+
+            var maxRgb = Math.Max(r, Math.Max(g, b));
+            var minRgb = Math.Min(r, Math.Min(g, b));
+            var chroma = maxRgb - minRgb;
+            var exg = (2 * g) - r - b;
+
+            var isVeg = (exg > 18 && g >= r + 3 && g >= b + 5 && l > 26 && l < 218)
+                || (g > r && g > b + 12 && exg > 10 && l > 28 && l < 175);
+            var isFoliageShadow = !isVeg && l < 66 && g >= r + 2 && g >= b + 2 && exg >= 7;
+            if (isVeg || isFoliageShadow)
+            {
+                pClass[i] = 1;
+                continue;
+            }
+
+            // Water bodies & dark pond shadows (blue-dominant low luminance)
+            if (b >= r + 5 && b >= g && l < 92)
+            {
+                pClass[i] = 4;
+                continue;
+            }
+
+            var isVividBlueOrCyan = b > r + 18 && b > g + 6 && chroma > 32;
+            var isVividModernRed = r - g > 48 && r - b > 75 && chroma > 85 && l > 110;
+            if (isVividBlueOrCyan || isVividModernRed || (chroma > 68 && l > 122))
+            {
+                pClass[i] = 2;
+                continue;
+            }
+
+            // Oxidized iron rust vs dry autumn dirt/soil (rust has lower G/R ratio & distinct red-oxide spread)
+            var isRust = !isVividModernRed && r - g >= 16 && r - b >= 30 && g <= r * 0.78 && chroma <= 118 && l >= 38 && l <= 192;
+            var rgDiff = Math.Abs(r - g);
+            var gbDiff = Math.Abs(g - b);
+            var rbDiff = Math.Abs(r - b);
+            var isConcreteOrSlate = rgDiff <= 17 && gbDiff <= 17 && rbDiff <= 22 && l >= 68 && l <= 204;
+            if (isRust || isConcreteOrSlate)
+            {
+                pClass[i] = 3;
+            }
         }
 
-        // 2. Per-cell spectral, structural, shadow-relief & perforation feature extraction
+        // 2. Per-cell spectral, 4-orientation tensor, 8x8 sub-block collapse & perforation extraction
         for (var gy = 0; gy < rows; gy++)
         {
             for (var gx = 0; gx < cols; gx++)
@@ -279,11 +573,16 @@ public static class SatelliteAnalyzer
                 double sumLum = 0, sumLum2 = 0;
                 int count = 0;
                 int vegCount = 0, rustCount = 0, concreteCount = 0, darkVoidCount = 0, brightCount = 0;
-                int vividColorCount = 0, shadowAdjCount = 0, perforationCount = 0;
-                int strongEdgeCount = 0, rectEdgeCount = 0, horizEdgeCount = 0, vertEdgeCount = 0;
+                int vividColorCount = 0, waterCount = 0, shadowAdjCount = 0, perforationCount = 0;
+                int strongEdgeCount = 0, horizEdgeCount = 0, vertEdgeCount = 0, diag45Count = 0, diag135Count = 0;
+
+                // Four 8x8 sub-quadrants to measure structural bay/roof collapse contrast inside the 16x16 cell
+                double qSum0 = 0, qSum1 = 0, qSum2 = 0, qSum3 = 0;
+                int qCnt0 = 0, qCnt1 = 0, qCnt2 = 0, qCnt3 = 0;
 
                 for (var y = y0; y < y1; y++)
                 {
+                    var qBottom = (y - y0) >= (CellSizePx / 2);
                     for (var x = x0; x < x1; x++)
                     {
                         var p = y * width + x;
@@ -292,78 +591,116 @@ public static class SatelliteAnalyzer
                         int g = bgra[bi + 1];
                         int r = bgra[bi + 2];
                         var l = lum[p];
+                        var cls = pClass[p];
 
                         count++;
                         sumLum += l;
                         sumLum2 += l * l;
 
-                        var maxRgb = Math.Max(r, Math.Max(g, b));
-                        var minRgb = Math.Min(r, Math.Min(g, b));
-                        var chroma = maxRgb - minRgb;
+                        if (cls != 1 && cls != 4)
+                        {
+                            var qRight = (x - x0) >= (CellSizePx / 2);
+                            if (!qBottom && !qRight) { qSum0 += l; qCnt0++; }
+                            else if (!qBottom) { qSum1 += l; qCnt1++; }
+                            else if (!qRight) { qSum2 += l; qCnt2++; }
+                            else { qSum3 += l; qCnt3++; }
+                        }
 
-                        var exg = (2 * g) - r - b;
-                        var isVeg = exg > 22 && g > r + 4 && g > b + 6 && l > 30 && l < 218;
-                        if (isVeg) vegCount++;
-
-                        // Suppress vivid synthetic roofs (bright blue/cyan/magenta/high-chroma modern painted metal)
-                        var isVividBlueOrCyan = b > r + 18 && b > g + 6 && chroma > 32;
-                        var isVividModernRed = r - g > 48 && r - b > 75 && chroma > 85 && l > 110;
-                        if (!isVeg && (isVividBlueOrCyan || isVividModernRed || (chroma > 70 && l > 125)))
+                        if (cls == 1)
+                        {
+                            vegCount++;
+                        }
+                        else if (cls == 2)
+                        {
                             vividColorCount++;
+                        }
+                        else if (cls == 4)
+                        {
+                            waterCount++;
+                        }
+                        else if (cls == 3)
+                        {
+                            var chroma = Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+                            if (r - g >= 16 && r - b >= 30 && g <= r * 0.78 && chroma <= 118 && l >= 38 && l <= 192)
+                                rustCount++;
+                            else
+                                concreteCount++;
+                        }
 
-                        // Weathered rust / oxidized metal roof: warm brown-red, moderate chroma (avoiding vivid modern roofs)
-                        if (!isVividModernRed && r - g > 12 && r - b > 24 && g >= b - 10 && chroma <= 115 && l > 36 && l < 198)
-                            rustCount++;
-
-                        var rgDiff = Math.Abs(r - g);
-                        var gbDiff = Math.Abs(g - b);
                         var rbDiff = Math.Abs(r - b);
-                        if (!isVeg && rgDiff <= 18 && gbDiff <= 18 && rbDiff <= 24 && l >= 84 && l <= 204)
-                            concreteCount++;
-
-                        if (l < 62 && exg < 14) darkVoidCount++;
-                        if (l > 188 && rbDiff < 24 && !isVeg) brightCount++;
+                        if (cls == 0 && l < 62) darkVoidCount++;
+                        if (cls != 1 && cls != 4 && l > 188 && rbDiff < 24) brightCount++;
 
                         if (x > 2 && x < width - 3 && y > 2 && y < height - 3)
                         {
-                            var tl = lum[p - width - 1];
-                            var t = lum[p - width];
-                            var tr = lum[p - width + 1];
-                            var lPx = lum[p - 1];
-                            var rPx = lum[p + 1];
-                            var bl = lum[p + width - 1];
-                            var bPx = lum[p + width];
-                            var br = lum[p + width + 1];
+                            // Ignore pure foliage-to-foliage interior edges (tree canopies, shrubs, hedges)
+                            var hasNonVegSupport = (cls != 1 && cls != 4)
+                                || (pClass[p - 1] != 1 && pClass[p - 1] != 4)
+                                || (pClass[p + 1] != 1 && pClass[p + 1] != 4)
+                                || (pClass[p - width] != 1 && pClass[p - width] != 4)
+                                || (pClass[p + width] != 1 && pClass[p + width] != 4);
 
-                            var sgx = (-tl - 2f * lPx - bl) + (tr + 2f * rPx + br);
-                            var sgy = (-tl - 2f * t - tr) + (bl + 2f * bPx + br);
-                            var ax = Math.Abs(sgx);
-                            var ay = Math.Abs(sgy);
-                            var mag = ax + ay;
-                            if (mag > (isCoarseZoom ? 105f : 122f))
+                            if (hasNonVegSupport)
                             {
-                                strongEdgeCount++;
-                                if (ax > 1.75f * ay)
+                                var tl = lum[p - width - 1];
+                                var t = lum[p - width];
+                                var tr = lum[p - width + 1];
+                                var lPx = lum[p - 1];
+                                var rPx = lum[p + 1];
+                                var bl = lum[p + width - 1];
+                                var bPx = lum[p + width];
+                                var br = lum[p + width + 1];
+
+                                var sgx = (-tl - 2f * lPx - bl) + (tr + 2f * rPx + br);
+                                var sgy = (-tl - 2f * t - tr) + (bl + 2f * bPx + br);
+                                var ax = Math.Abs(sgx);
+                                var ay = Math.Abs(sgy);
+                                var mag = ax + ay;
+                                if (mag > (isCoarseZoom ? 105f : 124f))
                                 {
-                                    rectEdgeCount++;
-                                    vertEdgeCount++;
-                                }
-                                else if (ay > 1.75f * ax)
-                                {
-                                    rectEdgeCount++;
-                                    horizEdgeCount++;
+                                    strongEdgeCount++;
+                                    if (ax > 1.75f * ay)
+                                    {
+                                        vertEdgeCount++;
+                                    }
+                                    else if (ay > 1.75f * ax)
+                                    {
+                                        horizEdgeCount++;
+                                    }
+                                    else if ((sgx >= 0f && sgy >= 0f) || (sgx < 0f && sgy < 0f))
+                                    {
+                                        diag45Count++;
+                                    }
+                                    else
+                                    {
+                                        diag135Count++;
+                                    }
                                 }
                             }
 
-                            // Directional structural shadow relief (standing walls/ruins cast shadow against sunlit slabs)
-                            if (l < 64 && (lum[p + 2] > 108 || lum[p + 2 * width] > 108 || lum[p - 2 * width] > 108))
+                            // Directional structural shadow relief: dark non-veg/non-water void directly adjacent to concrete/slate/rust
+                            if (cls == 0 && l < 60 &&
+                                (pClass[p + 2] == 3 || pClass[p + 2 * width] == 3 || pClass[p - 2 * width] == 3))
+                            {
                                 shadowAdjCount++;
+                            }
 
-                            // High-frequency roof perforation / collapsed bay transitions (step=3 px)
-                            var hStep = Math.Abs(l - lum[p + 3]);
-                            var vStep = Math.Abs(l - lum[p + 3 * width]);
-                            if ((l < 68 || lum[p + 3] < 68 || lum[p + 3 * width] < 68) && (hStep > 46 || vStep > 46))
-                                perforationCount++;
+                            // Roof perforation / collapsed bay transitions: strictly non-veg, non-water mineral <-> dark void
+                            if (cls != 1 && cls != 4)
+                            {
+                                var pH = p + 3;
+                                var pV = p + 3 * width;
+                                if (pClass[pH] != 1 && pClass[pH] != 4 && (cls == 3 || pClass[pH] == 3) &&
+                                    (l < 64 || lum[pH] < 64) && Math.Abs(l - lum[pH]) > 44)
+                                {
+                                    perforationCount++;
+                                }
+                                if (pClass[pV] != 1 && pClass[pV] != 4 && (cls == 3 || pClass[pV] == 3) &&
+                                    (l < 64 || lum[pV] < 64) && Math.Abs(l - lum[pV]) > 44)
+                                {
+                                    perforationCount++;
+                                }
+                            }
                         }
                     }
                 }
@@ -374,49 +711,83 @@ public static class SatelliteAnalyzer
                 var stdDev = Math.Sqrt(variance);
 
                 var vegFrac = (double)vegCount / count;
+                var waterFrac = (double)waterCount / count;
                 var rustFrac = (double)rustCount / count;
                 var concreteFrac = (double)concreteCount / count;
+                var mineralFrac = rustFrac + concreteFrac;
+                var mineralCoverage = Math.Clamp(mineralFrac / 0.22, 0.0, 1.0);
                 var darkFrac = (double)darkVoidCount / count;
                 var brightFrac = (double)brightCount / count;
                 var vividFrac = (double)vividColorCount / count;
                 var edgeDenom = isCoarseZoom ? 0.34 : (isFineZoom ? 0.44 : 0.40);
                 var edgeDensity = Math.Clamp(strongEdgeCount / (count * edgeDenom), 0.0, 1.0);
-                var rectRatio = strongEdgeCount > 0 ? Math.Clamp((double)rectEdgeCount / strongEdgeCount, 0.0, 1.0) : 0.0;
 
-                // Orthogonal corner balance: rewards rectangular building footprints, penalizes 1-axis straight highways
-                var minAxis = Math.Min(horizEdgeCount, vertEdgeCount);
-                var maxAxis = Math.Max(1, Math.Max(horizEdgeCount, vertEdgeCount));
-                var cornerBalance = strongEdgeCount > 6 ? Math.Clamp((double)minAxis / (maxAxis * 0.65), 0.0, 1.0) : 0.45;
-                var isLinearRoad = rectRatio > 0.72 && cornerBalance < 0.22 && rustFrac < 0.05 && vegFrac < 0.12 && perforationCount < count * 0.06;
+                // 4-orientation orthogonal tensor: detects both axis-aligned (0/90) and rotated (45/135) architecture,
+                // while rejecting 1D fences/roads at ANY angle and chaotic multi-angle rock/canopy scatter.
+                var cardinalSum = horizEdgeCount + vertEdgeCount;
+                var diagSum = diag45Count + diag135Count;
+                var domPairSum = Math.Max(cardinalSum, diagSum);
+                var offPairSum = Math.Min(cardinalSum, diagSum);
+                var useDiagonal = diagSum > cardinalSum * 1.15;
+                var domAxisA = useDiagonal ? diag45Count : horizEdgeCount;
+                var domAxisB = useDiagonal ? diag135Count : vertEdgeCount;
+                var minAxis = Math.Min(domAxisA, domAxisB);
+                var maxAxis = Math.Max(1, Math.Max(domAxisA, domAxisB));
+                var rectRatio = strongEdgeCount > 0 ? Math.Clamp((double)domPairSum / strongEdgeCount, 0.0, 1.0) : 0.0;
+                var cornerBalance = strongEdgeCount > 6 ? Math.Clamp((double)minAxis / (maxAxis * 0.65), 0.0, 1.0) : 0.28;
+                var chaoticScatter = domPairSum > 10 && (double)offPairSum / Math.Max(1, domPairSum) > 0.78;
+                var isLinearRoad = rectRatio > 0.70 && cornerBalance < 0.22 && rustFrac < 0.05 && vegFrac < 0.12 && perforationCount < count * 0.06;
 
-                var shadowRelief = Math.Clamp((double)shadowAdjCount / (count * 0.14), 0.0, 1.0);
+                var shadowRelief = Math.Clamp((double)shadowAdjCount / (count * 0.13), 0.0, 1.0);
                 var perfScore = Math.Clamp((double)perforationCount / (count * 0.18), 0.0, 1.0);
 
-                // Broken/damaged roof texture: bimodal dark voids + micro-perforation + height shadows + entropy
-                var voidContrast = Math.Clamp(Math.Min(darkFrac, concreteFrac + brightFrac) * 4.5, 0.0, 1.0);
+                // 8x8 Sub-block collapse contrast (separates damaged multi-bay ruins from flat intact roofs or uniform ground)
+                double subBlockCollapse = 0.0;
+                double qMinL = double.MaxValue, qMaxL = double.MinValue;
+                int validQuads = 0;
+                if (qCnt0 >= 8) { var m = qSum0 / qCnt0; qMinL = Math.Min(qMinL, m); qMaxL = Math.Max(qMaxL, m); validQuads++; }
+                if (qCnt1 >= 8) { var m = qSum1 / qCnt1; qMinL = Math.Min(qMinL, m); qMaxL = Math.Max(qMaxL, m); validQuads++; }
+                if (qCnt2 >= 8) { var m = qSum2 / qCnt2; qMinL = Math.Min(qMinL, m); qMaxL = Math.Max(qMaxL, m); validQuads++; }
+                if (qCnt3 >= 8) { var m = qSum3 / qCnt3; qMinL = Math.Min(qMinL, m); qMaxL = Math.Max(qMaxL, m); validQuads++; }
+                if (validQuads >= 3 && qMinL < 66.0 && qMaxL >= 90.0)
+                {
+                    subBlockCollapse = Math.Clamp(((qMaxL - qMinL) - 36.0) / 86.0, 0.0, 1.0);
+                }
+
+                // Broken/damaged roof texture MUST be anchored on mineral/roof mass (prevents bush+fence & shoreline false hits)
+                var voidContrast = Math.Clamp(Math.Min(darkFrac, mineralFrac + brightFrac) * 4.5, 0.0, 1.0);
                 var textureScore = Math.Clamp((stdDev - 13.0) / 40.0, 0.0, 1.0);
-                var decayScore = Math.Clamp(
-                    voidContrast * 0.36 + perfScore * 0.30 + textureScore * 0.22 + shadowRelief * 0.12,
-                    0.0, 1.0);
+                var rawDecay = voidContrast * 0.30 + perfScore * 0.28 + subBlockCollapse * 0.18 + textureScore * 0.12 + shadowRelief * 0.12;
+                var decayScore = Math.Clamp(rawDecay * (0.16 + 0.84 * mineralCoverage), 0.0, 1.0);
 
-                // Nature reclaiming man-made contours: patchy vegetation (10%..74%) paired with concrete/rust/walls
-                var vegPatchBell = vegFrac is >= 0.09 and <= 0.74
-                    ? Math.Sin(Math.Clamp((vegFrac - 0.09) / 0.65, 0.0, 1.0) * Math.PI)
+                // Nature reclaiming man-made contours: requires actual mineral/roof footprint alongside patchy veg
+                var vegPatchBell = vegFrac is >= 0.09 and <= 0.72
+                    ? Math.Sin(Math.Clamp((vegFrac - 0.09) / 0.63, 0.0, 1.0) * Math.PI)
                     : 0.0;
-                var manMadePresence = Math.Clamp(
-                    concreteFrac * 1.55 + rustFrac * 1.75 + edgeDensity * rectRatio * 1.15 + shadowRelief * 0.45,
-                    0.0, 1.0);
-                var overgrowth = Math.Clamp(vegPatchBell * manMadePresence * 1.38, 0.0, 1.0);
+                var manMadePresence = mineralFrac >= 0.09
+                    ? Math.Clamp(
+                        concreteFrac * 1.55 + rustFrac * 1.80 + edgeDensity * rectRatio * mineralCoverage * 0.90 + shadowRelief * 0.35,
+                        0.0, 1.0)
+                    : 0.0;
+                var overgrowth = Math.Clamp(vegPatchBell * manMadePresence * 1.42, 0.0, 1.0);
 
-                // Active / intact roof & road penalties
-                var uniformRoof = stdDev < 19.5 && rustFrac < 0.04 && vegFrac < 0.06 && perfScore < 0.14 && (brightFrac + concreteFrac) > 0.42;
-                var vividModernRoof = vividFrac > 0.22 && perfScore < 0.20 && rustFrac < 0.06;
-                var activePenalty = (uniformRoof ? 0.26 : 0.0)
-                    + (vividModernRoof ? 0.30 : 0.0)
-                    + (isLinearRoad ? 0.24 : 0.0);
+                // Active modern roofs, greenhouses, water shorelines, chaotic scree, and fences+bushes penalties
+                var uniformRoof = stdDev < 21.5 && rustFrac < 0.04 && vegFrac < 0.06 && perfScore < 0.14 && subBlockCollapse < 0.15 && (brightFrac + concreteFrac) > 0.42;
+                var vividModernRoof = vividFrac > 0.20 && perfScore < 0.20 && rustFrac < 0.06;
+                var brightGreenhouse = brightFrac > 0.56 && rustFrac < 0.03 && darkFrac < 0.05 && subBlockCollapse < 0.15;
+                var waterShoreGuard = waterFrac > 0.18;
+                var fenceOrBushPenalty = vegFrac > 0.24 && mineralFrac < 0.14 && cornerBalance < 0.46;
+                var activePenalty = (uniformRoof ? 0.28 : 0.0)
+                    + (vividModernRoof ? 0.32 : 0.0)
+                    + (brightGreenhouse ? 0.28 : 0.0)
+                    + (waterShoreGuard ? 0.34 : 0.0)
+                    + (isLinearRoad ? 0.28 : 0.0)
+                    + (chaoticScatter ? 0.18 : 0.0)
+                    + (fenceOrBushPenalty ? 0.28 : 0.0);
 
+                var structuralGate = isCoarseZoom ? (0.45 + 0.55 * mineralCoverage) : (0.28 + 0.72 * mineralCoverage);
                 var structuralCombined = Math.Clamp(
-                    edgeDensity * (0.34 + 0.38 * rectRatio + 0.28 * cornerBalance) + shadowRelief * 0.14,
+                    (edgeDensity * (0.30 + 0.38 * rectRatio + 0.32 * cornerBalance) + shadowRelief * 0.14) * structuralGate,
                     0.0, 1.0);
 
                 grid[gx, gy] = new CellMetrics
@@ -425,14 +796,16 @@ public static class SatelliteAnalyzer
                     Gy = gy,
                     EdgeDensity = structuralCombined,
                     RectilinearRatio = rectRatio,
+                    CornerBalance = cornerBalance,
                     RustFrac = Math.Clamp(rustFrac * 2.8, 0.0, 1.0),
                     ConcreteFrac = concreteFrac,
+                    MineralFrac = mineralFrac,
                     VegFrac = vegFrac,
                     DarkVoidFrac = darkFrac,
                     BrightFrac = brightFrac,
                     DecayScore = decayScore,
                     OvergrowthInterleave = overgrowth,
-                    UniformRoofPenalty = Math.Clamp(activePenalty, 0.0, 0.55),
+                    UniformRoofPenalty = Math.Clamp(activePenalty, 0.0, 0.65),
                 };
             }
         }
@@ -460,7 +833,7 @@ public static class SatelliteAnalyzer
                     }
                 }
                 var surroundVeg = ringCount > 0 ? ringVegSum / ringCount : 0.0;
-                if (surroundVeg > 0.46 && (c.ConcreteFrac + c.RustFrac + c.EdgeDensity * 0.5) > 0.14)
+                if (surroundVeg > 0.48 && (c.MineralFrac + c.EdgeDensity * 0.35) > 0.16 && c.MineralFrac >= 0.10)
                 {
                     c.CanopyContrast = Math.Clamp((surroundVeg - c.VegFrac) * 1.65, 0.0, 1.0);
                 }
@@ -578,15 +951,103 @@ public static class SatelliteAnalyzer
                     }
                 }
 
-                // Filter out tiny isolated speckles (zoom-aware)
+                // Filter out tiny isolated speckles, 1D fences/hedgerows, and bush clumps (zoom-aware)
                 var peakScore = cluster.Max(c => c.SmoothedScore);
                 var minClusterCells = (options.Profile == "forest_bunker" || isCoarseZoom)
                     ? (isUltraFineZoom ? 2 : 1)
                     : (isUltraFineZoom ? 4 : (isFineZoom ? 3 : 2));
                 if (cluster.Count < minClusterCells && peakScore < 0.78) continue;
 
+                var cMinGx = cluster.Min(c => c.Gx);
+                var cMaxGx = cluster.Max(c => c.Gx);
+                var cMinGy = cluster.Min(c => c.Gy);
+                var cMaxGy = cluster.Max(c => c.Gy);
+                var spanX = cMaxGx - cMinGx + 1;
+                var spanY = cMaxGy - cMinGy + 1;
+                var aspectRatio = Math.Max(spanX, spanY) / (double)Math.Max(1, Math.Min(spanX, spanY));
+                var thickness = cluster.Count / (double)Math.Max(spanX, spanY);
+                var solidity = cluster.Count / (double)Math.Max(1, spanX * spanY);
+                var avgMineral = cluster.Average(c => c.MineralFrac);
+                var avgVeg = cluster.Average(c => c.VegFrac);
+                var avgCorner = cluster.Average(c => c.CornerBalance);
+
+                var cellSet = new HashSet<(int x, int y)>(cluster.Count);
+                foreach (var cl in cluster) cellSet.Add((cl.Gx, cl.Gy));
+                var coreCells = 0;
+                foreach (var cl in cluster)
+                {
+                    var cardN = (cellSet.Contains((cl.Gx - 1, cl.Gy)) ? 1 : 0)
+                        + (cellSet.Contains((cl.Gx + 1, cl.Gy)) ? 1 : 0)
+                        + (cellSet.Contains((cl.Gx, cl.Gy - 1)) ? 1 : 0)
+                        + (cellSet.Contains((cl.Gx, cl.Gy + 1)) ? 1 : 0);
+                    if (cardN >= 3) coreCells++;
+                }
+
+                if (!isCoarseZoom)
+                {
+                    // Reject thin 1D linear features (fences, guardrails, ditches, hedgerows)
+                    if (thickness < 1.55 && aspectRatio >= 2.6 && avgMineral < 0.28)
+                        continue;
+
+                    // Reject skeletal, non-cohesive meandering shrub/shore/fence ribbons
+                    if (Math.Max(spanX, spanY) >= 4 && solidity < 0.36 && coreCells == 0 && avgMineral < 0.32)
+                        continue;
+
+                    // Reject parallel plowed field rows / single-axis furrows lacking 2D building corners
+                    if (avgCorner < 0.28 && avgMineral < 0.24)
+                        continue;
+
+                    // Reject pure bush / shrub patches lacking cohesive concrete/roof mineral footprint
+                    if (avgMineral < 0.14 && (avgVeg > 0.30 || avgCorner < 0.30) && options.Profile != "forest_bunker")
+                        continue;
+
+                    // Multi-signal evidence gate: require at least one clear structural, corrosion, or roof-decay cue
+                    var cAvgEdge = cluster.Average(c => c.EdgeDensity);
+                    var cAvgRust = cluster.Average(c => c.RustFrac);
+                    var cAvgDecay = cluster.Average(c => c.DecayScore);
+                    var cAvgOver = cluster.Average(c => c.OvergrowthInterleave);
+                    var strongClues = (cAvgEdge >= 0.30 && avgCorner >= 0.34 ? 1 : 0)
+                        + (cAvgRust >= 0.22 ? 1 : 0)
+                        + (cAvgDecay >= 0.38 ? 1 : 0)
+                        + (cAvgOver >= 0.30 ? 1 : 0);
+                    if (options.Profile != "forest_bunker" && strongClues == 0)
+                        continue;
+                }
+
                 var candidate = BuildCandidateFromCluster(
                     cluster, width, height, pxToLat, pxToLon, options.Profile);
+
+                // Local 2-cell halo contrast guard: suppresses uniform suburban/cottage sprawl lacking severe rust or decay
+                if (!isCoarseZoom && cluster.Count > 0)
+                {
+                    double haloMinSum = 0, haloEdgeSum = 0;
+                    int haloCnt = 0;
+                    for (var hy = Math.Max(0, cMinGy - 2); hy <= Math.Min(rows - 1, cMaxGy + 2); hy++)
+                    {
+                        for (var hx = Math.Max(0, cMinGx - 2); hx <= Math.Min(cols - 1, cMaxGx + 2); hx++)
+                        {
+                            if (cellSet.Contains((hx, hy))) continue;
+                            haloMinSum += grid[hx, hy].MineralFrac;
+                            haloEdgeSum += grid[hx, hy].EdgeDensity;
+                            haloCnt++;
+                        }
+                    }
+                    if (haloCnt >= 8)
+                    {
+                        var haloMin = haloMinSum / haloCnt;
+                        var haloEdge = haloEdgeSum / haloCnt;
+                        if (haloMin > 0.24 && haloEdge > 0.34 && candidate.SignalRust < 0.26 && candidate.SignalDecay < 0.56)
+                        {
+                            candidate.ConfidencePercent = Math.Clamp(candidate.ConfidencePercent - 12, 8, 95);
+                            if (candidate.ConfidencePercent < options.MinConfidence) continue;
+                        }
+                    }
+                }
+
+                // Reject tiny micro-sheds/cars/gazebos at fine Z17/Z18 resolution
+                var minFootprintM2 = options.Profile == "forest_bunker" ? 110.0 : 210.0;
+                if (isFineZoom && !isCoarseZoom && candidate.EstimatedAreaM2 < minFootprintM2 && candidate.ConfidencePercent < 80)
+                    continue;
 
                 if (options.ExcludeKnownObjects && existingObjects is { Count: > 0 })
                 {
@@ -783,6 +1244,13 @@ public static class SatelliteAnalyzer
             new() { Lat = Math.Round(latBot, 6), Lon = Math.Round(lonMin, 6) },
         };
 
+        var cropW = Math.Max(32, Math.Min(side, mosaicW - cropX));
+        var cropH = Math.Max(32, Math.Min(side, mosaicH - cropY));
+        var boxRelX = Math.Clamp((boxLeftPx - cropX) / (double)cropW, 0.04, 0.86);
+        var boxRelY = Math.Clamp((boxTopPx - cropY) / (double)cropH, 0.04, 0.86);
+        var boxRelW = Math.Clamp((boxRightPx - boxLeftPx) / (double)cropW, 0.10, 0.96 - boxRelX);
+        var boxRelH = Math.Clamp((boxBotPx - boxTopPx) / (double)cropH, 0.10, 0.96 - boxRelY);
+
         return new ReconCandidate
         {
             Id = $"recon-{Guid.NewGuid():N}"[..14],
@@ -806,8 +1274,12 @@ public static class SatelliteAnalyzer
             Reasons = reasons,
             CropX = cropX,
             CropY = cropY,
-            CropW = Math.Max(32, Math.Min(side, mosaicW - cropX)),
-            CropH = Math.Max(32, Math.Min(side, mosaicH - cropY)),
+            CropW = cropW,
+            CropH = cropH,
+            BoxRelX = boxRelX,
+            BoxRelY = boxRelY,
+            BoxRelW = boxRelW,
+            BoxRelH = boxRelH,
             Polygon = polygon,
         };
     }
@@ -850,15 +1322,18 @@ public static class SatelliteAnalyzer
             CultureInfo.InvariantCulture,
             $"{south:F5},{west:F5},{north:F5},{east:F5}");
         var sb = new StringBuilder();
-        sb.Append("[out:json][timeout:12];(");
+        sb.Append("[out:json][timeout:14];(");
         sb.Append($"nwr[\"abandoned\"]({bbox});");
         sb.Append($"nwr[\"disused\"]({bbox});");
         sb.Append($"nwr[\"ruins\"]({bbox});");
-        sb.Append($"nwr[\"building\"=\"ruins\"]({bbox});");
+        sb.Append($"nwr[\"building\"~\"ruins|collapsed\"]({bbox});");
         sb.Append($"nwr[\"landuse\"=\"brownfield\"]({bbox});");
         sb.Append($"nwr[\"military\"=\"bunker\"]({bbox});");
-        sb.Append($"way[\"building\"~\"apartments|school|hospital|commercial|retail\"]({bbox});");
-        sb.Append(");out center tags 120;");
+        sb.Append($"nwr[\"historic\"=\"ruins\"]({bbox});");
+        sb.Append($"way[\"building\"~\"apartments|school|hospital|commercial|retail|house|detached|residential|garage|garages|warehouse|greenhouse|civic|kindergarten\"]({bbox});");
+        sb.Append($"nwr[\"landuse\"~\"residential|allotments|cemetery|farmland|orchard\"]({bbox});");
+        sb.Append($"way[\"amenity\"~\"parking|school|hospital|kindergarten\"]({bbox});");
+        sb.Append(");out center tags 240;");
         return sb.ToString();
     }
 
@@ -902,22 +1377,30 @@ public static class SatelliteAnalyzer
                 var isAbandoned = tags.ContainsKey("abandoned")
                     || tags.ContainsKey("disused")
                     || tags.ContainsKey("ruins")
-                    || (tags.TryGetValue("building", out var bVal) && bVal.Equals("ruins", StringComparison.OrdinalIgnoreCase))
+                    || (tags.TryGetValue("building", out var bVal) &&
+                        (bVal.Equals("ruins", StringComparison.OrdinalIgnoreCase) || bVal.Equals("collapsed", StringComparison.OrdinalIgnoreCase)))
                     || (tags.TryGetValue("landuse", out var lVal) && lVal.Equals("brownfield", StringComparison.OrdinalIgnoreCase))
-                    || (tags.TryGetValue("military", out var mVal) && mVal.Equals("bunker", StringComparison.OrdinalIgnoreCase));
+                    || (tags.TryGetValue("military", out var mVal) && mVal.Equals("bunker", StringComparison.OrdinalIgnoreCase))
+                    || (tags.TryGetValue("historic", out var hVal) && hVal.Equals("ruins", StringComparison.OrdinalIgnoreCase));
 
                 var isActiveCivic = !isAbandoned && tags.TryGetValue("building", out var ab) &&
-                    ab is "apartments" or "school" or "hospital" or "commercial" or "retail";
+                    ab is "apartments" or "school" or "hospital" or "commercial" or "retail"
+                        or "house" or "detached" or "residential" or "garage" or "garages"
+                        or "warehouse" or "greenhouse" or "civic" or "kindergarten";
+
+                var isNonAbandonedLanduse = !isAbandoned && (
+                    (tags.TryGetValue("landuse", out var lu) && lu is "residential" or "allotments" or "cemetery" or "farmland" or "orchard")
+                    || (tags.TryGetValue("amenity", out var am) && am is "parking" or "school" or "hospital" or "kindergarten"));
 
                 var name = tags.TryGetValue("name", out var n) && !string.IsNullOrWhiteSpace(n)
                     ? n.Trim()
-                    : (isAbandoned ? "Объект OSM (забр./руины)" : "Активное здание OSM");
+                    : (isAbandoned ? "Объект OSM (забр./руины)" : (isNonAbandonedLanduse ? "Жилая/хоз. зона OSM" : "Активное здание OSM"));
 
                 var summary = string.Join(", ", tags
-                    .Where(kv => kv.Key is "abandoned" or "disused" or "ruins" or "building" or "landuse" or "military")
+                    .Where(kv => kv.Key is "abandoned" or "disused" or "ruins" or "building" or "landuse" or "military" or "historic" or "amenity")
                     .Select(kv => $"{kv.Key}={kv.Value}"));
 
-                list.Add(new OsmFeatureHint(name, lat, lon, isAbandoned, isActiveCivic, summary));
+                list.Add(new OsmFeatureHint(name, lat, lon, isAbandoned, isActiveCivic, summary, isNonAbandonedLanduse));
             }
         }
         catch
@@ -940,6 +1423,8 @@ public static class SatelliteAnalyzer
             double bestAbDist = 90.0;
             OsmFeatureHint? nearestActive = null;
             double bestActDist = 55.0;
+            OsmFeatureHint? nearestLanduse = null;
+            double bestLuDist = 95.0;
 
             foreach (var f in osmFeatures)
             {
@@ -954,6 +1439,11 @@ public static class SatelliteAnalyzer
                     bestActDist = d;
                     nearestActive = f;
                 }
+                else if (f.IsNonAbandonedLanduse && d < bestLuDist)
+                {
+                    bestLuDist = d;
+                    nearestLanduse = f;
+                }
             }
 
             if (nearestAbandoned is not null)
@@ -967,9 +1457,70 @@ public static class SatelliteAnalyzer
             else if (nearestActive is not null)
             {
                 cand.ConfidencePercent = Math.Clamp(cand.ConfidencePercent - 18, 8, 95);
-                cand.OsmNote = $"OSM: рядом жилая/активная застройка ({nearestActive.TagSummary})";
+                cand.OsmNote = $"OSM: активная постройка ({nearestActive.TagSummary})";
+            }
+            else if (nearestLanduse is not null)
+            {
+                cand.ConfidencePercent = Math.Clamp(cand.ConfidencePercent - 22, 8, 95);
+                cand.OsmNote = $"OSM: жилая / СНТ / хоз. зона ({nearestLanduse.TagSummary})";
             }
         }
+    }
+
+    public static (int ConfidenceDelta, string? Note, bool Confirmed) VerifyCandidateOnAlternateSource(
+        ReconCandidate primaryCandidate,
+        IReadOnlyDictionary<(int tx, int ty), byte[]> altTiles,
+        int minTx,
+        int minTy,
+        int cols,
+        int rows,
+        int zoom,
+        ReconScanOptions baseOptions)
+    {
+        if (altTiles.Count == 0) return (0, null, false);
+
+        var patches = new List<ReconTilePatch>(altTiles.Count);
+        foreach (var kv in altTiles)
+        {
+            patches.Add(new ReconTilePatch(kv.Key.tx, kv.Key.ty, 256, 256, kv.Value));
+        }
+
+        var probeOpts = new ReconScanOptions
+        {
+            Profile = baseOptions.Profile,
+            SatelliteSource = baseOptions.SatelliteSource,
+            PreferFreshImagery = baseOptions.PreferFreshImagery,
+            VerifyWithSecondarySource = false,
+            ScanZoom = zoom,
+            GridTilesSize = Math.Max(cols, rows),
+            MinConfidence = 36,
+            ExcludeKnownObjects = false,
+        };
+
+        var altRes = AnalyzeTileMosaicRect(patches, minTx, minTy, cols, rows, zoom, probeOpts);
+        var hasMatchingCand = altRes.Candidates.Any(c =>
+            GeoMath.HaversineDistanceM(primaryCandidate.Lat, primaryCandidate.Lon, c.Lat, c.Lon) <= 68.0);
+
+        double bestCellNear = 0.0;
+        foreach (var hc in altRes.HeatmapCells)
+        {
+            if (GeoMath.HaversineDistanceM(primaryCandidate.Lat, primaryCandidate.Lon, hc.Lat, hc.Lon) <= 55.0)
+            {
+                if (hc.Score > bestCellNear) bestCellNear = hc.Score;
+            }
+        }
+
+        if (hasMatchingCand || bestCellNear >= 0.48)
+        {
+            return (+7, "Подтверждено вторым спутником (Google+ArcGIS)", true);
+        }
+
+        if (bestCellNear < 0.24)
+        {
+            return (-16, "Нет подтверждения на втором спутнике (возможен блик/тень)", false);
+        }
+
+        return (0, null, false);
     }
 
     public static async Task<List<OsmFeatureHint>> QueryOverpassAsync(

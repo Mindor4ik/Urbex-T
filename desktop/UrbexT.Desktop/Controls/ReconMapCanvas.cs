@@ -28,13 +28,14 @@ public sealed class ReconMapCanvas : FrameworkElement
     private double _standaloneMpp = 1.5;
 
     private int _scanZoom = 18;
-    private int _scanGridSize = 5;
-    private double _minThreshold = 0.56;
+    private int _scanGridSize = 15;
+    private double _minThreshold = 0.60;
     private bool _showHeatmap = true;
     private bool _showKnownObjects = true;
     private bool _showScannedZones = true;
     private bool _isScanning;
     private double _scanSweepPhase;
+    private double _scanPulsePhase;
     private long _scanStartTicks;
 
     private static readonly SolidColorBrush ScannedZoneFillBrush = CreateFrozenBrush(Color.FromArgb(24, 56, 189, 248));
@@ -190,7 +191,8 @@ public sealed class ReconMapCanvas : FrameworkElement
         if (_isScanning)
         {
             var elapsedSec = (Stopwatch.GetTimestamp() - _scanStartTicks) / (double)Stopwatch.Frequency;
-            _scanSweepPhase = (elapsedSec * 0.75) % 1.0;
+            _scanSweepPhase = (elapsedSec * 0.62) % 1.0;
+            _scanPulsePhase = elapsedSec;
         }
 
         InvalidateVisual();
@@ -214,7 +216,7 @@ public sealed class ReconMapCanvas : FrameworkElement
         _candidates = candidates;
         _selectedCandidateId = selectedCandidateId;
         _scanZoom = Math.Clamp(scanZoom, 15, 18);
-        _scanGridSize = scanGridSize is 3 or 5 or 7 or 9 or 11 or 15 ? scanGridSize : 5;
+        _scanGridSize = Math.Clamp(scanGridSize, 3, 320);
         _minThreshold = Math.Clamp(minConfidencePercent / 100.0, 0.30, 0.90);
         _showHeatmap = showHeatmap;
         _showKnownObjects = showKnownObjects;
@@ -234,23 +236,60 @@ public sealed class ReconMapCanvas : FrameworkElement
 
     public void ZoomBy(int delta) => SetCamera(CenterLat, CenterLon, ZoomLevel + delta);
 
+    public (int overviewZoom, int minTx, int maxTx, int minTy, int maxTy, double latMin, double latMax, double lonMin, double lonMax) GetOverviewScanBounds()
+    {
+        if (SatelliteAnalyzer.IsMacroSectorGrid(_scanGridSize))
+        {
+            var (ovZoom, macroSide) = SatelliteAnalyzer.GetMacroOverviewConfig(_scanGridSize);
+            var maxTile = 1 << ovZoom;
+            var ctx = (int)Math.Floor(GeoMath.LonToTileX(CenterLon, ovZoom));
+            var cty = (int)Math.Floor(GeoMath.LatToTileY(CenterLat, ovZoom));
+            var half = macroSide / 2;
+
+            var minTx = ctx - half;
+            var maxTx = minTx + macroSide - 1;
+            var minTy = Math.Clamp(cty - half, 0, Math.Max(0, maxTile - macroSide));
+            var maxTy = Math.Min(maxTile - 1, minTy + macroSide - 1);
+
+            var lonMin = GeoMath.TileXToLon(minTx, ovZoom);
+            var lonMax = GeoMath.TileXToLon(maxTx + 1, ovZoom);
+            var latMax = GeoMath.TileYToLat(minTy, ovZoom);
+            var latMin = GeoMath.TileYToLat(maxTy + 1, ovZoom);
+            return (ovZoom, minTx, maxTx, minTy, maxTy, latMin, latMax, lonMin, lonMax);
+        }
+
+        var directMaxTile = 1 << _scanZoom;
+        var dCtx = (int)Math.Floor(GeoMath.LonToTileX(CenterLon, _scanZoom));
+        var dCty = (int)Math.Floor(GeoMath.LatToTileY(CenterLat, _scanZoom));
+        var dHalf = _scanGridSize / 2;
+
+        var dMinTx = dCtx - dHalf;
+        var dMaxTx = dMinTx + _scanGridSize - 1;
+        var dMinTy = Math.Clamp(dCty - dHalf, 0, Math.Max(0, directMaxTile - _scanGridSize));
+        var dMaxTy = Math.Min(directMaxTile - 1, dMinTy + _scanGridSize - 1);
+
+        var dLonMin = GeoMath.TileXToLon(dMinTx, _scanZoom);
+        var dLonMax = GeoMath.TileXToLon(dMaxTx + 1, _scanZoom);
+        var dLatMax = GeoMath.TileYToLat(dMinTy, _scanZoom);
+        var dLatMin = GeoMath.TileYToLat(dMaxTy + 1, _scanZoom);
+        return (_scanZoom, dMinTx, dMaxTx, dMinTy, dMaxTy, dLatMin, dLatMax, dLonMin, dLonMax);
+    }
+
     public (int minTx, int maxTx, int minTy, int maxTy, double latMin, double latMax, double lonMin, double lonMax) GetCurrentScanBounds()
     {
-        var maxTile = 1 << _scanZoom;
-        var ctx = (int)Math.Floor(GeoMath.LonToTileX(CenterLon, _scanZoom));
-        var cty = (int)Math.Floor(GeoMath.LatToTileY(CenterLat, _scanZoom));
-        var half = _scanGridSize / 2;
+        var ov = GetOverviewScanBounds();
+        if (ov.overviewZoom == _scanZoom)
+        {
+            return (ov.minTx, ov.maxTx, ov.minTy, ov.maxTy, ov.latMin, ov.latMax, ov.lonMin, ov.lonMax);
+        }
 
-        var minTx = ctx - half;
-        var maxTx = ctx + half;
-        var minTy = Math.Clamp(cty - half, 0, Math.Max(0, maxTile - _scanGridSize));
-        var maxTy = Math.Min(maxTile - 1, minTy + _scanGridSize - 1);
-
-        var lonMin = GeoMath.TileXToLon(minTx, _scanZoom);
-        var lonMax = GeoMath.TileXToLon(maxTx + 1, _scanZoom);
-        var latMax = GeoMath.TileYToLat(minTy, _scanZoom);
-        var latMin = GeoMath.TileYToLat(maxTy + 1, _scanZoom);
-        return (minTx, maxTx, minTy, maxTy, latMin, latMax, lonMin, lonMax);
+        // Map Z15 super-tile bounds directly to equivalent Z18/Z17/Z16 tile range
+        var shift = Math.Max(0, _scanZoom - ov.overviewZoom);
+        var minTx = ov.minTx << shift;
+        var maxTx = ((ov.maxTx + 1) << shift) - 1;
+        var minTy = ov.minTy << shift;
+        var maxTy = ((ov.maxTy + 1) << shift) - 1;
+        return (minTx, maxTx, minTy, maxTy, ov.latMin, ov.latMax, ov.lonMin, ov.lonMax);
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -531,7 +570,7 @@ public sealed class ReconMapCanvas : FrameworkElement
             }
         }
 
-        // 6. Active Scan Sector Frame
+        // 6. Active Scan Sector Frame & Tactical SAR Animation
         var bounds = GetCurrentScanBounds();
         var sTl = GeoMath.LatLonToScreen(bounds.latMax, bounds.lonMin, CenterLat, CenterLon, ZoomLevel, w, h);
         var sBr = GeoMath.LatLonToScreen(bounds.latMin, bounds.lonMax, CenterLat, CenterLon, ZoomLevel, w, h);
@@ -539,27 +578,115 @@ public sealed class ReconMapCanvas : FrameworkElement
             new Point(Math.Min(sTl.x, sBr.x), Math.Min(sTl.y, sBr.y)),
             new Point(Math.Max(sTl.x, sBr.x), Math.Max(sTl.y, sBr.y)));
 
+        var pulse01 = _isScanning ? 0.5 + 0.5 * Math.Sin(_scanPulsePhase * 4.5) : 0.0;
         var frameColor = _isScanning ? Color.FromRgb(223, 158, 67) : Color.FromRgb(109, 179, 134);
-        var dashedPen = new Pen(new SolidColorBrush(Color.FromArgb(150, frameColor.R, frameColor.G, frameColor.B)), 1.3)
+        var dashedPen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(_isScanning ? 195 : 150), frameColor.R, frameColor.G, frameColor.B)), _isScanning ? 1.5 : 1.3)
         {
-            DashStyle = new DashStyle([6, 4], 0),
+            DashStyle = new DashStyle([6, 4], _isScanning ? -_scanPulsePhase * 22.0 : 0.0),
         };
         dc.DrawRectangle(null, dashedPen, sectorRect);
-        DrawCornerBrackets(dc, sectorRect, frameColor, 18, 2.2);
+        DrawCornerBrackets(dc, sectorRect, frameColor, _isScanning ? 22 : 18, _isScanning ? 2.4 + 0.7 * pulse01 : 2.2);
 
-        if (_isScanning)
+        if (_isScanning && sectorRect.Width > 8 && sectorRect.Height > 8)
         {
+            dc.PushClip(new RectangleGeometry(sectorRect));
+
+            // Faint tactical scan grid & active sweep wake
+            var wakeTop = Math.Max(sectorRect.Top, sectorRect.Top + sectorRect.Height * _scanSweepPhase - Math.Min(110.0, sectorRect.Height * 0.36));
             var sweepY = sectorRect.Top + sectorRect.Height * _scanSweepPhase;
-            var sweepPen = new Pen(new SolidColorBrush(Color.FromArgb(230, 223, 158, 67)), 2.2);
-            dc.DrawLine(sweepPen, new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
-            var trailRect = new Rect(sectorRect.Left, Math.Max(sectorRect.Top, sweepY - 36), sectorRect.Width, Math.Min(36, sweepY - sectorRect.Top));
-            if (trailRect.Height > 1)
+            var wakeH = Math.Max(0.0, sweepY - wakeTop);
+            if (wakeH > 1.0)
             {
                 dc.DrawRectangle(
-                    new LinearGradientBrush(Color.FromArgb(0, 223, 158, 67), Color.FromArgb(65, 223, 158, 67), 90),
+                    new LinearGradientBrush(
+                        Color.FromArgb(0, 223, 158, 67),
+                        Color.FromArgb(72, 223, 158, 67),
+                        90),
                     null,
-                    trailRect);
+                    new Rect(sectorRect.Left, wakeTop, sectorRect.Width, wakeH));
             }
+
+            // Highlighted SAR sub-sector lattice near the active laser wavefront
+            var cellSpan = Math.Clamp(Math.Min(sectorRect.Width, sectorRect.Height) / 6.0, 22.0, 64.0);
+            var meshPen = new Pen(new SolidColorBrush(Color.FromArgb(36, 109, 179, 134)), 1.0);
+            for (var mx = sectorRect.Left + cellSpan; mx < sectorRect.Right; mx += cellSpan)
+            {
+                dc.DrawLine(meshPen, new Point(mx, sectorRect.Top), new Point(mx, sectorRect.Bottom));
+            }
+            for (var my = sectorRect.Top + cellSpan; my < sectorRect.Bottom; my += cellSpan)
+            {
+                var distToBeam = Math.Abs(my - sweepY);
+                if (distToBeam < cellSpan * 1.6)
+                {
+                    var alpha = (byte)Math.Clamp(85 * (1.0 - distToBeam / (cellSpan * 1.6)), 12, 85);
+                    dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(alpha, 223, 158, 67)), 1.0),
+                        new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
+                }
+                else
+                {
+                    dc.DrawLine(meshPen, new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
+                }
+            }
+
+            // Cross-axis telemetry tracer & locking diamond
+            var traceX = sectorRect.Left + sectorRect.Width * (0.5 + 0.40 * Math.Sin(_scanPulsePhase * 1.65));
+            var tracePen = new Pen(new SolidColorBrush(Color.FromArgb(85, 109, 179, 134)), 1.1)
+            {
+                DashStyle = new DashStyle([3, 3], 0),
+            };
+            dc.DrawLine(tracePen, new Point(traceX, sectorRect.Top), new Point(traceX, sectorRect.Bottom));
+
+            // Expanding SAR lock rings at intersection (traceX, sweepY)
+            for (var ringIdx = 0; ringIdx < 2; ringIdx++)
+            {
+                var rPhase = (_scanPulsePhase * 0.9 + ringIdx * 0.5) % 1.0;
+                var radius = 6.0 + rPhase * 30.0;
+                var rAlpha = (byte)Math.Clamp((1.0 - rPhase) * 190, 0, 190);
+                dc.DrawEllipse(
+                    null,
+                    new Pen(new SolidColorBrush(Color.FromArgb(rAlpha, 109, 179, 134)), 1.4),
+                    new Point(traceX, sweepY), radius, radius);
+            }
+
+            // Dual-layer core laser beam (soft outer aura + sharp bright core)
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(95, 223, 158, 67)), 6.0),
+                new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(245, 252, 211, 77)), 2.0),
+                new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
+
+            dc.DrawEllipse(
+                new SolidColorBrush(Color.FromRgb(252, 211, 77)),
+                new Pen(new SolidColorBrush(Color.FromRgb(12, 15, 14)), 1.4),
+                new Point(traceX, sweepY), 4.2, 4.2);
+
+            // Compact top-center HUD pill inside active scan frame
+            if (sectorRect.Width >= 150 && sectorRect.Height >= 70)
+            {
+                var sarBadge = new FormattedText(
+                    $"SAR СКАН · Z{_scanZoom} · {(int)Math.Round(_scanSweepPhase * 100)}%",
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    _monoTypeface,
+                    10.5,
+                    new SolidColorBrush(Color.FromRgb(252, 211, 77)),
+                    dpi);
+                var bw = sarBadge.Width + 22;
+                var bh = sarBadge.Height + 6;
+                var bx = sectorRect.Left + (sectorRect.Width - bw) / 2.0;
+                var by = sectorRect.Top + 10;
+                var badgeRect = new Rect(bx, by, bw, bh);
+                dc.DrawRoundedRectangle(
+                    new SolidColorBrush(Color.FromArgb(225, 12, 15, 14)),
+                    new Pen(new SolidColorBrush(Color.FromArgb(200, 223, 158, 67)), 1.1),
+                    badgeRect, 6, 6);
+                dc.DrawEllipse(
+                    new SolidColorBrush(Color.FromArgb((byte)(140 + 115 * pulse01), 223, 158, 67)),
+                    null,
+                    new Point(bx + 9, by + bh / 2.0), 3.0, 3.0);
+                dc.DrawText(sarBadge, new Point(bx + 16, by + 3));
+            }
+
+            dc.Pop();
         }
 
         // 7. Detected Candidate Bounding Boxes & Numbered Markers

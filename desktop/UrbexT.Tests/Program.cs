@@ -490,6 +490,270 @@ var tests = new List<(string Name, Action Run)>
         var aUrl = SatelliteAnalyzer.BuildSatelliteTileUrl("arcgis", 18, 178543, 81920);
         AssertTrue(aUrl.Contains("arcgisonline.com") && aUrl.Contains("/tile/18/81920/178543"), aUrl);
     }),
+
+    ("SatelliteAnalyzer: rejects fence with bushes & canopy shadows at Z18", () =>
+    {
+        const int w = 256, h = 256;
+        var bgra = new byte[w * h * 4];
+        var rng = new Random(77);
+
+        // Dense grass/bushes background with dark foliage shadows
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var isCanopyShadow = ((x / 5 + y / 4) % 3) == 0;
+                if (isCanopyShadow)
+                {
+                    bgra[bi] = 28; bgra[bi + 1] = 52; bgra[bi + 2] = 26; // green-tinted bush shadow
+                }
+                else
+                {
+                    var n = rng.Next(-6, 7);
+                    bgra[bi] = (byte)Math.Clamp(38 + n, 0, 255);
+                    bgra[bi + 1] = (byte)Math.Clamp(102 + n, 0, 255);
+                    bgra[bi + 2] = (byte)Math.Clamp(36 + n, 0, 255);
+                }
+                bgra[bi + 3] = 255;
+            }
+        }
+
+        // Long bright grey/concrete fence with posts & adjacent dark shadow strip across y = 124..128
+        for (var y = 124; y <= 128; y++)
+        {
+            for (var x = 24; x < 232; x++)
+            {
+                var bi = (y * w + x) * 4;
+                if (y <= 125)
+                {
+                    bgra[bi] = 175; bgra[bi + 1] = 178; bgra[bi + 2] = 180; // sunlit fence rail
+                }
+                else
+                {
+                    bgra[bi] = 26; bgra[bi + 1] = 28; bgra[bi + 2] = 26;    // fence ground shadow
+                }
+            }
+        }
+
+        var patch = new ReconTilePatch(178788, 80108, w, h, bgra);
+        var opts = new ReconScanOptions
+        {
+            Profile = "all",
+            ScanZoom = 18,
+            GridTilesSize = 1,
+            MinConfidence = 50,
+            ExcludeKnownObjects = false,
+        };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([patch], 178788, 80108, 1, 18, opts);
+        AssertEqual(res.Candidates.Count, 0, $"Fence with bushes produced {res.Candidates.Count} false positives");
+    }),
+
+    ("SatelliteAnalyzer: macro 192/256 grid config, chunked seam analysis & Z18 ROI windows", () =>
+    {
+        AssertTrue(!SatelliteAnalyzer.IsMacroSectorGrid(25), "25x25 uses direct Z18");
+        AssertTrue(SatelliteAnalyzer.IsMacroSectorGrid(192), "192x192 uses macro+Z18");
+        var (ovZ192, side192) = SatelliteAnalyzer.GetMacroOverviewConfig(192);
+        AssertEqual(ovZ192, 15, "Overview zoom Z15");
+        AssertEqual(side192, 24, "192 Z18-equiv maps to 24x24 Z15");
+
+        var (_, side256) = SatelliteAnalyzer.GetMacroOverviewConfig(256);
+        AssertEqual(side256, 32, "256 Z18-equiv maps to 32x32 Z15");
+
+        // Test Z18 chunked 14x14 grid with abandoned complex straddling chunk seam (tx=8/9)
+        const int w = 256, h = 256, grid = 14;
+        var forest = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            var bi = i * 4;
+            forest[bi] = 40; forest[bi + 1] = 96; forest[bi + 2] = 38; forest[bi + 3] = 255;
+        }
+
+        var leftTile = (byte[])forest.Clone();
+        var rightTile = (byte[])forest.Clone();
+        void PaintRuins(byte[] buf, int x0, int x1)
+        {
+            for (var y = 80; y < 176; y++)
+            {
+                for (var x = x0; x < x1; x++)
+                {
+                    var bi = (y * w + x) * 4;
+                    var pat = ((x / 6) + (y / 6)) % 4;
+                    if (pat == 0) { buf[bi] = 44; buf[bi + 1] = 74; buf[bi + 2] = 154; }
+                    else if (pat == 1) { buf[bi] = 26; buf[bi + 1] = 28; buf[bi + 2] = 28; }
+                    else if (pat == 2) { buf[bi] = 148; buf[bi + 1] = 150; buf[bi + 2] = 152; }
+                    else { buf[bi] = 44; buf[bi + 1] = 112; buf[bi + 2] = 42; }
+                }
+            }
+        }
+        PaintRuins(leftTile, 192, 256);
+        PaintRuins(rightTile, 0, 64);
+
+        const int baseTx = 178780, baseTy = 80100;
+        var tileDict = new Dictionary<(int tx, int ty), byte[]>(grid * grid);
+        for (var ty = 0; ty < grid; ty++)
+        {
+            for (var tx = 0; tx < grid; tx++)
+            {
+                var buf = (ty == 6 && tx == 7) ? leftTile : ((ty == 6 && tx == 8) ? rightTile : forest);
+                tileDict[(baseTx + tx, baseTy + ty)] = buf;
+            }
+        }
+
+        var chunkOpts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = grid, MinConfidence = 52, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeLargeTileGrid(tileDict, baseTx, baseTy, grid, grid, 18, chunkOpts);
+        AssertTrue(res.Candidates.Count >= 1, $"Expected >=1 candidate across chunked 14x14 Z18 grid, got {res.Candidates.Count}");
+
+        var cand = res.Candidates[0];
+        var crop = SatelliteAnalyzer.ExtractTilePatchCrop(tileDict, baseTx, baseTy, grid, grid, cand.CropX, cand.CropY, cand.CropW, cand.CropH);
+        AssertTrue(crop is not null && crop.Value.Bgra.Length == cand.CropW * cand.CropH * 4, "Extracted Z18 chunk crop");
+
+        var win = SatelliteAnalyzer.GetTargetZ18Window(cand, 1);
+        AssertTrue(win.maxTx >= win.minTx && (win.maxTx - win.minTx + 1) <= 5, "Bounded Z18 ROI window width");
+        AssertTrue(win.maxTy >= win.minTy && (win.maxTy - win.minTy + 1) <= 5, "Bounded Z18 ROI window height");
+    }),
+
+    ("SatelliteAnalyzer: rejects pond water shoreline, dry autumn soil & diagonal fence, detects 45-deg ruins", () =>
+    {
+        const int w = 256, h = 256;
+        var terrain = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                if (x < 96 && y < 96)
+                {
+                    // Dark pond water with sand shoreline gradient (must not look like collapsed roof void)
+                    var isShore = x >= 82 || y >= 82;
+                    terrain[bi] = isShore ? (byte)132 : (byte)64;
+                    terrain[bi + 1] = isShore ? (byte)138 : (byte)52;
+                    terrain[bi + 2] = isShore ? (byte)144 : (byte)34;
+                }
+                else
+                {
+                    // Dry autumn dirt / grass field (must not trigger false oxidized rust)
+                    terrain[bi] = 74; terrain[bi + 1] = 104; terrain[bi + 2] = 126;
+                }
+                terrain[bi + 3] = 255;
+            }
+        }
+
+        // Draw diagonal 1D concrete fence rail + shadow across bottom-right
+        for (var d = 40; d < 220; d++)
+        {
+            var x = d;
+            var y = d;
+            if (x >= 2 && x < w - 2 && y >= 2 && y < h - 2)
+            {
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    var bi = ((y + dy) * w + x) * 4;
+                    if (dy <= 0) { terrain[bi] = 176; terrain[bi + 1] = 178; terrain[bi + 2] = 180; }
+                    else { terrain[bi] = 24; terrain[bi + 1] = 26; terrain[bi + 2] = 25; }
+                }
+            }
+        }
+
+        var noisePatch = new ReconTilePatch(178788, 80108, w, h, terrain);
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 52, ExcludeKnownObjects = false };
+        var cleanRes = SatelliteAnalyzer.AnalyzeTileMosaic([noisePatch], 178788, 80108, 1, 18, opts);
+        AssertEqual(cleanRes.Candidates.Count, 0, $"Water/soil/diagonal fence yielded {cleanRes.Candidates.Count} false hits");
+
+        // Now paint a 45-degree rotated abandoned concrete & rusted complex (span ~80px rotated diamond)
+        var diagBgra = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            var bi = i * 4;
+            diagBgra[bi] = 40; diagBgra[bi + 1] = 96; diagBgra[bi + 2] = 38; diagBgra[bi + 3] = 255;
+        }
+        for (var y = 40; y < 216; y++)
+        {
+            for (var x = 40; x < 216; x++)
+            {
+                var u = (x - 128) + (y - 128);
+                var v = (x - 128) - (y - 128);
+                if (Math.Abs(u) <= 58 && Math.Abs(v) <= 44)
+                {
+                    var bi = (y * w + x) * 4;
+                    var pat = ((Math.Abs(u) / 8) + (Math.Abs(v) / 8)) % 4;
+                    if (pat == 0) { diagBgra[bi] = 44; diagBgra[bi + 1] = 74; diagBgra[bi + 2] = 156; }
+                    else if (pat == 1) { diagBgra[bi] = 24; diagBgra[bi + 1] = 26; diagBgra[bi + 2] = 26; }
+                    else if (pat == 2) { diagBgra[bi] = 148; diagBgra[bi + 1] = 150; diagBgra[bi + 2] = 152; }
+                    else { diagBgra[bi] = 42; diagBgra[bi + 1] = 110; diagBgra[bi + 2] = 40; }
+                }
+            }
+        }
+
+        var diagRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, diagBgra)], 178788, 80108, 1, 18, opts);
+        AssertTrue(diagRes.Candidates.Count >= 1, $"Expected 45-deg rotated ruins to be detected, got {diagRes.Candidates.Count}");
+
+        // Dual-source verification: matching alternate tile boosts confidence, empty forest tile penalizes
+        var targetCand = diagRes.Candidates[0];
+        var altConfirm = new Dictionary<(int, int), byte[]> { [(178788, 80108)] = diagBgra };
+        var vOk = SatelliteAnalyzer.VerifyCandidateOnAlternateSource(targetCand, altConfirm, 178788, 80108, 1, 1, 18, opts);
+        AssertTrue(vOk.Confirmed && vOk.ConfidenceDelta > 0, $"Expected dual-source confirmation, delta={vOk.ConfidenceDelta}");
+
+        var altForest = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            var bi = i * 4;
+            altForest[bi] = 40; altForest[bi + 1] = 98; altForest[bi + 2] = 38; altForest[bi + 3] = 255;
+        }
+        var altReject = new Dictionary<(int, int), byte[]> { [(178788, 80108)] = altForest };
+        var vNo = SatelliteAnalyzer.VerifyCandidateOnAlternateSource(targetCand, altReject, 178788, 80108, 1, 1, 18, opts);
+        AssertTrue(!vNo.Confirmed && vNo.ConfidenceDelta < 0, $"Expected dual-source penalty on clean forest, delta={vNo.ConfidenceDelta}");
+
+        // Verify candidate BoxRel bounds lie cleanly within normalized [0, 1] crop space
+        AssertTrue(targetCand.BoxRelX is >= 0.04 and <= 0.86, $"BoxRelX out of range: {targetCand.BoxRelX}");
+        AssertTrue(targetCand.BoxRelY is >= 0.04 and <= 0.86, $"BoxRelY out of range: {targetCand.BoxRelY}");
+        AssertTrue(targetCand.BoxRelW is >= 0.10 and <= 0.92 && targetCand.BoxRelX + targetCand.BoxRelW <= 0.97, "BoxRelW out of range");
+        AssertTrue(targetCand.BoxRelH is >= 0.10 and <= 0.92 && targetCand.BoxRelY + targetCand.BoxRelH <= 0.97, "BoxRelH out of range");
+    }),
+
+    ("SatelliteAnalyzer: suppresses uniform suburban sprawl & plowed field furrows", () =>
+    {
+        const int w = 256, h = 256;
+        var suburb = new byte[w * h * 4];
+        // Dense grid of identical intact grey/dark-slate suburban houses separated by lawns
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var inHouse = (x % 32) is >= 4 and <= 20 && (y % 32) is >= 4 and <= 20;
+                if (inHouse)
+                {
+                    suburb[bi] = 148; suburb[bi + 1] = 150; suburb[bi + 2] = 152;
+                }
+                else
+                {
+                    suburb[bi] = 44; suburb[bi + 1] = 104; suburb[bi + 2] = 42;
+                }
+                suburb[bi + 3] = 255;
+            }
+        }
+        var strictOpts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 60, ExcludeKnownObjects = false };
+        var subRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, suburb)], 178788, 80108, 1, 18, strictOpts);
+        AssertEqual(subRes.Candidates.Count, 0, $"Uniform suburban grid produced {subRes.Candidates.Count} false hits");
+
+        // Parallel horizontal plowed field furrows with zero 2D corners
+        var field = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            var isFurrow = (y % 6) < 2;
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                field[bi] = isFurrow ? (byte)52 : (byte)96;
+                field[bi + 1] = isFurrow ? (byte)64 : (byte)112;
+                field[bi + 2] = isFurrow ? (byte)76 : (byte)128;
+                field[bi + 3] = 255;
+            }
+        }
+        var fieldRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, field)], 178788, 80108, 1, 18, strictOpts);
+        AssertEqual(fieldRes.Candidates.Count, 0, $"Plowed field furrows produced {fieldRes.Candidates.Count} false hits");
+    }),
 };
 
 var passed = 0;

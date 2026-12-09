@@ -74,7 +74,11 @@ public static class ReconImageService
         int cropY,
         int cropW,
         int cropH,
-        bool drawCrosshairOverlay = true)
+        bool drawCrosshairOverlay = true,
+        double boxRelX = 0.16,
+        double boxRelY = 0.16,
+        double boxRelW = 0.68,
+        double boxRelH = 0.68)
     {
         if (mosaicW <= 0 || mosaicH <= 0 || cropW <= 0 || cropH <= 0 || mosaicBgra.Length < mosaicW * mosaicH * 4)
             return (null, null);
@@ -92,9 +96,12 @@ public static class ReconImageService
             Buffer.BlockCopy(mosaicBgra, srcOffset, cropBytes, dstOffset, safeW * 4);
         }
 
+        // Subtle local percentile luminance stretch so shadowed ruins/overgrown bunkers look crisp
+        EnhanceCropClarity(cropBytes, safeW, safeH);
+
         if (drawCrosshairOverlay)
         {
-            DrawTacticalReticleOnBgra(cropBytes, safeW, safeH);
+            DrawTacticalReticleOnBgra(cropBytes, safeW, safeH, boxRelX, boxRelY, boxRelW, boxRelH);
         }
 
         var bmp = BitmapSource.Create(safeW, safeH, 96, 96, PixelFormats.Bgra32, null, cropBytes, safeW * 4);
@@ -125,34 +132,88 @@ public static class ReconImageService
         return bmp;
     }
 
-    private static void DrawTacticalReticleOnBgra(byte[] bgra, int w, int h)
+    private static void EnhanceCropClarity(byte[] bgra, int w, int h)
     {
-        // Subtle amber/green corner brackets at 16% inset to frame detected structure cleanly
-        var padX = Math.Max(6, (int)(w * 0.16));
-        var padY = Math.Max(6, (int)(h * 0.16));
-        var len = Math.Max(6, Math.Min(w, h) / 7);
+        var total = w * h;
+        if (total < 64) return;
+        int minL = 255, maxL = 0;
+        for (var i = 0; i < total; i += 2)
+        {
+            var bi = i * 4;
+            var l = (bgra[bi] * 29 + bgra[bi + 1] * 150 + bgra[bi + 2] * 77) >> 8;
+            if (l < minL) minL = l;
+            if (l > maxL) maxL = l;
+        }
+        var range = maxL - minL;
+        if (range < 24 || range > 215) return;
 
-        void Plot(int px, int py)
+        // Gentle 35% contrast blend so natural colors stay authentic while dark ruins lift cleanly
+        var gain = Math.Clamp(225.0 / range, 1.05, 1.42);
+        var center = (minL + maxL) * 0.5;
+        for (var i = 0; i < total; i++)
+        {
+            var bi = i * 4;
+            for (var c = 0; c < 3; c++)
+            {
+                var orig = bgra[bi + c];
+                var stretched = center + (orig - center) * gain;
+                var blended = orig * 0.62 + stretched * 0.38;
+                bgra[bi + c] = (byte)Math.Clamp(Math.Round(blended), 0, 255);
+            }
+            bgra[bi + 3] = 255;
+        }
+    }
+
+    private static void DrawTacticalReticleOnBgra(
+        byte[] bgra,
+        int w,
+        int h,
+        double boxRelX,
+        double boxRelY,
+        double boxRelW,
+        double boxRelH)
+    {
+        var x0 = Math.Clamp((int)Math.Round(w * boxRelX), 4, w - 12);
+        var y0 = Math.Clamp((int)Math.Round(h * boxRelY), 4, h - 12);
+        var x1 = Math.Clamp((int)Math.Round(w * (boxRelX + boxRelW)), x0 + 8, w - 5);
+        var y1 = Math.Clamp((int)Math.Round(h * (boxRelY + boxRelH)), y0 + 8, h - 5);
+        var len = Math.Clamp(Math.Min(x1 - x0, y1 - y0) / 3, 7, 18);
+
+        void Plot(int px, int py, byte b, byte g, byte r)
         {
             if (px < 0 || px >= w || py < 0 || py >= h) return;
             var i = (py * w + px) * 4;
-            // Amber #DF9E43 in BGRA
-            bgra[i] = 0x43;
-            bgra[i + 1] = 0x9E;
-            bgra[i + 2] = 0xDF;
-            bgra[i + 3] = 0xFF;
+            bgra[i] = b;
+            bgra[i + 1] = g;
+            bgra[i + 2] = r;
+            bgra[i + 3] = 255;
         }
 
-        var x0 = padX;
-        var y0 = padY;
-        var x1 = w - 1 - padX;
-        var y1 = h - 1 - padY;
+        void PlotThick(int px, int py)
+        {
+            Plot(px + 1, py + 1, 0x0E, 0x12, 0x10);
+            Plot(px, py, 0x43, 0x9E, 0xDF);
+            Plot(px + 1, py, 0x43, 0x9E, 0xDF);
+            Plot(px, py + 1, 0x43, 0x9E, 0xDF);
+        }
+
         for (var k = 0; k < len; k++)
         {
-            Plot(x0 + k, y0); Plot(x0, y0 + k);
-            Plot(x1 - k, y0); Plot(x1, y0 + k);
-            Plot(x0 + k, y1); Plot(x0, y1 - k);
-            Plot(x1 - k, y1); Plot(x1, y1 - k);
+            PlotThick(x0 + k, y0); PlotThick(x0, y0 + k);
+            PlotThick(x1 - k, y0); PlotThick(x1, y0 + k);
+            PlotThick(x0 + k, y1); PlotThick(x0, y1 - k);
+            PlotThick(x1 - k, y1); PlotThick(x1, y1 - k);
+        }
+
+        // Subtle center reticle tick
+        var cx = (x0 + x1) / 2;
+        var cy = (y0 + y1) / 2;
+        for (var d = 3; d <= 6; d++)
+        {
+            Plot(cx - d, cy, 0x86, 0xB3, 0x6D);
+            Plot(cx + d, cy, 0x86, 0xB3, 0x6D);
+            Plot(cx, cy - d, 0x86, 0xB3, 0x6D);
+            Plot(cx, cy + d, 0x86, 0xB3, 0x6D);
         }
     }
 }
