@@ -28,7 +28,7 @@
 
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock x:Name="TitleText" Text="Фотография объекта" FontSize="14.5" FontWeight="Bold" Foreground="#E6EBE8" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="SubtitleText" Text="Колесо мыши — приближение · Перетаскивание ЛКМ — сдвиг · Двойной клик — сброс/зум"
+                    <TextBlock x:Name="SubtitleText" Text="Колесо мыши — приближение до 1600% · Перетаскивание ЛКМ — сдвиг · Двойной клик — сброс/зум"
                                FontSize="11" Foreground="#6B7771" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
 
@@ -67,7 +67,7 @@
 
         <!-- Interactive Zoom/Pan Viewport -->
         <Border x:Name="StageViewport" Grid.Row="1" Background="#070909" ClipToBounds="True" Cursor="SizeAll"
-                MouseWheel="OnStageMouseWheel"
+                PreviewMouseWheel="OnStageMouseWheel"
                 MouseLeftButtonDown="OnStageMouseDown"
                 MouseMove="OnStageMouseMove"
                 MouseLeftButtonUp="OnStageMouseUp"

@@ -59,6 +59,12 @@ public partial class ReconViewControl : UserControl
     private readonly List<ScannedZoneRecord> _scannedZones = new();
     private readonly Dictionary<string, ReconCandidateListItem> _itemById = new(StringComparer.Ordinal);
     private ReconCandidateListItem? _selectedItem;
+    private double _previewZoom = 1.0;
+    private bool _previewDragging;
+    private bool _previewDragged;
+    private Point _previewDragStart;
+    private double _previewPanStartX;
+    private double _previewPanStartY;
 
     public event Action<UrbexObject>? AddCandidateToDatabaseRequested;
     public event Action<double, double, int>? ShowOnMapRequested;
@@ -835,14 +841,14 @@ public partial class ReconViewControl : UserControl
                 VerifyWithSecondarySource = false,
                 ScanZoom = ov.overviewZoom,
                 GridTilesSize = ovCols,
-                MinConfidence = Math.Max(34, _options.MinConfidence - 18),
+                MinConfidence = Math.Max(28, _options.MinConfidence - 24),
                 ExcludeKnownObjects = _options.ExcludeKnownObjects,
                 KnownExclusionRadiusM = _options.KnownExclusionRadiusM,
             };
 
             var broadResult = await Task.Run(() =>
                 SatelliteAnalyzer.AnalyzeLargeTileGrid(
-                    ovTileMap, ov.minTx, ov.minTy, ovCols, ovRows, ov.overviewZoom, broadOptions, knownSnapshot, maxCandidates: 60), ct);
+                    ovTileMap, ov.minTx, ov.minTy, ovCols, ovRows, ov.overviewZoom, broadOptions, knownSnapshot, maxCandidates: 90), ct);
 
             // Phase 2: Target lock with true native Z18 tiles around every hotspot ROI
             var verifyZoom = Math.Max(18, zoom);
@@ -1237,6 +1243,7 @@ public partial class ReconViewControl : UserControl
         _selectedItem = item;
         var c = item.Candidate;
         SelectedCropImage.Source = item.Thumbnail;
+        ResetPreviewZoom();
         SelPreviewMetaText.Text = c.DualSourceVerified
             ? $"Z{_options.ScanZoom} · 2-ИСЗ OK"
             : (c.OsmBoosted ? $"Z{_options.ScanZoom} · OSM OK" : $"Z{_options.ScanZoom} · ~0.6 м/п");
@@ -1265,10 +1272,144 @@ public partial class ReconViewControl : UserControl
         UpdateOverlay();
     }
 
-    private void OnSelectedCropClick(object sender, MouseButtonEventArgs e)
+    private void ResetPreviewZoom()
+    {
+        _previewZoom = 1.0;
+        _previewDragging = false;
+        _previewDragged = false;
+        SelPreviewZoom.ScaleX = 1.0;
+        SelPreviewZoom.ScaleY = 1.0;
+        SelPreviewPan.X = 0.0;
+        SelPreviewPan.Y = 0.0;
+        SelPreviewZoomBtn.Content = "1×";
+    }
+
+    private void ApplyPreviewZoom(double nextZoom, double? anchorX = null, double? anchorY = null)
+    {
+        nextZoom = Math.Clamp(nextZoom, 1.0, 6.0);
+        if (Math.Abs(nextZoom - _previewZoom) < 0.01) return;
+
+        var vw = SelectedCropViewport.ActualWidth;
+        var vh = SelectedCropViewport.ActualHeight;
+        if (anchorX.HasValue && anchorY.HasValue && vw > 0 && vh > 0)
+        {
+            var dx = anchorX.Value - vw / 2.0 - SelPreviewPan.X;
+            var dy = anchorY.Value - vh / 2.0 - SelPreviewPan.Y;
+            var ratio = nextZoom / _previewZoom;
+            SelPreviewPan.X -= dx * (ratio - 1.0);
+            SelPreviewPan.Y -= dy * (ratio - 1.0);
+        }
+
+        _previewZoom = nextZoom;
+        SelPreviewZoom.ScaleX = _previewZoom;
+        SelPreviewZoom.ScaleY = _previewZoom;
+        ClampPreviewPan();
+        SelPreviewZoomBtn.Content = Math.Abs(_previewZoom - 1.0) < 0.05 ? "1×" : $"{_previewZoom:0.#}×";
+    }
+
+    private void ClampPreviewPan()
+    {
+        if (_previewZoom <= 1.02)
+        {
+            SelPreviewPan.X = 0.0;
+            SelPreviewPan.Y = 0.0;
+            return;
+        }
+        var maxPanX = Math.Max(0.0, SelectedCropViewport.ActualWidth * (_previewZoom - 1.0) / 2.0);
+        var maxPanY = Math.Max(0.0, SelectedCropViewport.ActualHeight * (_previewZoom - 1.0) / 2.0);
+        SelPreviewPan.X = Math.Clamp(SelPreviewPan.X, -maxPanX, maxPanX);
+        SelPreviewPan.Y = Math.Clamp(SelPreviewPan.Y, -maxPanY, maxPanY);
+    }
+
+    private void OnSelectedCropWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_selectedItem is null) return;
+        var pos = e.GetPosition(SelectedCropViewport);
+        var factor = e.Delta > 0 ? 1.22 : (1.0 / 1.22);
+        ApplyPreviewZoom(_previewZoom * factor, pos.X, pos.Y);
+        e.Handled = true;
+    }
+
+    private void OnSelectedCropMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_selectedItem is null) return;
+        if (e.OriginalSource is DependencyObject src && IsPreviewControlClick(src)) return;
+        _previewDragging = true;
+        _previewDragged = false;
+        _previewDragStart = e.GetPosition(SelectedCropViewport);
+        _previewPanStartX = SelPreviewPan.X;
+        _previewPanStartY = SelPreviewPan.Y;
+        SelectedCropViewport.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private bool IsPreviewControlClick(DependencyObject source)
+    {
+        var cur = source;
+        while (cur is not null && cur != SelectedCropViewport)
+        {
+            if (cur is Button || ReferenceEquals(cur, SelPreviewZoomPill)) return true;
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
+    private void OnSelectedCropMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_previewDragging) return;
+        var cur = e.GetPosition(SelectedCropViewport);
+        var dx = cur.X - _previewDragStart.X;
+        var dy = cur.Y - _previewDragStart.Y;
+        if (Math.Abs(dx) > 4 || Math.Abs(dy) > 4) _previewDragged = true;
+        if (_previewDragged && _previewZoom > 1.02)
+        {
+            SelPreviewPan.X = _previewPanStartX + dx;
+            SelPreviewPan.Y = _previewPanStartY + dy;
+            ClampPreviewPan();
+        }
+    }
+
+    private void OnSelectedCropMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_previewDragging) return;
+        _previewDragging = false;
+        if (SelectedCropViewport.IsMouseCaptured) SelectedCropViewport.ReleaseMouseCapture();
+        if (!_previewDragged)
+        {
+            OpenSelectedCropDialog();
+        }
+        e.Handled = true;
+    }
+
+    private void OnSelectedCropLostCapture(object sender, MouseEventArgs e) => _previewDragging = false;
+
+    private void OnPreviewZoomInClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        ApplyPreviewZoom(_previewZoom * 1.35);
+    }
+
+    private void OnPreviewZoomOutClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        ApplyPreviewZoom(_previewZoom / 1.35);
+    }
+
+    private void OnPreviewZoomResetClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        ResetPreviewZoom();
+    }
+
+    private void OnOpenFullCropClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        OpenSelectedCropDialog();
+    }
+
+    private void OpenSelectedCropDialog()
     {
         if (_selectedItem is null || string.IsNullOrEmpty(_selectedItem.CropDataUri)) return;
-        e.Handled = true;
         var viewer = new PhotoViewerDialog(
             [_selectedItem.CropDataUri],
             0,

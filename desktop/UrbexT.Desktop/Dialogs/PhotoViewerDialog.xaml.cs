@@ -8,7 +8,7 @@ namespace UrbexT.Desktop.Dialogs;
 public partial class PhotoViewerDialog : Window
 {
     private const double MinZoom = 0.5;
-    private const double MaxZoom = 8.0;
+    private const double MaxZoom = 16.0;
 
     private readonly IReadOnlyList<string> _photos;
     private int _index;

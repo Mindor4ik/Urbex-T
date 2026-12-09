@@ -754,6 +754,128 @@ var tests = new List<(string Name, Action Run)>
         var fieldRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, field)], 178788, 80108, 1, 18, strictOpts);
         AssertEqual(fieldRes.Candidates.Count, 0, $"Plowed field furrows produced {fieldRes.Candidates.Count} false hits");
     }),
+
+    ("SatelliteAnalyzer: detects realistic JPEG-blurred concrete/tar ruins without synthetic rust & rejects intact HVAC roof", () =>
+    {
+        const int w = 256, h = 256;
+        static byte[] BlurOnce(byte[] src, int bw, int bh)
+        {
+            var outBuf = (byte[])src.Clone();
+            for (var y = 1; y < bh - 1; y++)
+            {
+                for (var x = 1; x < bw - 1; x++)
+                {
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var sum = src[(y * bw + x) * 4 + c] * 4
+                            + src[((y - 1) * bw + x) * 4 + c]
+                            + src[((y + 1) * bw + x) * 4 + c]
+                            + src[(y * bw + x - 1) * 4 + c]
+                            + src[(y * bw + x + 1) * 4 + c];
+                        outBuf[(y * bw + x) * 4 + c] = (byte)(sum >> 3);
+                    }
+                }
+            }
+            return outBuf;
+        }
+
+        // Weathered tar/concrete factory with dark roof holes + partial weeds (NO synthetic bright red rust)
+        var rng = new Random(101);
+        var factory = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            var n = rng.Next(-7, 8);
+            var bi = i * 4;
+            factory[bi] = (byte)Math.Clamp(86 + n, 0, 255);
+            factory[bi + 1] = (byte)Math.Clamp(94 + n, 0, 255);
+            factory[bi + 2] = (byte)Math.Clamp(92 + n, 0, 255);
+            factory[bi + 3] = 255;
+        }
+        for (var y = 68; y < 156; y++)
+        {
+            for (var x = 72; x < 184; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var n = rng.Next(-8, 9);
+                var isRib = (x % 14) < 2;
+                factory[bi] = (byte)Math.Clamp((isRib ? 122 : 92) + n, 0, 255);
+                factory[bi + 1] = (byte)Math.Clamp((isRib ? 128 : 98) + n, 0, 255);
+                factory[bi + 2] = (byte)Math.Clamp((isRib ? 134 : 104) + n, 0, 255);
+            }
+        }
+        foreach (var (hx, hy, hw, hh) in new[] { (86, 82, 22, 18), (132, 92, 26, 20), (104, 120, 24, 18) })
+        {
+            for (var y = hy; y < hy + hh; y++)
+            {
+                for (var x = hx; x < hx + hw; x++)
+                {
+                    var bi = (y * w + x) * 4;
+                    var n = rng.Next(-5, 6);
+                    factory[bi] = (byte)Math.Clamp(38 + n, 0, 255);
+                    factory[bi + 1] = (byte)Math.Clamp(42 + n, 0, 255);
+                    factory[bi + 2] = (byte)Math.Clamp(44 + n, 0, 255);
+                }
+            }
+        }
+        for (var y = 110; y < 140; y++)
+        {
+            for (var x = 145; x < 175; x++)
+            {
+                if ((x + y) % 3 == 0) continue;
+                var bi = (y * w + x) * 4;
+                factory[bi] = 48; factory[bi + 1] = 88; factory[bi + 2] = 56;
+            }
+        }
+        for (var y = 156; y < 162; y++)
+        {
+            for (var x = 74; x < 186; x++)
+            {
+                var bi = (y * w + x) * 4;
+                factory[bi] = 34; factory[bi + 1] = 38; factory[bi + 2] = 38;
+            }
+        }
+
+        var strictOpts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 60, ExcludeKnownObjects = false };
+        var facRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, BlurOnce(factory, w, h))], 178788, 80108, 1, 18, strictOpts);
+        AssertTrue(facRes.Candidates.Count >= 1 && facRes.Candidates[0].ConfidencePercent >= 65,
+            $"Expected realistic concrete/tar factory to be detected >=65%, got count={facRes.Candidates.Count}");
+
+        // Active intact flat modern apartment/mall roof with small HVAC boxes should remain suppressed
+        var apt = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            var bi = i * 4;
+            var n = rng.Next(-4, 5);
+            apt[bi] = (byte)Math.Clamp(76 + n, 0, 255);
+            apt[bi + 1] = (byte)Math.Clamp(82 + n, 0, 255);
+            apt[bi + 2] = (byte)Math.Clamp(78 + n, 0, 255);
+            apt[bi + 3] = 255;
+        }
+        for (var y = 96; y < 144; y++)
+        {
+            for (var x = 64; x < 192; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var n = rng.Next(-3, 4);
+                apt[bi] = (byte)Math.Clamp(168 + n, 0, 255);
+                apt[bi + 1] = (byte)Math.Clamp(170 + n, 0, 255);
+                apt[bi + 2] = (byte)Math.Clamp(172 + n, 0, 255);
+            }
+        }
+        foreach (var hx in new[] { 84, 124, 164 })
+        {
+            for (var y = 114; y < 118; y++)
+            {
+                for (var x = hx; x < hx + 4; x++)
+                {
+                    var bi = (y * w + x) * 4;
+                    apt[bi] = 56; apt[bi + 1] = 58; apt[bi + 2] = 60;
+                }
+            }
+        }
+        var aptRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, BlurOnce(apt, w, h))], 178788, 80108, 1, 18, strictOpts);
+        AssertEqual(aptRes.Candidates.Count, 0, $"Active flat HVAC roof produced {aptRes.Candidates.Count} false hits");
+    }),
 };
 
 var passed = 0;

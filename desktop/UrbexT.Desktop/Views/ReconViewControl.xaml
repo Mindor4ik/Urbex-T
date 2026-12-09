@@ -433,20 +433,45 @@
                                 <ColumnDefinition Width="11"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Height="118" Background="#090C0B" BorderBrush="#323E39" BorderThickness="1" CornerRadius="8" ClipToBounds="True" Cursor="Hand"
-                                    MouseLeftButtonUp="OnSelectedCropClick" ToolTip="Открыть фрагмент снимка в полном качестве (1:1)">
+                            <Border x:Name="SelectedCropViewport" Grid.Column="0" Height="124" Background="#090C0B" BorderBrush="#323E39" BorderThickness="1" CornerRadius="8" ClipToBounds="True" Cursor="Hand"
+                                    PreviewMouseWheel="OnSelectedCropWheel"
+                                    MouseLeftButtonDown="OnSelectedCropMouseDown"
+                                    MouseMove="OnSelectedCropMouseMove"
+                                    MouseLeftButtonUp="OnSelectedCropMouseUp"
+                                    LostMouseCapture="OnSelectedCropLostCapture"
+                                    ToolTip="Колесо мыши — приблизить в превью · ЛКМ (перетащить) — сдвиг · Клик — во весь экран">
                                 <Grid>
-                                    <Image x:Name="SelectedCropImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <Image x:Name="SelectedCropImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin="0.5,0.5">
+                                        <Image.RenderTransform>
+                                            <TransformGroup>
+                                                <ScaleTransform x:Name="SelPreviewZoom" ScaleX="1" ScaleY="1"/>
+                                                <TranslateTransform x:Name="SelPreviewPan" X="0" Y="0"/>
+                                            </TransformGroup>
+                                        </Image.RenderTransform>
+                                    </Image>
                                     <Border VerticalAlignment="Bottom" Height="24" Background="#B80C0F0E" IsHitTestVisible="False"/>
-                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4" Background="#DE0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="5,1">
-                                        <TextBlock x:Name="SelPreviewMetaText" Text="Z18" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="#6DB386"/>
+                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4" Background="#DE0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="5,1" IsHitTestVisible="False">
+                                        <TextBlock x:Name="SelPreviewMetaText" Text="Z18" FontFamily="Consolas" FontSize="9" FontWeight="Bold" Foreground="#6DB386"/>
                                     </Border>
-                                    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4" Background="#CC0C0F0E" CornerRadius="4" Padding="4,1">
-                                        <TextBlock x:Name="SelFootprintBadgeText" Text="0×0 м" FontFamily="Consolas" FontSize="9.5" Foreground="#E6EBE8"/>
+                                    <Border x:Name="SelPreviewZoomPill" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4" Background="#DE0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="1">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Style="{StaticResource GhostButton}" Width="16" Height="16" Padding="0" ToolTip="Отдалить превью" Click="OnPreviewZoomOutClick">
+                                                <Path Data="{StaticResource IconMinusGeom}" Stroke="#E6EBE8" StrokeThickness="2" Width="8" Height="8" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button x:Name="SelPreviewZoomBtn" Style="{StaticResource GhostButton}" Height="16" Padding="3,0" FontFamily="Consolas" FontSize="8.5" Foreground="#DF9E43" Content="1×" ToolTip="Сбросить масштаб превью" Click="OnPreviewZoomResetClick"/>
+                                            <Button Style="{StaticResource GhostButton}" Width="16" Height="16" Padding="0" ToolTip="Приблизить превью" Click="OnPreviewZoomInClick">
+                                                <Path Data="{StaticResource IconPlusGeom}" Stroke="#E6EBE8" StrokeThickness="2" Width="8" Height="8" Stretch="Uniform"/>
+                                            </Button>
+                                        </StackPanel>
                                     </Border>
-                                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Background="#DE131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="4">
+                                    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4" Background="#CC0C0F0E" CornerRadius="4" Padding="4,1" IsHitTestVisible="False">
+                                        <TextBlock x:Name="SelFootprintBadgeText" Text="0×0 м" FontFamily="Consolas" FontSize="9" Foreground="#E6EBE8"/>
+                                    </Border>
+                                    <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Width="20" Height="20" Padding="0"
+                                            Style="{StaticResource TacticalButton}" Background="#DE131816" BorderBrush="#323E39"
+                                            ToolTip="Открыть фрагмент в полном окне" Click="OnOpenFullCropClick">
                                         <Path Data="{StaticResource IconMaximizeGeom}" Stroke="#DF9E43" StrokeThickness="1.8" Width="10" Height="10" Stretch="Uniform"/>
-                                    </Border>
+                                    </Button>
                                 </Grid>
                             </Border>
 
