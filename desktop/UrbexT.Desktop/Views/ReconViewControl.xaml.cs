@@ -91,7 +91,7 @@ public partial class ReconViewControl : UserControl
     {
         _tiles = service;
         _tiles.SetActiveSource(_options.SatelliteSource);
-        ReconCanvas.AttachTileService(tiles: service);
+        ReconCanvas.AttachTileService(service);
         _tiles.TileReady += () => Dispatcher.BeginInvoke(UpdateCacheCounter);
         UpdateCacheCounter();
     }

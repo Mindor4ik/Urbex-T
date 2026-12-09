@@ -482,11 +482,11 @@ public sealed class ReconMapCanvas : FrameworkElement
                     if (bw <= zRect.Width - 6)
                     {
                         var preferBottomRight = zRect.Top < 78 && zRect.Left < 520;
-                        var bx = preferBottomRight ? zRect.Right - bw - 6 : zRect.Left + 6;
-                        var by = preferBottomRight ? zRect.Bottom - bh - 6 : zRect.Top + 6;
-                        if (bx >= 4 && by >= 4 && bx + bw <= w - 4 && by + bh <= h - 4)
+                        var badgeX = preferBottomRight ? zRect.Right - bw - 6 : zRect.Left + 6;
+                        var badgeY = preferBottomRight ? zRect.Bottom - bh - 6 : zRect.Top + 6;
+                        if (badgeX >= 4 && badgeY >= 4 && badgeX + bw <= w - 4 && badgeY + bh <= h - 4)
                         {
-                            var badgeRect = new Rect(bx, by, bw, bh);
+                            var badgeRect = new Rect(badgeX, badgeY, bw, bh);
                             dc.DrawRoundedRectangle(ScannedZoneBadgeBgBrush, ScannedZoneBadgePen, badgeRect, 4, 4);
                             dc.DrawText(zLabel, new Point(badgeRect.X + 5, badgeRect.Y + 2));
                         }
