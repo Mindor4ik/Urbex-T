@@ -670,20 +670,20 @@ public sealed class ReconMapCanvas : FrameworkElement
                     10.5,
                     new SolidColorBrush(Color.FromRgb(252, 211, 77)),
                     dpi);
-                var bw = sarBadge.Width + 22;
-                var bh = sarBadge.Height + 6;
-                var bx = sectorRect.Left + (sectorRect.Width - bw) / 2.0;
-                var by = sectorRect.Top + 10;
-                var badgeRect = new Rect(bx, by, bw, bh);
+                var sarW = sarBadge.Width + 22;
+                var sarH = sarBadge.Height + 6;
+                var sarX = sectorRect.Left + (sectorRect.Width - sarW) / 2.0;
+                var sarY = sectorRect.Top + 10;
+                var sarRect = new Rect(sarX, sarY, sarW, sarH);
                 dc.DrawRoundedRectangle(
                     new SolidColorBrush(Color.FromArgb(225, 12, 15, 14)),
                     new Pen(new SolidColorBrush(Color.FromArgb(200, 223, 158, 67)), 1.1),
-                    badgeRect, 6, 6);
+                    sarRect, 6, 6);
                 dc.DrawEllipse(
                     new SolidColorBrush(Color.FromArgb((byte)(140 + 115 * pulse01), 223, 158, 67)),
                     null,
-                    new Point(bx + 9, by + bh / 2.0), 3.0, 3.0);
-                dc.DrawText(sarBadge, new Point(bx + 16, by + 3));
+                    new Point(sarX + 9, sarY + sarH / 2.0), 3.0, 3.0);
+                dc.DrawText(sarBadge, new Point(sarX + 16, sarY + 3));
             }
 
             dc.Pop();
