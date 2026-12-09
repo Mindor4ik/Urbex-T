@@ -350,7 +350,9 @@ var tests = new List<(string Name, Action Run)>
             }
         }
 
-        var patch = new ReconTilePatch(100, 200, w, h, bgra);
+        const int tileX = 44697;
+        const int tileY = 20027;
+        var patch = new ReconTilePatch(tileX, tileY, w, h, bgra);
         var opts = new ReconScanOptions
         {
             Profile = "all",
@@ -359,12 +361,12 @@ var tests = new List<(string Name, Action Run)>
             MinConfidence = 48,
             ExcludeKnownObjects = false,
         };
-        var res = SatelliteAnalyzer.AnalyzeTileMosaic([patch], 100, 200, 1, 16, opts);
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([patch], tileX, tileY, 1, 16, opts);
         AssertTrue(res.Candidates.Count >= 1, $"Expected >=1 candidate, got {res.Candidates.Count}");
         var top = res.Candidates[0];
         AssertTrue(top.CropX >= 70 && top.CropY >= 70, $"Top detection should target bottom-right ruins, crop=({top.CropX},{top.CropY})");
-        var blueLat = GeoMath.TileYToLat(200 + 96.0 / 256.0, 16);
-        var blueLon = GeoMath.TileXToLon(100 + 56.0 / 256.0, 16);
+        var blueLat = GeoMath.TileYToLat(tileY + 96.0 / 256.0, 16);
+        var blueLon = GeoMath.TileXToLon(tileX + 56.0 / 256.0, 16);
         AssertTrue(!res.Candidates.Any(c => GeoMath.HaversineDistanceM(c.Lat, c.Lon, blueLat, blueLon) < 40),
             "Vivid modern blue roof should not be flagged as abandoned");
     }),
@@ -401,13 +403,15 @@ var tests = new List<(string Name, Action Run)>
             }
         }
 
+        const int baseTileX = 22348;
+        const int baseTileY = 10013;
         var patches = new List<ReconTilePatch>(grid * grid);
         for (var ty = 0; ty < grid; ty++)
         {
             for (var tx = 0; tx < grid; tx++)
             {
                 var buf = (tx == 4 && ty == 4) ? centerBgra : forest;
-                patches.Add(new ReconTilePatch(500 + tx, 300 + ty, w, h, buf));
+                patches.Add(new ReconTilePatch(baseTileX + tx, baseTileY + ty, w, h, buf));
             }
         }
 
@@ -419,7 +423,7 @@ var tests = new List<(string Name, Action Run)>
             MinConfidence = 48,
             ExcludeKnownObjects = false,
         };
-        var res = SatelliteAnalyzer.AnalyzeTileMosaic(patches, 500, 300, grid, 15, opts);
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic(patches, baseTileX, baseTileY, grid, 15, opts);
         AssertEqual(res.AnalyzedTilesCount, 81, "81 tiles analyzed");
         AssertEqual(res.GridTilesSize, 9, "Grid 9x9");
         AssertEqual(res.ScanZoom, 15, "ScanZoom Z15");

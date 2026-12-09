@@ -410,7 +410,7 @@ public static class SatelliteAnalyzer
 
                 // Active / intact roof & road penalties
                 var uniformRoof = stdDev < 19.5 && rustFrac < 0.04 && vegFrac < 0.06 && perfScore < 0.14 && (brightFrac + concreteFrac) > 0.42;
-                var vividModernRoof = vividFrac > 0.22 && perfScore < 0.20 && vegFrac < 0.10;
+                var vividModernRoof = vividFrac > 0.22 && perfScore < 0.20 && rustFrac < 0.06;
                 var activePenalty = (uniformRoof ? 0.26 : 0.0)
                     + (vividModernRoof ? 0.30 : 0.0)
                     + (isLinearRoad ? 0.24 : 0.0);
