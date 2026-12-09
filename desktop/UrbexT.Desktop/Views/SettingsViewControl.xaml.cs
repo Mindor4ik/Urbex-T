@@ -35,6 +35,7 @@ public partial class SettingsViewControl : UserControl
     public event Action? StateReloaded;
     public event Action? SettingsUpdated;
     public event Action? OpenCommsRequested;
+    public event Action? OpenReconRequested;
 
     public SettingsViewControl()
     {
@@ -108,11 +109,12 @@ public partial class SettingsViewControl : UserControl
 
     public void SelectCategory(int index)
     {
-        _activeCategory = Math.Clamp(index, 0, 3);
+        _activeCategory = Math.Clamp(index, 0, 4);
         PanelDatabases.Visibility = _activeCategory == 0 ? Visibility.Visible : Visibility.Collapsed;
         PanelMapGps.Visibility = _activeCategory == 1 ? Visibility.Visible : Visibility.Collapsed;
         PanelRadioMesh.Visibility = _activeCategory == 2 ? Visibility.Visible : Visibility.Collapsed;
         PanelPdaUi.Visibility = _activeCategory == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PanelExperiments.Visibility = _activeCategory == 4 ? Visibility.Visible : Visibility.Collapsed;
 
         (Button Btn, ShapesPath Icon, int Idx)[] tiles =
         [
@@ -120,6 +122,7 @@ public partial class SettingsViewControl : UserControl
             (CatMapBtn, CatMapIcon, 1),
             (CatRadioBtn, CatRadioIcon, 2),
             (CatPdaBtn, CatPdaIcon, 3),
+            (CatExpBtn, CatExpIcon, 4),
         ];
 
         var activeBg = new SolidColorBrush(Color.FromRgb(0x1A, 0x20, 0x1E));
@@ -154,6 +157,9 @@ public partial class SettingsViewControl : UserControl
                 break;
             case 3:
                 TacticalMotion.AnimateTileCascade([CategoryGridBar, UiScaleCard, UiDisplayParamsCard, UiSettingsCard]);
+                break;
+            case 4:
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, ExpWarningCard, ExpReconCard, ExpDetailsCard]);
                 break;
         }
     }
@@ -202,6 +208,10 @@ public partial class SettingsViewControl : UserControl
         ConfirmDeleteSwitch.SetCheckedSilently(s.ConfirmBeforeDelete);
         LowMemorySwitch.SetCheckedSilently(s.LowMemoryMode);
 
+        ExperimentalReconSwitch.SetCheckedSilently(s.ExperimentalReconEnabled);
+        ShowReconNoticeSwitch.SetCheckedSilently(!s.ExperimentalReconNoticeDismissed);
+        UpdateExperimentUiState(s.ExperimentalReconEnabled);
+
         var scale = Math.Clamp(s.UiScalePercent, 75, 160);
         UiScaleSlider.Value = scale;
         UpdateUiScaleVisuals(scale);
@@ -210,6 +220,17 @@ public partial class SettingsViewControl : UserControl
         RefreshTileStats();
         SelectCategory(_activeCategory);
         _suppress = false;
+    }
+
+    private void UpdateExperimentUiState(bool reconEnabled)
+    {
+        OpenReconFromSettingsBtn.IsEnabled = reconEnabled;
+        ExpReconStatusText.Text = reconEnabled
+            ? "Режим активен: вкладка «Разведка» доступна в левой боковой панели."
+            : "Включите тумблер выше, чтобы активировать режим в левой панели.";
+        ExpReconStatusText.Foreground = new SolidColorBrush(reconEnabled
+            ? Color.FromRgb(0x6D, 0xB3, 0x86)
+            : Color.FromRgb(0x98, 0xA4, 0x9E));
     }
 
     private static int MatchOrNearestOption(int[] allowed, int val) =>
@@ -355,12 +376,16 @@ public partial class SettingsViewControl : UserControl
         s.MaskCoordinatesOnScreen = MaskCoordsSwitch.IsChecked;
         s.ConfirmBeforeDelete = ConfirmDeleteSwitch.IsChecked;
         s.LowMemoryMode = LowMemorySwitch.IsChecked;
+        s.ExperimentalReconEnabled = ExperimentalReconSwitch.IsChecked;
+        s.ExperimentalReconNoticeDismissed = !ShowReconNoticeSwitch.IsChecked;
+        UpdateExperimentUiState(s.ExperimentalReconEnabled);
         s.UiScalePercent = Math.Clamp((int)Math.Round(UiScaleSlider.Value), 75, 160);
         s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         SettingsUpdated?.Invoke();
     }
 
     private void OnOpenCommsClick(object sender, RoutedEventArgs e) => OpenCommsRequested?.Invoke();
+    private void OnOpenReconClick(object sender, RoutedEventArgs e) => OpenReconRequested?.Invoke();
 
     private void OnActivateWorkspaceClick(object sender, RoutedEventArgs e)
     {

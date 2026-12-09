@@ -9,62 +9,81 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Full-Width 4-Tile Category Selector Grid -->
+        <!-- Full-Width 5-Tile Category Selector Grid -->
         <Grid x:Name="CategoryGridBar" Grid.Row="0" Margin="0,0,0,16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="10"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="10"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
             <Button x:Name="CatDbBtn" Grid.Column="0" Style="{StaticResource TacticalButton}" Background="#1A201E" BorderBrush="#5B9D72"
-                    HorizontalContentAlignment="Left" Padding="14,11" Click="OnCategoryTileClick" Tag="0">
+                    HorizontalContentAlignment="Left" Padding="12,10" Click="OnCategoryTileClick" Tag="0">
                 <StackPanel Orientation="Horizontal">
                     <Path x:Name="CatDbIcon" Data="{StaticResource IconDatabaseGeom}" Stroke="#6DB386" StrokeThickness="1.8"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0"/>
                     <StackPanel>
-                        <TextBlock Text="Базы и резервы" FontSize="13" FontWeight="Bold" Foreground="#E6EBE8"/>
-                        <TextBlock Text="Секторы, .urbexdb, сброс" FontSize="11" Foreground="#6B7771"/>
+                        <TextBlock Text="Базы и резервы" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                        <TextBlock Text="Секторы, .urbexdb, сброс" FontSize="10.5" Foreground="#6B7771"/>
                     </StackPanel>
                 </StackPanel>
             </Button>
 
             <Button x:Name="CatMapBtn" Grid.Column="2" Style="{StaticResource TacticalButton}" Background="#131816" BorderBrush="#252E2A"
-                    HorizontalContentAlignment="Left" Padding="14,11" Click="OnCategoryTileClick" Tag="1">
+                    HorizontalContentAlignment="Left" Padding="12,10" Click="OnCategoryTileClick" Tag="1">
                 <StackPanel Orientation="Horizontal">
                     <Path x:Name="CatMapIcon" Data="{StaticResource IconMapGeom}" Stroke="#98A49E" StrokeThickness="1.8"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0"/>
                     <StackPanel>
-                        <TextBlock Text="Карта и GPS" FontSize="13" FontWeight="Bold" Foreground="#E6EBE8"/>
-                        <TextBlock Text="Питание, сетка, HUD, кэш" FontSize="11" Foreground="#6B7771"/>
+                        <TextBlock Text="Карта и GPS" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                        <TextBlock Text="Питание, сетка, HUD, кэш" FontSize="10.5" Foreground="#6B7771"/>
                     </StackPanel>
                 </StackPanel>
             </Button>
 
             <Button x:Name="CatRadioBtn" Grid.Column="4" Style="{StaticResource TacticalButton}" Background="#131816" BorderBrush="#252E2A"
-                    HorizontalContentAlignment="Left" Padding="14,11" Click="OnCategoryTileClick" Tag="2">
+                    HorizontalContentAlignment="Left" Padding="12,10" Click="OnCategoryTileClick" Tag="2">
                 <StackPanel Orientation="Horizontal">
                     <Path x:Name="CatRadioIcon" Data="{StaticResource IconRadioGeom}" Stroke="#98A49E" StrokeThickness="1.8"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0"/>
                     <StackPanel>
-                        <TextBlock Text="Радио и Mesh" FontSize="13" FontWeight="Bold" Foreground="#E6EBE8"/>
-                        <TextBlock Text="Вкладки связи, каналы, протокол" FontSize="11" Foreground="#6B7771"/>
+                        <TextBlock Text="Радио и Mesh" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                        <TextBlock Text="Вкладки связи, каналы, протокол" FontSize="10.5" Foreground="#6B7771"/>
                     </StackPanel>
                 </StackPanel>
             </Button>
 
             <Button x:Name="CatPdaBtn" Grid.Column="6" Style="{StaticResource TacticalButton}" Background="#131816" BorderBrush="#252E2A"
-                    HorizontalContentAlignment="Left" Padding="14,11" Click="OnCategoryTileClick" Tag="3">
+                    HorizontalContentAlignment="Left" Padding="12,10" Click="OnCategoryTileClick" Tag="3">
                 <StackPanel Orientation="Horizontal">
                     <Path x:Name="CatPdaIcon" Data="{StaticResource IconSmartphoneGeom}" Stroke="#98A49E" StrokeThickness="1.8"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0"/>
                     <StackPanel>
-                        <TextBlock Text="PDA, редактор и экран" FontSize="13" FontWeight="Bold" Foreground="#E6EBE8"/>
-                        <TextBlock Text="Режим редактора, масштаб, OPSEC" FontSize="11" Foreground="#6B7771"/>
+                        <TextBlock Text="PDA и экран" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                        <TextBlock Text="Редактор, масштаб, OPSEC" FontSize="10.5" Foreground="#6B7771"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+
+            <Button x:Name="CatExpBtn" Grid.Column="8" Style="{StaticResource TacticalButton}" Background="#131816" BorderBrush="#252E2A"
+                    HorizontalContentAlignment="Left" Padding="12,10" Click="OnCategoryTileClick" Tag="4">
+                <StackPanel Orientation="Horizontal">
+                    <Path x:Name="CatExpIcon" Data="{StaticResource IconFlaskGeom}" Stroke="#98A49E" StrokeThickness="1.8"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Эксперименты" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                            <Border Background="#261E12" BorderBrush="#D39239" BorderThickness="1" CornerRadius="4" Padding="4,0" Margin="6,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="ТЕСТ" FontSize="9" FontWeight="Bold" Foreground="#DF9E43"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="Спутниковая разведка и бета" FontSize="10.5" Foreground="#6B7771"/>
                     </StackPanel>
                 </StackPanel>
             </Button>
@@ -630,6 +649,121 @@
                                 </StackPanel>
                                 <controls:SparkSwitch x:Name="LowMemorySwitch" Grid.Column="1" VerticalAlignment="Center" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
                             </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- Category 4: Experimental Features -->
+        <ScrollViewer x:Name="PanelExperiments" Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+            <Grid ClipToBounds="False">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="0.85*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Top" ClipToBounds="False">
+                    <Border x:Name="ExpWarningCard" Background="#17140F" BorderBrush="#5C4421" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="40" Height="40" CornerRadius="9" Background="#261E12" BorderBrush="#D39239" BorderThickness="1" Margin="0,0,14,0" VerticalAlignment="Top">
+                                <Path Data="{StaticResource IconFlaskGeom}" Stroke="#DF9E43" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock Text="Экспериментальные модули (ПК)" FontSize="15.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                                    <Border Background="#261E12" BorderBrush="#D39239" BorderThickness="1" CornerRadius="5" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="ТЕСТОВЫЙ РЕЖИМ" FontSize="10" FontWeight="Bold" Foreground="#DF9E43"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="Функции этого раздела находятся в активной проверке. Вы можете включать и отключать их в любой момент — сохранённые объекты и файлы .urbexdb останутся в безопасности."
+                                           Foreground="#B9C1BC" FontSize="12" LineHeight="17" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border x:Name="ExpReconCard" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20" ClipToBounds="False">
+                        <StackPanel ClipToBounds="False">
+                            <TextBlock Text="Поиск объектов по спутниковым снимкам" FontSize="16" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                            <Border Background="#111C16" BorderBrush="#5B9D72" BorderThickness="1" CornerRadius="9" Padding="14,12" Margin="0,0,0,10"
+                                    ClipToBounds="False" Cursor="Hand" MouseLeftButtonUp="OnToggleRowClick" Tag="{Binding ElementName=ExperimentalReconSwitch}">
+                                <Grid ClipToBounds="False">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Спутниковая разведка (вкладка «Разведка»)" Foreground="#E6EBE8" FontWeight="Bold" FontSize="13.5"/>
+                                            <Border Background="#261E12" BorderBrush="#D39239" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="BETA" FontSize="9.5" FontWeight="Bold" Foreground="#DF9E43"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="Добавляет в левое меню режим автоматического сканирования спутниковых тайлов и локальных снимков на признаки заброшенных сооружений."
+                                                   Foreground="#98A49E" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <controls:SparkSwitch x:Name="ExperimentalReconSwitch" Grid.Column="1" VerticalAlignment="Center" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,14"
+                                    ClipToBounds="False" Cursor="Hand" MouseLeftButtonUp="OnToggleRowClick" Tag="{Binding ElementName=ShowReconNoticeSwitch}">
+                                <Grid ClipToBounds="False">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="Показывать окно предупреждения при входе в Разведку" Foreground="#E6EBE8" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Напоминает о тестовом статусе функции и позволяет быстро задать параметры OSM / фильтрации" Foreground="#6B7771" FontSize="11.5" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <controls:SparkSwitch x:Name="ShowReconNoticeSwitch" Grid.Column="1" VerticalAlignment="Center" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                                </Grid>
+                            </Border>
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="OpenReconFromSettingsBtn" Content="Перейти в Разведку" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnOpenReconClick"/>
+                                <TextBlock x:Name="ExpReconStatusText" VerticalAlignment="Center" FontSize="12" Foreground="#98A49E"
+                                           Text="Включите тумблер выше, чтобы активировать режим в левой панели."/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <Border x:Name="ExpDetailsCard" Grid.Column="2" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="Как работает спутниковый анализатор" FontSize="15.5" FontWeight="Bold" Margin="0,0,0,10"/>
+
+                        <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="1. Спектральный и текстурный анализ" FontWeight="SemiBold" Foreground="#6DB386" FontSize="12.5"/>
+                                <TextBlock Text="Локальный движок вычисляет индексы коррозии кровли, разрывы перекрытий, прямолинейные кромки и зарастание территории растительностью без отправки данных на сторонние серверы."
+                                           Foreground="#98A49E" FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="2. Снижение ложных срабатываний" FontWeight="SemiBold" Foreground="#DF9E43" FontSize="12.5"/>
+                                <TextBlock Text="Фильтр отсекает однородные современные крыши и сплошные лесные массивы. При включённом OSM-контроле активные школы, жилые дома и ТЦ понижаются в рейтинге."
+                                           Foreground="#98A49E" FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                            <StackPanel>
+                                <TextBlock Text="3. Офлайн-снимки и экспорт в базу" FontWeight="SemiBold" Foreground="#E6EBE8" FontSize="12.5"/>
+                                <TextBlock Text="Можно сканировать как кэшированные тайлы карты (Z16/Z17), так и отдельные файлы PNG/JPG, а подходящих кандидатов сохранять в реестр точек нажатием одной кнопки."
+                                           Foreground="#98A49E" FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
                         </Border>
                     </StackPanel>
                 </Border>

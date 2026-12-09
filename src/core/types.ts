@@ -424,6 +424,8 @@ export interface AppSettings {
   pdaOrientation?: PdaOrientation;
   sidebarCollapseEnabled?: boolean;
   editorEnabled?: boolean;
+  experimentalReconEnabled?: boolean;
+  experimentalReconNoticeDismissed?: boolean;
   radioChannels?: RadioChannelPreset[];
   cloudSync?: CloudSyncConfig;
   offlineSectors: OfflineMapSector[];

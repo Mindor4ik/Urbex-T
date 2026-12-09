@@ -1,0 +1,524 @@
+<UserControl x:Class="UrbexT.Desktop.Views.ReconViewControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:UrbexT.Desktop.Controls"
+             xmlns:services="clr-namespace:UrbexT.Desktop.Services">
+    <Grid Background="#0C0F0E">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="430" MinWidth="380"/>
+            </Grid.ColumnDefinitions>
+
+        <!-- LEFT: Interactive Satellite Scan Map Viewport -->
+        <Grid Grid.Column="0" ClipToBounds="True">
+            <controls:ReconMapCanvas x:Name="ReconCanvas"/>
+
+            <!-- Top-Left Telemetry & Sector Coverage HUD -->
+            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14" MaxWidth="540">
+                <Border x:Name="HudTopCard" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="11,7" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="8" Height="8" CornerRadius="4" Background="#DF9E43" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HudCoordsText" Text="55.75124° N, 37.61842° E" FontFamily="Consolas" FontSize="12" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                        <TextBlock Text="·" Foreground="#6B7771" Margin="8,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HudSectorInfoText" Text="Сектор 5×5 · Z18" FontFamily="Consolas" FontSize="11.5" Foreground="#DF9E43" VerticalAlignment="Center"/>
+                        <TextBlock Text="·" Foreground="#6B7771" Margin="8,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HudCacheStatusText" Text="Кэш: 0/25" FontFamily="Consolas" FontSize="11.5" Foreground="#6DB386" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Legend Pill -->
+                <Border Background="#CC131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,5" Margin="0,7,0,0" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" Fill="#6DB386" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Умеренная аномалия" FontSize="10.5" Foreground="#98A49E" Margin="0,0,10,0"/>
+                        <Ellipse Width="7" Height="7" Fill="#DF9E43" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Разрушение / коррозия" FontSize="10.5" Foreground="#98A49E" Margin="0,0,10,0"/>
+                        <Ellipse Width="7" Height="7" Fill="#DC6860" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Высокая вероятность" FontSize="10.5" Foreground="#98A49E"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Collapsible Location Search Popover -->
+            <Border x:Name="SearchPopoverCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,14,68,0" Width="350" Panel.ZIndex="20"
+                    Background="#F2131816" BorderBrush="#323E39" BorderThickness="1" CornerRadius="12" Padding="12">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="6" Opacity="0.55"/>
+                </Border.Effect>
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Data="{StaticResource IconSearchGeom}" Stroke="#6DB386" StrokeThickness="1.9"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Переход к району сканирования" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                            <TextBlock Text="Город, промзона или координаты" FontSize="10.5" Foreground="#6B7771"/>
+                        </StackPanel>
+                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Width="26" Height="26" Padding="0"
+                                ToolTip="Закрыть поиск" Click="OnCloseSearchClick">
+                            <Path Data="{StaticResource IconCloseGeom}" Stroke="#98A49E" StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Width="12" Height="12" Stretch="Uniform"/>
+                        </Button>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="SearchBox" Style="{StaticResource TacticalTextBox}"
+                                 services:TextBoxHelper.Placeholder="Город, промзона, 57.15, 65.53..."
+                                 TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown"/>
+                        <Button Grid.Column="2" Content="Найти" Style="{StaticResource PrimaryButton}" Click="OnOnlineSearchClick"/>
+                    </Grid>
+                    <ListBox x:Name="SearchResultsList" Visibility="Collapsed" MaxHeight="220" Margin="0,8,0,0"
+                             Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" Padding="3"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             SelectionChanged="OnSearchResultSelected">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="2,2">
+                                    <TextBlock Text="{Binding Title}" Foreground="#E6EBE8" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Subtitle}" Foreground="#6B7771" FontSize="10.5" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+            </Border>
+
+            <!-- Top-Right Map Tool Capsules -->
+            <StackPanel x:Name="MapToolsCard" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14" Panel.ZIndex="20">
+                <Border Width="44" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Margin="0,0,0,8" Padding="3">
+                    <StackPanel>
+                        <Button Width="36" Height="34" Style="{StaticResource TacticalButton}" Background="Transparent" BorderThickness="0" Padding="0"
+                                Click="OnZoomInClick" ToolTip="Приблизить спутник">
+                            <Path Data="{StaticResource IconPlusGeom}" Stroke="#E6EBE8" StrokeThickness="2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                        </Button>
+                        <Border Height="1" Background="#252E2A" Margin="4,2"/>
+                        <Button Width="36" Height="34" Style="{StaticResource TacticalButton}" Background="Transparent" BorderThickness="0" Padding="0"
+                                Click="OnZoomOutClick" ToolTip="Отдалить спутник">
+                            <Path Data="{StaticResource IconMinusGeom}" Stroke="#E6EBE8" StrokeThickness="2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                        </Button>
+                        <Border Height="1" Background="#252E2A" Margin="4,2"/>
+                        <Button Width="36" Height="34" Style="{StaticResource TacticalButton}" Background="Transparent" BorderThickness="0" Padding="0"
+                                Click="OnCenterKnownClick" ToolTip="К ближайшим объектам базы">
+                            <Path Data="{StaticResource IconLocateGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <Button x:Name="SearchToggleBtn" Width="44" Height="38" Style="{StaticResource TacticalButton}"
+                        Background="#E6131816" BorderBrush="#252E2A" Padding="0" Margin="0,0,0,8"
+                        Click="OnToggleSearchClick" ToolTip="Поиск города или координат">
+                    <Path Data="{StaticResource IconSearchGeom}" Stroke="#6DB386" StrokeThickness="1.9"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform"/>
+                </Button>
+
+                <Border Width="44" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="3">
+                    <StackPanel>
+                        <Button x:Name="HeatmapToggleBtn" Width="36" Height="32" Style="{StaticResource FilterPillActiveButton}" Padding="0" Margin="0,0,0,4"
+                                Click="OnToggleHeatmapClick" ToolTip="Показать / скрыть теплокарту аномалий">
+                            <Path x:Name="HeatmapToggleIcon" Data="{StaticResource IconGridGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="KnownToggleBtn" Width="36" Height="32" Style="{StaticResource FilterPillActiveButton}" Padding="0"
+                                Click="OnToggleKnownClick" ToolTip="Показывать известные объекты базы на карте">
+                            <Path x:Name="KnownToggleIcon" Data="{StaticResource IconBuildingGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+        </Grid>
+
+        <!-- RIGHT: Reconnaissance Workbench Sidebar -->
+        <Border Grid.Column="1" Background="#131816" BorderBrush="#252E2A" BorderThickness="1,0,0,0" Padding="14">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- 1. Scanner Parameters & Controls -->
+                <Border x:Name="ControlsCard" Grid.Row="0" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,10">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="34" Height="34" CornerRadius="8" Background="#1D3126" BorderBrush="#5B9D72" BorderThickness="1" Margin="0,0,10,0">
+                                <Path Data="{StaticResource IconRadarScanGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="Спутниковая разведка" FontSize="15" FontWeight="Bold" Foreground="#E6EBE8"/>
+                                <TextBlock Text="Поиск предполагаемых заброшенных объектов" FontSize="11.5" Foreground="#6B7771"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="172"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Профиль анализатора" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="ProfileCombo" Style="{StaticResource TacticalComboBox}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                          SelectionChanged="OnConfigChanged"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Источник снимков" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="TileSourceCombo" Style="{StaticResource TacticalComboBox}" DisplayMemberPath="Label" SelectedValuePath="Id"
+                                          SelectionChanged="OnTileSourceChanged"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Margin="0,0,0,8">
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Сетка сектора (кол-во тайлов)" FontSize="11" Foreground="#98A49E" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="GridTilesHintText" Grid.Column="1" Text="25 тайл." FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#6DB386"/>
+                            </Grid>
+                            <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="2">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="Grid3Btn" Grid.Column="0" Content="3×3" Style="{StaticResource FilterPillButton}" Padding="2,4" FontSize="11" Click="OnGridSizeClick" Tag="3"/>
+                                    <Button x:Name="Grid5Btn" Grid.Column="1" Content="5×5" Style="{StaticResource FilterPillActiveButton}" Padding="2,4" FontSize="11" Click="OnGridSizeClick" Tag="5"/>
+                                    <Button x:Name="Grid7Btn" Grid.Column="2" Content="7×7" Style="{StaticResource FilterPillButton}" Padding="2,4" FontSize="11" Click="OnGridSizeClick" Tag="7"/>
+                                    <Button x:Name="Grid9Btn" Grid.Column="3" Content="9×9" Style="{StaticResource FilterPillButton}" Padding="2,4" FontSize="11" Click="OnGridSizeClick" Tag="9"/>
+                                    <Button x:Name="Grid11Btn" Grid.Column="4" Content="11×11" Style="{StaticResource FilterPillButton}" Padding="2,4" FontSize="11" Click="OnGridSizeClick" Tag="11"/>
+                                    <Button x:Name="Grid15Btn" Grid.Column="5" Content="15×15" Style="{StaticResource FilterPillButton}" Padding="2,4" FontSize="11" Click="OnGridSizeClick" Tag="15"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Margin="0,0,0,9">
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Детализация ИСЗ" FontSize="11" Foreground="#98A49E" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="ZoomGsdHintText" Grid.Column="1" Text="~0.6 м/пикс · макс. качество" FontFamily="Consolas" FontSize="11" Foreground="#6DB386"/>
+                            </Grid>
+                            <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="2">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="Zoom16Btn" Grid.Column="0" Content="Z16 Охват" Style="{StaticResource FilterPillButton}" Padding="4,4" FontSize="11" Click="OnScanZoomClick" Tag="16"/>
+                                    <Button x:Name="Zoom17Btn" Grid.Column="1" Content="Z17 Выс." Style="{StaticResource FilterPillButton}" Padding="4,4" FontSize="11" Click="OnScanZoomClick" Tag="17"/>
+                                    <Button x:Name="Zoom18Btn" Grid.Column="2" Content="Z18 Макс." Style="{StaticResource FilterPillActiveButton}" Padding="4,4" FontSize="11" Click="OnScanZoomClick" Tag="18"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Порог чувствительности" FontSize="11.5" Foreground="#98A49E" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="ThresholdValueText" Grid.Column="1" Text="56%" FontFamily="Consolas" FontSize="12" FontWeight="Bold" Foreground="#6DB386"/>
+                        </Grid>
+                        <Slider x:Name="ThresholdSlider" Style="{StaticResource TacticalSlider}" Minimum="35" Maximum="85" Value="56"
+                                TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,8" ValueChanged="OnThresholdChanged"/>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="Перекрёстная проверка OSM (онлайн)" FontSize="12" Foreground="#E6EBE8"/>
+                                <TextBlock Text="Отмечает brownfield / ruins и снижает шум жилых зон" FontSize="10.5" Foreground="#6B7771" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <controls:SparkSwitch x:Name="OsmCheckSwitch" Grid.Column="1" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="Исключать объекты из базы (75 м)" FontSize="12" Foreground="#E6EBE8"/>
+                                <TextBlock Text="Не дублировать уже нанесённые точки" FontSize="10.5" Foreground="#6B7771" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <controls:SparkSwitch x:Name="ExcludeKnownSwitch" Grid.Column="1" IsChecked="True" VerticalAlignment="Center"
+                                                  Checked="OnConfigSwitchChanged" Unchecked="OnConfigSwitchChanged"/>
+                        </Grid>
+
+                        <CheckBox x:Name="PreviewScannedZonesCheck" IsChecked="True" Margin="0,0,0,6"
+                                  Checked="OnPreviewZonesChanged" Unchecked="OnPreviewZonesChanged">
+                            <TextBlock Text="Предпросмотр отсканированных зон на карте" FontSize="11.5" Foreground="#E6EBE8" MaxWidth="345" TextTrimming="CharacterEllipsis"/>
+                        </CheckBox>
+
+                        <CheckBox x:Name="ForceFreshTilesCheck" IsChecked="True" Margin="0,0,0,10"
+                                  Checked="OnFreshModeChanged" Unchecked="OnFreshModeChanged">
+                            <TextBlock Text="Всегда подгружать актуальные снимки с сервера" FontSize="11.5" Foreground="#E6EBE8" MaxWidth="345" TextTrimming="CharacterEllipsis"/>
+                        </CheckBox>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ScanSectorBtn" Grid.Column="0" Content="Запустить скан сектора" Style="{StaticResource PrimaryButton}" Click="OnStartSectorScanClick"/>
+                            <Button x:Name="ScanFileBtn" Grid.Column="2" Content="Файл" Style="{StaticResource TacticalButton}" Padding="10,7"
+                                    ToolTip="Проанализировать локальный снимок PNG/JPG" Click="OnScanFileClick"/>
+                            <Button x:Name="ClearScanBtn" Grid.Column="4" Style="{StaticResource TacticalButton}" Width="34" Padding="0"
+                                    ToolTip="Очистить результаты" Click="OnClearScanClick">
+                                <Path Data="{StaticResource IconRotateCcwGeom}" Stroke="#98A49E" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="14" Height="14" Stretch="Uniform"/>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. Summary Banner -->
+                <Border x:Name="SummaryCard" Grid.Row="1" Background="#1A201E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
+                    <TextBlock x:Name="SummaryText" Text="Наведите рамку на промзону или лесной массив и запустите скан."
+                               FontSize="11.5" Foreground="#98A49E" TextWrapping="Wrap"/>
+                </Border>
+
+                <!-- 3. Candidate List -->
+                <Grid Grid.Row="2">
+                    <ListBox x:Name="CandidatesList" Background="Transparent" BorderThickness="0" Padding="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             SelectionChanged="OnCandidateSelected">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Margin" Value="0,0,0,6"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="CardBd" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="9" Padding="8" Cursor="Hand">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="CardBd" Property="Background" Value="#1A201E"/>
+                                                    <Setter TargetName="CardBd" Property="BorderBrush" Value="#323E39"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="CardBd" Property="Background" Value="#1B2821"/>
+                                                    <Setter TargetName="CardBd" Property="BorderBrush" Value="#5B9D72"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="58"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="58" Height="58" CornerRadius="7" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" ClipToBounds="True">
+                                        <Grid>
+                                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="3" Background="#D90C0F0E" CornerRadius="4" Padding="4,1">
+                                                <TextBlock Text="{Binding IndexLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#E6EBE8"/>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="#E6EBE8" TextTrimming="CharacterEllipsis"/>
+                                            <Border Grid.Column="1" Background="#131816" BorderBrush="{Binding ConfidenceBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="6,0,0,0">
+                                                <TextBlock Text="{Binding ConfidenceLabel}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{Binding ConfidenceBrush}"/>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#98A49E" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding PrimaryReason}" FontSize="10.5" Foreground="#6DB386" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <Border x:Name="EmptyStateCard" Visibility="Visible" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="18">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="{StaticResource IconRadarScanGeom}" Stroke="#323E39" StrokeThickness="1.6"
+                                  Width="36" Height="36" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBlock Text="Кандидаты не сканировались" FontSize="13" FontWeight="SemiBold" Foreground="#98A49E" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Наведите спутниковую рамку на сектор и нажмите «Запустить скан сектора»"
+                                       FontSize="11.5" Foreground="#6B7771" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="260" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 4. Selected Candidate Detail Inspector -->
+                <Border x:Name="InspectorCard" Grid.Row="3" Visibility="Collapsed" Background="#0C0F0E" BorderBrush="#323E39" BorderThickness="1" CornerRadius="10" Padding="11" Margin="0,10,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="108"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Height="94" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" ClipToBounds="True" Cursor="Hand"
+                                    MouseLeftButtonUp="OnSelectedCropClick" ToolTip="Открыть фрагмент снимка с зумом">
+                                <Grid>
+                                    <Image x:Name="SelectedCropImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Background="#CC131816" CornerRadius="4" Padding="4">
+                                        <Path Data="{StaticResource IconMaximizeGeom}" Stroke="#6DB386" StrokeThickness="1.8" Width="10" Height="10" Stretch="Uniform"/>
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="SelTitleText" FontSize="13" FontWeight="Bold" Foreground="#E6EBE8" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="SelCoordsText" FontFamily="Consolas" FontSize="11" Foreground="#6DB386" Margin="0,3,0,0"/>
+                                <TextBlock x:Name="SelSizeText" FontSize="11" Foreground="#98A49E" Margin="0,2,0,4"/>
+
+                                <!-- Signal mini bars -->
+                                <Grid Margin="0,2,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Контуры" FontSize="10" Foreground="#6B7771" VerticalAlignment="Center"/>
+                                    <ProgressBar x:Name="BarEdges" Grid.Column="1" Height="5" Maximum="100" Background="#1A201E" Foreground="#5B9D72" BorderThickness="0"/>
+                                </Grid>
+                                <Grid Margin="0,1,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Коррозия" FontSize="10" Foreground="#6B7771" VerticalAlignment="Center"/>
+                                    <ProgressBar x:Name="BarRust" Grid.Column="1" Height="5" Maximum="100" Background="#1A201E" Foreground="#DF9E43" BorderThickness="0"/>
+                                </Grid>
+                                <Grid Margin="0,1,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Зарастание" FontSize="10" Foreground="#6B7771" VerticalAlignment="Center"/>
+                                    <ProgressBar x:Name="BarOvergrowth" Grid.Column="1" Height="5" Maximum="100" Background="#1A201E" Foreground="#84CC16" BorderThickness="0"/>
+                                </Grid>
+                                <Grid Margin="0,1,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Разрушения" FontSize="10" Foreground="#6B7771" VerticalAlignment="Center"/>
+                                    <ProgressBar x:Name="BarDecay" Grid.Column="1" Height="5" Maximum="100" Background="#1A201E" Foreground="#DC6860" BorderThickness="0"/>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="SelReasonsText" FontSize="11" Foreground="#98A49E" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="AddToBaseBtn" Grid.Column="0" Content="+ В базу точкой" Style="{StaticResource PrimaryButton}" Click="OnAddToBaseClick"/>
+                            <Button Grid.Column="2" Content="На карту" Style="{StaticResource TacticalButton}" Click="OnShowOnMapClick"/>
+                            <Button Grid.Column="4" Content="Скрыть" Style="{StaticResource DangerButton}" Click="OnDismissCandidateClick"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+        </Grid>
+
+        <!-- BOTTOM: Persistent Scan Status & Progress Telemetry Bar -->
+        <Border x:Name="BottomScanStatusBar" Grid.Row="1" Background="#101513" BorderBrush="#252E2A" BorderThickness="0,1,0,0" Padding="14,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Status LED + Primary Status Text -->
+                <Border x:Name="BottomStatusDot" Grid.Column="0" Width="8" Height="8" CornerRadius="4" Background="#6DB386" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                <TextBlock x:Name="BottomStatusText" Grid.Column="1" Text="Готов · Сектор 5×5 (25 тайл.) · Z18 (макс. качество)"
+                           FontFamily="Consolas" FontSize="11.5" Foreground="#E6EBE8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                <!-- Live Scan Progress Track + Stop Button -->
+                <StackPanel x:Name="BottomProgressPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="12,0,0,0">
+                    <Border x:Name="BottomProgressTrack" Width="180" Height="6" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="3" ClipToBounds="True" VerticalAlignment="Center">
+                        <Border x:Name="BottomProgressFill" HorizontalAlignment="Left" Width="12" Background="#DF9E43" CornerRadius="3"/>
+                    </Border>
+                    <TextBlock x:Name="BottomProgressPctText" Text="0%" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#DF9E43" Margin="8,0,10,0" VerticalAlignment="Center"/>
+                    <Button x:Name="BottomCancelBtn" Content="Стоп" Style="{StaticResource DangerButton}" Padding="10,3" FontSize="11" VerticalAlignment="Center" Click="OnCancelScanClick"/>
+                </StackPanel>
+
+                <!-- Scanned Zones History Pill -->
+                <Border Grid.Column="3" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="6" Height="6" Fill="#38BDF8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="ScannedZonesCountText" Text="Зоны: 0" FontFamily="Consolas" FontSize="11" Foreground="#98A49E" VerticalAlignment="Center"/>
+                        <Button x:Name="ClearZonesHistoryBtn" Content="Сброс" Style="{StaticResource GhostButton}" Padding="5,1" Margin="6,0,0,0"
+                                FontSize="10.5" Foreground="#98A49E" Visibility="Collapsed" Click="OnClearScannedZonesClick"
+                                ToolTip="Очистить историю отсканированных зон на карте"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Tile Cache Status -->
+                <TextBlock x:Name="BottomCacheMetricText" Grid.Column="4" Text="Кэш ИСЗ: 0/25" FontFamily="Consolas" FontSize="11" Foreground="#6DB386"
+                           VerticalAlignment="Center" Margin="12,0,0,0"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

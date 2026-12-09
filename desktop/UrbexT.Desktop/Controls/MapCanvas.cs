@@ -68,6 +68,7 @@ public sealed class MapCanvas : FrameworkElement
         ClipToBounds = true;
         Focusable = true;
         Cursor = Cursors.Hand;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         Unloaded += (_, _) => StopGlide();
     }
 

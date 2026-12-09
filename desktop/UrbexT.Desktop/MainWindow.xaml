@@ -91,6 +91,21 @@
                         </Grid>
                     </Button>
 
+                    <Button x:Name="NavReconBtn" ToolTip="Спутниковая разведка (поиск заброшек)" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="recon">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Path x:Name="NavReconIcon" Data="{StaticResource IconRadarScanGeom}" Stroke="#6B7771" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="NavReconLabel" Grid.Column="1" Text="РАЗВЕДКА" Margin="9,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Visibility="Collapsed"/>
+                            <TextBlock x:Name="NavReconSub" Grid.Column="2" Text="Спутник" FontSize="11" Foreground="#6B7771" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        </Grid>
+                    </Button>
+
                     <Button x:Name="NavObjectsBtn" ToolTip="Объекты" Style="{StaticResource NavButton}" Margin="0,0,0,4" Click="OnNavClick" Tag="objects">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -214,6 +229,7 @@
         <!-- Active Module Host -->
         <Grid Grid.Column="1" Background="#0C0F0E" ClipToBounds="True">
             <views:MapViewControl x:Name="MapView" Visibility="Visible"/>
+            <views:ReconViewControl x:Name="ReconView" Visibility="Collapsed"/>
             <views:ObjectsViewControl x:Name="ObjectsView" Visibility="Collapsed"/>
             <views:BaseViewControl x:Name="BaseView" Visibility="Collapsed"/>
             <views:ArchiveViewControl x:Name="ArchiveView" Visibility="Collapsed"/>

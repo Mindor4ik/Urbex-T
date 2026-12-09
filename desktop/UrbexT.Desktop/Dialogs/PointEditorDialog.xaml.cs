@@ -48,7 +48,8 @@ public partial class PointEditorDialog : Window
         UrbexObject? existing = null,
         double? initialLat = null,
         double? initialLon = null,
-        int uiScalePercent = 100)
+        int uiScalePercent = 100,
+        bool isNewFromTemplate = false)
     {
         InitializeComponent();
         WindowThemeHelper.ApplyDarkTitleBar(this);
@@ -60,13 +61,13 @@ public partial class PointEditorDialog : Window
 
         _mapCenterLat = mapCenterLat;
         _mapCenterLon = mapCenterLon;
-        _existing = existing;
+        _existing = isNewFromTemplate ? null : existing;
         _authorNodeId = authorNodeId;
         _uiScalePercent = uiScalePercent;
         ZoneRadiusBox.Text = defaultZoneRadiusM.ToString(CultureInfo.InvariantCulture);
 
         PopulateDropdowns();
-        LoadInitialValues(existing, initialLat ?? mapCenterLat, initialLon ?? mapCenterLon);
+        LoadInitialValues(existing, initialLat ?? mapCenterLat, initialLon ?? mapCenterLon, isNewFromTemplate);
         Loaded += (_, _) => TacticalMotion.AnimateCardShow(DialogRootGrid, offsetY: 10);
     }
 
@@ -119,7 +120,7 @@ public partial class PointEditorDialog : Window
         ZonePatternBox.SelectedValuePath = nameof(SelectItem.Id);
     }
 
-    private void LoadInitialValues(UrbexObject? obj, double lat, double lon)
+    private void LoadInitialValues(UrbexObject? obj, double lat, double lon, bool isNewFromTemplate = false)
     {
         if (obj is null)
         {
@@ -141,7 +142,9 @@ public partial class PointEditorDialog : Window
             return;
         }
 
-        HeaderTitle.Text = $"Редактирование: {obj.Title}";
+        HeaderTitle.Text = isNewFromTemplate
+            ? $"Новая точка (разведка ИСЗ): {obj.Title}"
+            : $"Редактирование: {obj.Title}";
         TitleBox.Text = obj.Title;
         CategoryBox.SelectedValue = obj.Category;
         SubtypeBox.Text = obj.Subtype ?? string.Empty;

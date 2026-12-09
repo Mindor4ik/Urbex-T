@@ -3,6 +3,7 @@ using UrbexT.Core.Data;
 using UrbexT.Core.Geo;
 using UrbexT.Core.Models;
 using UrbexT.Core.Radio;
+using UrbexT.Core.Recon;
 using UrbexT.Core.Search;
 using UrbexT.Core.Storage;
 
@@ -171,6 +172,319 @@ var tests = new List<(string Name, Action Run)>
         {
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true);
         }
+    }),
+
+    ("SatelliteAnalyzer: detects abandoned rusted/overgrown factory over forest & uniform roof", () =>
+    {
+        const int w = 256, h = 256;
+        var bgra = new byte[w * h * 4];
+        var rng = new Random(42);
+
+        // Fill background with dense forest canopy
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = (y * w + x) * 4;
+                var n = rng.Next(-6, 7);
+                bgra[i] = (byte)Math.Clamp(40 + n, 0, 255);     // B
+                bgra[i + 1] = (byte)Math.Clamp(98 + n, 0, 255); // G
+                bgra[i + 2] = (byte)Math.Clamp(38 + n, 0, 255); // R
+                bgra[i + 3] = 255;
+            }
+        }
+
+        // Draw a clean active uniform warehouse roof at top-left (16..80, 16..64)
+        for (var y = 16; y < 64; y++)
+        {
+            for (var x = 16; x < 80; x++)
+            {
+                var i = (y * w + x) * 4;
+                bgra[i] = 192; bgra[i + 1] = 194; bgra[i + 2] = 196;
+            }
+        }
+
+        // Draw an abandoned dilapidated factory at bottom-right (136..232, 136..216):
+        // rusted metal, broken dark roof voids, weathered concrete beams, and encroaching scrub
+        for (var y = 136; y < 216; y++)
+        {
+            for (var x = 136; x < 232; x++)
+            {
+                var i = (y * w + x) * 4;
+                var cellPattern = ((x / 8) + (y / 8)) % 4;
+                byte r, g, b;
+                if (cellPattern == 0) { r = 152; g = 74; b = 46; }       // rust roof
+                else if (cellPattern == 1) { r = 28; g = 30; b = 29; }   // collapsed dark bay
+                else if (cellPattern == 2) { r = 150; g = 148; b = 140; } // weathered concrete
+                else { r = 46; g = 114; b = 44; }                        // encroaching vegetation
+
+                bgra[i] = b; bgra[i + 1] = g; bgra[i + 2] = r;
+            }
+        }
+
+        var patch = new ReconTilePatch(100, 200, w, h, bgra);
+        var opts = new ReconScanOptions
+        {
+            Profile = "all",
+            ScanZoom = 16,
+            GridTilesSize = 1,
+            MinConfidence = 48,
+            ExcludeKnownObjects = false,
+        };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([patch], 100, 200, 1, 16, opts);
+        AssertTrue(res.Candidates.Count >= 1, $"Expected >=1 candidate, got {res.Candidates.Count}");
+
+        var top = res.Candidates[0];
+        // Top candidate center should be inside the abandoned factory region (bottom-right quadrant)
+        AssertTrue(top.CropX >= 60 && top.CropY >= 60, $"Top candidate should target factory, crop=({top.CropX},{top.CropY})");
+        AssertTrue(top.SignalRust > 0.15 && top.SignalDecay > 0.30, $"Expected rust & decay signals, rust={top.SignalRust}, decay={top.SignalDecay}");
+        AssertEqual(top.Polygon.Count, 4, "Candidate polygon");
+
+        var tpl = SatelliteAnalyzer.CandidateToTemplateObject(top, "!a48f20c1", "data:image/png;base64,AAA");
+        AssertEqual(tpl.Status, "unverified", "Template status");
+        AssertTrue(tpl.PhotoUrl == "data:image/png;base64,AAA", "Template photo attached");
+
+        // Exclusion within 75m suppresses known site
+        var known = new List<UrbexObject> { new() { Id = "k1", Lat = top.Lat, Lon = top.Lon } };
+        opts.ExcludeKnownObjects = true;
+        var resExcluded = SatelliteAnalyzer.AnalyzeTileMosaic([patch], 100, 200, 1, 16, opts, known);
+        AssertTrue(!resExcluded.Candidates.Any(c => GeoMath.HaversineDistanceM(c.Lat, c.Lon, top.Lat, top.Lon) < 75), "Known exclusion");
+    }),
+
+    ("SatelliteAnalyzer: OSM Overpass parsing & confidence cross-check", () =>
+    {
+        var q = SatelliteAnalyzer.BuildOverpassQuery(57.10, 65.50, 57.15, 65.58);
+        AssertTrue(q.Contains("brownfield") && q.Contains("abandoned"), "Overpass query");
+
+        var json = """
+        {
+          "elements": [
+            { "type": "way", "id": 1, "center": { "lat": 57.1200, "lon": 65.5400 }, "tags": { "name": "Старый кирпичный завод", "landuse": "brownfield", "abandoned": "yes" } },
+            { "type": "way", "id": 2, "center": { "lat": 57.1300, "lon": 65.5500 }, "tags": { "name": "Школа №5", "building": "school" } }
+          ]
+        }
+        """;
+        var hints = SatelliteAnalyzer.ParseOverpassJson(json);
+        AssertEqual(hints.Count, 2, "Parsed OSM hints");
+        AssertTrue(hints[0].IsAbandonedOrRuins && !hints[1].IsAbandonedOrRuins && hints[1].IsActiveCivicOrResidential, "OSM classification");
+
+        var cands = new List<ReconCandidate>
+        {
+            new() { Id = "c1", Lat = 57.1201, Lon = 65.5401, ConfidencePercent = 62 },
+            new() { Id = "c2", Lat = 57.1300, Lon = 65.5501, ConfidencePercent = 62 },
+        };
+        SatelliteAnalyzer.ApplyOsmCrossCheck(cands, hints);
+        AssertEqual(cands[0].ConfidencePercent, 80, "Abandoned OSM boost +18");
+        AssertTrue(cands[0].OsmBoosted, "OsmBoosted flag");
+        AssertEqual(cands[1].ConfidencePercent, 44, "Active school OSM penalty -18");
+    }),
+
+    ("AppSettings: experimental recon flags default false and roundtrip .urbexdb", () =>
+    {
+        var seed = SeedData.CreateSeedPayload(1000);
+        AssertTrue(!seed.Settings.ExperimentalReconEnabled, "ExperimentalReconEnabled default false");
+        AssertTrue(!seed.Settings.ExperimentalReconNoticeDismissed, "ExperimentalReconNoticeDismissed default false");
+
+        seed.Settings.ExperimentalReconEnabled = true;
+        seed.Settings.ExperimentalReconNoticeDismissed = true;
+        var json = UrbexDbCodec.SerializeUrbexDb(seed, "!a48f20c1", 2000);
+        var parsed = UrbexDbCodec.ParseAndVerify(json);
+        AssertTrue(parsed.Ok && parsed.Bundle is not null, "Roundtrip parse");
+        AssertTrue(parsed.Bundle!.Payload.Settings.ExperimentalReconEnabled, "ExperimentalReconEnabled persisted");
+        AssertTrue(parsed.Bundle.Payload.Settings.ExperimentalReconNoticeDismissed, "ExperimentalReconNoticeDismissed persisted");
+    }),
+
+    ("SatelliteAnalyzer: rejects vivid modern blue roof and straight road vs ruins", () =>
+    {
+        const int w = 256, h = 256;
+        var bgra = new byte[w * h * 4];
+        var rng = new Random(99);
+
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = (y * w + x) * 4;
+                var n = rng.Next(-5, 6);
+                bgra[i] = (byte)Math.Clamp(42 + n, 0, 255);
+                bgra[i + 1] = (byte)Math.Clamp(96 + n, 0, 255);
+                bgra[i + 2] = (byte)Math.Clamp(39 + n, 0, 255);
+                bgra[i + 3] = 255;
+            }
+        }
+
+        // Straight asphalt highway near top (y = 24..42)
+        for (var y = 24; y < 42; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = (y * w + x) * 4;
+                var isEdgeLine = y == 24 || y == 41;
+                bgra[i] = isEdgeLine ? (byte)170 : (byte)76;
+                bgra[i + 1] = isEdgeLine ? (byte)172 : (byte)76;
+                bgra[i + 2] = isEdgeLine ? (byte)174 : (byte)78;
+            }
+        }
+
+        // Vivid synthetic blue modern warehouse roof (x=24..88, y=72..120)
+        for (var y = 72; y < 120; y++)
+        {
+            for (var x = 24; x < 88; x++)
+            {
+                var i = (y * w + x) * 4;
+                bgra[i] = 216; bgra[i + 1] = 112; bgra[i + 2] = 28;
+            }
+        }
+
+        // Ruined rusty factory in bottom-right (x=140..228, y=140..220)
+        for (var y = 140; y < 220; y++)
+        {
+            for (var x = 140; x < 228; x++)
+            {
+                var i = (y * w + x) * 4;
+                var pat = ((x / 6) + (y / 6)) % 4;
+                if (pat == 0) { bgra[i] = 44; bgra[i + 1] = 74; bgra[i + 2] = 154; }       // rust
+                else if (pat == 1) { bgra[i] = 26; bgra[i + 1] = 28; bgra[i + 2] = 28; }  // dark void
+                else if (pat == 2) { bgra[i] = 142; bgra[i + 1] = 150; bgra[i + 2] = 152; } // concrete
+                else { bgra[i] = 44; bgra[i + 1] = 112; bgra[i + 2] = 42; }               // scrub
+            }
+        }
+
+        var patch = new ReconTilePatch(100, 200, w, h, bgra);
+        var opts = new ReconScanOptions
+        {
+            Profile = "all",
+            ScanZoom = 16,
+            GridTilesSize = 1,
+            MinConfidence = 48,
+            ExcludeKnownObjects = false,
+        };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([patch], 100, 200, 1, 16, opts);
+        AssertTrue(res.Candidates.Count >= 1, $"Expected >=1 candidate, got {res.Candidates.Count}");
+        var top = res.Candidates[0];
+        AssertTrue(top.CropX >= 70 && top.CropY >= 70, $"Top detection should target bottom-right ruins, crop=({top.CropX},{top.CropY})");
+        var blueLat = GeoMath.TileYToLat(200 + 96.0 / 256.0, 16);
+        var blueLon = GeoMath.TileXToLon(100 + 56.0 / 256.0, 16);
+        AssertTrue(!res.Candidates.Any(c => GeoMath.HaversineDistanceM(c.Lat, c.Lon, blueLat, blueLon) < 40),
+            "Vivid modern blue roof should not be flagged as abandoned");
+    }),
+
+    ("SatelliteAnalyzer: handles Z15 large 9x9 tile mosaic & courtyard bridge", () =>
+    {
+        const int w = 256, h = 256;
+        const int grid = 9;
+        var forest = new byte[w * h * 4];
+        for (var i = 0; i < w * h; i++)
+        {
+            var bi = i * 4;
+            forest[bi] = 40; forest[bi + 1] = 95; forest[bi + 2] = 38; forest[bi + 3] = 255;
+        }
+
+        var centerBgra = (byte[])forest.Clone();
+        for (var y = 64; y < 192; y++)
+        {
+            for (var x = 64; x < 192; x++)
+            {
+                var bi = (y * w + x) * 4;
+                if (x >= 120 && x < 136)
+                {
+                    // Shadowed narrow courtyard separating two ruined wings
+                    centerBgra[bi] = 34; centerBgra[bi + 1] = 40; centerBgra[bi + 2] = 38;
+                }
+                else
+                {
+                    var pat = ((x / 6) + (y / 6)) % 3;
+                    if (pat == 0) { centerBgra[bi] = 45; centerBgra[bi + 1] = 75; centerBgra[bi + 2] = 152; }
+                    else if (pat == 1) { centerBgra[bi] = 26; centerBgra[bi + 1] = 27; centerBgra[bi + 2] = 27; }
+                    else { centerBgra[bi] = 148; centerBgra[bi + 1] = 152; centerBgra[bi + 2] = 154; }
+                }
+            }
+        }
+
+        var patches = new List<ReconTilePatch>(grid * grid);
+        for (var ty = 0; ty < grid; ty++)
+        {
+            for (var tx = 0; tx < grid; tx++)
+            {
+                var buf = (tx == 4 && ty == 4) ? centerBgra : forest;
+                patches.Add(new ReconTilePatch(500 + tx, 300 + ty, w, h, buf));
+            }
+        }
+
+        var opts = new ReconScanOptions
+        {
+            Profile = "all",
+            ScanZoom = 15,
+            GridTilesSize = grid,
+            MinConfidence = 48,
+            ExcludeKnownObjects = false,
+        };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic(patches, 500, 300, grid, 15, opts);
+        AssertEqual(res.AnalyzedTilesCount, 81, "81 tiles analyzed");
+        AssertEqual(res.GridTilesSize, 9, "Grid 9x9");
+        AssertEqual(res.ScanZoom, 15, "ScanZoom Z15");
+        AssertTrue(res.CoverageWidthM > 3500, $"Wide Z15 coverage expected, got {res.CoverageWidthM}");
+        AssertTrue(res.Candidates.Count >= 1, $"Expected ruin candidate in 9x9 Z15 sector, got {res.Candidates.Count}");
+    }),
+
+    ("SatelliteAnalyzer: detects Esri placeholder tiles & extracts crisp Z17->Z18 quadrants", () =>
+    {
+        var defaultOpts = new ReconScanOptions();
+        AssertEqual(defaultOpts.ScanZoom, 18, "Default ScanZoom is max quality Z18");
+
+        // Flat bright grey placeholder tile ("Map data not yet available")
+        var placeholder = new byte[256 * 256 * 4];
+        for (var i = 0; i < 256 * 256; i++)
+        {
+            var bi = i * 4;
+            placeholder[bi] = 204; placeholder[bi + 1] = 204; placeholder[bi + 2] = 204; placeholder[bi + 3] = 255;
+        }
+        // Small centered text pixels
+        for (var y = 120; y < 136; y++)
+        {
+            for (var x = 80; x < 176; x++)
+            {
+                var bi = (y * 256 + x) * 4;
+                placeholder[bi] = 120; placeholder[bi + 1] = 120; placeholder[bi + 2] = 120;
+            }
+        }
+        AssertTrue(SatelliteAnalyzer.IsPlaceholderTileBgra(placeholder, 256, 256), "Uniform grey watermark tile detected as placeholder");
+
+        // Build Z17 parent tile with distinct bottom-right quadrant color (subX=1, subY=1)
+        var parent = new byte[256 * 256 * 4];
+        for (var y = 0; y < 256; y++)
+        {
+            for (var x = 0; x < 256; x++)
+            {
+                var bi = (y * 256 + x) * 4;
+                var inBr = x >= 128 && y >= 128;
+                parent[bi] = inBr ? (byte)45 : (byte)40;
+                parent[bi + 1] = inBr ? (byte)80 : (byte)95;
+                parent[bi + 2] = inBr ? (byte)165 : (byte)38;
+                parent[bi + 3] = 255;
+            }
+        }
+        AssertTrue(!SatelliteAnalyzer.IsPlaceholderTileBgra(parent, 256, 256), "Real multi-quadrant tile not flagged as placeholder");
+
+        var subBr = SatelliteAnalyzer.ExtractSubTileUpscaledBgra(parent, 256, 256, 1, 1, 1);
+        AssertEqual(subBr.Length, 256 * 256 * 4, "Upscaled tile size 256x256 BGRA");
+        // Center of extracted bottom-right tile should retain exact rust-red pixel values
+        var centerIdx = (128 * 256 + 128) * 4;
+        AssertTrue(subBr[centerIdx + 2] >= 160 && subBr[centerIdx + 1] <= 85, "Upscaled quadrant matches BR pixel color");
+    }),
+
+    ("SatelliteAnalyzer: builds fresh Google & ArcGIS tile URLs and defaults", () =>
+    {
+        var opts = new ReconScanOptions();
+        AssertEqual(opts.SatelliteSource, "google", "Default source google");
+        AssertTrue(opts.PreferFreshImagery, "PreferFreshImagery default true");
+        AssertEqual(SatelliteAnalyzer.SatelliteSources.Count, 2, "SatelliteSources count");
+
+        var gUrl = SatelliteAnalyzer.BuildSatelliteTileUrl("google", 18, 178543, 81920);
+        AssertTrue(gUrl.Contains(".google.com/vt/lyrs=s") && gUrl.Contains("z=18"), gUrl);
+
+        var aUrl = SatelliteAnalyzer.BuildSatelliteTileUrl("arcgis", 18, 178543, 81920);
+        AssertTrue(aUrl.Contains("arcgisonline.com") && aUrl.Contains("/tile/18/81920/178543"), aUrl);
     }),
 };
 

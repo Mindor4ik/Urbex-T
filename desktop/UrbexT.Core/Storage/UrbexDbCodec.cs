@@ -620,6 +620,8 @@ public static class UrbexDbCodec
             OfflineSectors = offlineSectors,
             UiScalePercent = uiScale,
             SidebarCollapseEnabled = GetBool(el, "sidebarCollapseEnabled") ?? fallback.SidebarCollapseEnabled,
+            ExperimentalReconEnabled = GetBool(el, "experimentalReconEnabled") ?? fallback.ExperimentalReconEnabled,
+            ExperimentalReconNoticeDismissed = GetBool(el, "experimentalReconNoticeDismissed") ?? fallback.ExperimentalReconNoticeDismissed,
             UpdatedAt = GetLong(el, "updatedAt") ?? now,
         };
     }

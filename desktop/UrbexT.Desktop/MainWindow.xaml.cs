@@ -17,12 +17,13 @@ public partial class MainWindow : Window
     private static readonly Dictionary<string, int> ModuleRank = new(StringComparer.Ordinal)
     {
         ["map"] = 0,
-        ["objects"] = 1,
-        ["comms"] = 2,
-        ["base"] = 3,
-        ["archive"] = 4,
-        ["profile"] = 5,
-        ["settings"] = 6,
+        ["recon"] = 1,
+        ["objects"] = 2,
+        ["comms"] = 3,
+        ["base"] = 4,
+        ["archive"] = 5,
+        ["profile"] = 6,
+        ["settings"] = 7,
     };
 
     private static readonly Color NavActiveBg = Color.FromRgb(0x1A, 0x20, 0x1E);
@@ -41,6 +42,10 @@ public partial class MainWindow : Window
     private bool _isRailHovered;
     private bool _isRailPinned;
     private bool? _lastSidebarCollapseSetting;
+    private bool _reconCameraSynced;
+    private bool _reconNoticeShownInSession;
+    private bool _lastReconNoticeDismissed;
+    private bool _lastReconEnabled;
 
     public MainWindow()
     {
@@ -50,6 +55,7 @@ public partial class MainWindow : Window
         _store.Initialize();
         _tiles = new TileCacheService(_store.TilesDirectory);
         MapView.AttachTileService(_tiles);
+        ReconView.AttachTileService(_tiles);
 
         WireEvents();
         RefreshAllViews();
@@ -82,6 +88,13 @@ public partial class MainWindow : Window
         MapView.CreatePointAtRequested += (lat, lon) => OpenCreateObjectDialog(lat, lon);
         MapView.SettingsChanged += SaveAndRefresh;
 
+        ReconView.AddCandidateToDatabaseRequested += OpenCreateFromTemplateDialog;
+        ReconView.ShowOnMapRequested += (lat, lon, zoom) =>
+        {
+            SwitchTab("map");
+            MapView.FocusCoordinates(lat, lon, zoom);
+        };
+
         ObjectsView.ShowOnMapRequested += obj =>
         {
             SwitchTab("map");
@@ -104,6 +117,7 @@ public partial class MainWindow : Window
         SettingsView.SettingsUpdated += SaveAndRefresh;
         SettingsView.StateReloaded += RefreshAllViews;
         SettingsView.OpenCommsRequested += () => SwitchTab("comms");
+        SettingsView.OpenReconRequested += () => SwitchTab("recon");
     }
 
     private void UpdateClock()
@@ -152,14 +166,32 @@ public partial class MainWindow : Window
             UpdateRailFromState(animate: false);
         }
 
+        if ((_lastReconNoticeDismissed && !settings.ExperimentalReconNoticeDismissed) ||
+            (!_lastReconEnabled && settings.ExperimentalReconEnabled))
+        {
+            _reconNoticeShownInSession = false;
+        }
+        _lastReconNoticeDismissed = settings.ExperimentalReconNoticeDismissed;
+        _lastReconEnabled = settings.ExperimentalReconEnabled;
+
+        NavReconBtn.Visibility = settings.ExperimentalReconEnabled
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
         NavCommsBtn.Visibility = (settings.MeshEnabled || settings.RadioChannelsTabEnabled)
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        if (!settings.ExperimentalReconEnabled && _activeTab == "recon")
+        {
+            SwitchTab("map", animate: false);
+        }
 
         RailPdaTelemetryPill.Visibility = settings.PdaModeEnabled ? Visibility.Visible : Visibility.Collapsed;
         UpdateClock();
 
         MapView.BindState(mountedObjects, settings);
+        ReconView.BindState(mountedObjects, settings, active.Payload.Profile.NodeId);
         ObjectsView.BindState(mountedObjects, settings);
         BaseView.BindState(active.Payload.BaseArticles, settings.EditorEnabled);
         ArchiveView.BindState(active.Payload.ArchiveItems, settings.EditorEnabled);
@@ -246,6 +278,7 @@ public partial class MainWindow : Window
         (Button Btn, TextBlock Label, TextBlock Sub)[] navItems =
         [
             (NavMapBtn, NavMapLabel, NavMapSub),
+            (NavReconBtn, NavReconLabel, NavReconSub),
             (NavObjectsBtn, NavObjectsLabel, NavObjectsSub),
             (NavCommsBtn, NavCommsLabel, NavCommsSub),
             (NavBaseBtn, NavBaseLabel, NavBaseSub),
@@ -329,18 +362,74 @@ public partial class MainWindow : Window
 
     private void SwitchTab(string tab, bool animate = true)
     {
+        if (tab == "recon")
+        {
+            var settings = _store.ActiveWorkspace.Payload.Settings;
+            if (!settings.ExperimentalReconEnabled)
+            {
+                SettingsView.SelectCategory(4);
+                SwitchTab("settings", animate);
+                return;
+            }
+
+            if (!settings.ExperimentalReconNoticeDismissed && !_reconNoticeShownInSession)
+            {
+                var dlg = new ReconBetaNoticeDialog(
+                    ReconView.UseOsmCrossCheck,
+                    ReconView.ExcludeKnownObjects,
+                    settings.UiScalePercent)
+                {
+                    Owner = this,
+                };
+                var accepted = dlg.ShowDialog() == true;
+                if (dlg.DisableRequested)
+                {
+                    settings.ExperimentalReconEnabled = false;
+                    settings.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    SaveAndRefresh();
+                    if (_activeTab == "recon")
+                    {
+                        SwitchTab("map", animate);
+                    }
+                    return;
+                }
+
+                if (!accepted)
+                {
+                    return;
+                }
+
+                _reconNoticeShownInSession = true;
+                ReconView.ApplyEntryPreferences(dlg.UseOsmCrossCheck, dlg.ExcludeKnownObjects);
+                if (dlg.DontShowAgain)
+                {
+                    settings.ExperimentalReconNoticeDismissed = true;
+                    settings.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    _store.SaveActiveWorkspace();
+                    SettingsView.BindState(_store, _tiles);
+                }
+            }
+        }
+
         var prevRank = ModuleRank.GetValueOrDefault(_activeTab, 0);
         var nextRank = ModuleRank.GetValueOrDefault(tab, 0);
         var direction = tab == _activeTab ? 0 : Math.Sign(nextRank - prevRank);
 
         _activeTab = tab;
         MapView.Visibility = tab == "map" ? Visibility.Visible : Visibility.Collapsed;
+        ReconView.Visibility = tab == "recon" ? Visibility.Visible : Visibility.Collapsed;
         ObjectsView.Visibility = tab == "objects" ? Visibility.Visible : Visibility.Collapsed;
         BaseView.Visibility = tab == "base" ? Visibility.Visible : Visibility.Collapsed;
         ArchiveView.Visibility = tab == "archive" ? Visibility.Visible : Visibility.Collapsed;
         CommsView.Visibility = tab == "comms" ? Visibility.Visible : Visibility.Collapsed;
         ProfileView.Visibility = tab == "profile" ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = tab == "settings" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (tab == "recon" && !_reconCameraSynced)
+        {
+            _reconCameraSynced = true;
+            ReconView.FocusCoordinates(MapView.CenterLat, MapView.CenterLon, Math.Clamp(MapView.ZoomLevel, 14, 16));
+        }
 
         ApplyActiveNavStyling();
 
@@ -351,6 +440,10 @@ public partial class MainWindow : Window
                 case "map":
                     TacticalMotion.AnimateModuleEnter(MapView, direction);
                     MapView.PlayEnterAnimation();
+                    break;
+                case "recon":
+                    TacticalMotion.AnimateModuleEnter(ReconView, direction);
+                    ReconView.PlayEnterAnimation();
                     break;
                 case "objects":
                     TacticalMotion.AnimateModuleEnter(ObjectsView, direction);
@@ -385,6 +478,7 @@ public partial class MainWindow : Window
         (string Key, Button Btn, Path Icon, TextBlock Label, Color Accent)[] items =
         [
             ("map", NavMapBtn, NavMapIcon, NavMapLabel, NavGreenAccent),
+            ("recon", NavReconBtn, NavReconIcon, NavReconLabel, NavAmberAccent),
             ("objects", NavObjectsBtn, NavObjectsIcon, NavObjectsLabel, NavGreenAccent),
             ("comms", NavCommsBtn, NavCommsIcon, NavCommsLabel, NavGreenAccent),
             ("base", NavBaseBtn, NavBaseIcon, NavBaseLabel, NavGreenAccent),
@@ -423,6 +517,29 @@ public partial class MainWindow : Window
             active.Payload.Objects.Insert(0, dlg.ResultObject);
             SaveAndRefresh();
             MapView.FocusObject(dlg.ResultObject);
+        }
+    }
+
+    private void OpenCreateFromTemplateDialog(UrbexObject template)
+    {
+        var active = _store.ActiveWorkspace;
+        var dlg = new PointEditorDialog(
+            MapView.CenterLat,
+            MapView.CenterLon,
+            active.Payload.Settings.DefaultZoneRadiusM,
+            active.Payload.Profile.NodeId,
+            existing: template,
+            initialLat: template.Lat,
+            initialLon: template.Lon,
+            uiScalePercent: active.Payload.Settings.UiScalePercent,
+            isNewFromTemplate: true)
+        {
+            Owner = this,
+        };
+        if (dlg.ShowDialog() == true && dlg.ResultObject is not null)
+        {
+            active.Payload.Objects.Insert(0, dlg.ResultObject);
+            SaveAndRefresh();
         }
     }
 

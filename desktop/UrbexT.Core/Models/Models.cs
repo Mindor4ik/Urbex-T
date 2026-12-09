@@ -481,6 +481,12 @@ public sealed class AppSettings
     [JsonPropertyName("sidebarCollapseEnabled")]
     public bool SidebarCollapseEnabled { get; set; } = true;
 
+    [JsonPropertyName("experimentalReconEnabled")]
+    public bool ExperimentalReconEnabled { get; set; }
+
+    [JsonPropertyName("experimentalReconNoticeDismissed")]
+    public bool ExperimentalReconNoticeDismissed { get; set; }
+
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
 }

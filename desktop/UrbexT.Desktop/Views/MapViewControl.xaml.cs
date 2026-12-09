@@ -95,6 +95,11 @@ public partial class MapViewControl : UserControl
         RefreshSelectedCard();
     }
 
+    public void FocusCoordinates(double lat, double lon, int zoom = 15)
+    {
+        Canvas.GlideToCamera(lat, lon, Math.Clamp(zoom, 4, 18));
+    }
+
     public void StartPickCoordinateMode()
     {
         SetSearchOpen(false);
