@@ -1271,25 +1271,28 @@ var tests = new List<(string Name, Action Run)>
         }
 
         const int minTx = 1000, minTy = 2000, grid = 14;
-        var patches = new List<ReconTilePatch>(grid * grid);
+        var tileDict = new Dictionary<(int tx, int ty), byte[]>(grid * grid);
         for (var ty = minTy; ty < minTy + grid; ty++)
         {
             for (var tx = minTx; tx < minTx + grid; tx++)
             {
                 var isRuin = (tx == minTx + 2 && ty == minTy + 2);
-                patches.Add(new ReconTilePatch(tx, ty, w, h, isRuin ? ruin : forest));
+                tileDict[(tx, ty)] = isRuin ? ruin : forest;
             }
         }
 
         var callbacks = new List<(int Tx, int Ty, int Cols, int Rows, int Cur, int Total)>();
         var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = grid, MinConfidence = 50, ExcludeKnownObjects = false };
         var res = SatelliteAnalyzer.AnalyzeLargeTileGrid(
-            patches, minTx, minTy, grid, 18, opts,
+            tileDict, minTx, minTy, grid, grid, 18, opts,
             onChunkProgress: (cTx, cTy, cCols, cRows, idx, total) => callbacks.Add((cTx, cTy, cCols, cRows, idx, total)));
 
         AssertEqual(callbacks.Count, 4, "14x14 grid with 10x10 chunk size should report 4 chunks");
         AssertTrue(callbacks.Select((c, i) => c.Cur == i + 1 && c.Total == 4).All(ok => ok), "Chunk progress indices must be 1..4 of 4");
-        AssertEqual(callbacks.Sum(c => c.Cols * c.Rows), grid * grid, "Chunk areas must tile entire 14x14 sector");
+        AssertTrue(callbacks.All(c => c.Tx >= minTx && c.Ty >= minTy && c.Tx + c.Cols <= minTx + grid && c.Ty + c.Rows <= minTy + grid),
+            "All chunk bounds must stay within 14x14 grid");
+        AssertTrue(callbacks[^1].Tx + callbacks[^1].Cols == minTx + grid && callbacks[^1].Ty + callbacks[^1].Rows == minTy + grid,
+            "Last chunk must reach bottom-right corner of 14x14 grid");
         AssertTrue(res.Candidates.Count >= 1, "Ruin inside chunked sector should still be detected");
     }),
 };

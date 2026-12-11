@@ -1707,7 +1707,7 @@ public partial class ReconViewControl : UserControl
             hasOnnx: OnnxReconScorer.Instance.IsModelLoaded);
         SetStageActive("load", System.IO.Path.GetFileName(dlg.FileName));
         SetScanningUi(true, "Декодирование и CV-анализ файла...", 0.25);
-        ReconCanvas.UpdateLiveScanProgress(0.20, "ДЕКОДИРОВАНИЕ ФАЙЛА", _options.ScanZoom, 0, 0, 0);
+        ReconCanvas.UpdateLiveScanProgress("file_load", "ДЕКОДИРОВАНИЕ ФАЙЛА", 0.20, _options.ScanZoom, 0, 0, 0, 0, null);
         try
         {
             var loaded = await Task.Run(() => ReconImageService.LoadImageFileBgra32(dlg.FileName, 4096), ct);
@@ -1723,7 +1723,7 @@ public partial class ReconViewControl : UserControl
             var (w, h, bgra) = loaded.Value;
             SetStageDone("load", $"{w}×{h} пикс.");
             SetStageActive("cv", OnnxReconScorer.Instance.IsModelLoaded ? "CV-сетка + Stage2 ONNX" : "Калибровка + CV-сетка");
-            ReconCanvas.UpdateLiveScanProgress(0.55, "CV-АНАЛИЗ СНИМКА", _options.ScanZoom, 0, 0, 0);
+            ReconCanvas.UpdateLiveScanProgress("file_cv", "CV-АНАЛИЗ СНИМКА", 0.55, _options.ScanZoom, 0, 0, 0, 0, null);
             var previewBmp = ReconImageService.CreatePreviewBitmap(bgra, w, h);
             var anchorLat = ReconCanvas.CenterLat;
             var anchorLon = ReconCanvas.CenterLon;
@@ -1762,7 +1762,7 @@ public partial class ReconViewControl : UserControl
 
             SetStageDone("cv", $"{result.Candidates.Count} целей");
             SetStageActive("done", "Сборка кропов и списка...");
-            ReconCanvas.UpdateLiveScanProgress(0.92, "СБОРКА РЕЗУЛЬТАТОВ", _options.ScanZoom, 0, 0, 0);
+            ReconCanvas.UpdateLiveScanProgress("file_done", "СБОРКА РЕЗУЛЬТАТОВ", 0.92, _options.ScanZoom, 0, 0, 0, 0, null);
             const double metersPerDegLat = 111_320.0;
             var metersPerDegLon = 111_320.0 * Math.Max(0.1, Math.Cos(anchorLat * Math.PI / 180.0));
             var halfW = w * mpp / 2.0 / metersPerDegLon;
@@ -1770,7 +1770,7 @@ public partial class ReconViewControl : UserControl
             RecordScannedZone(anchorLat - halfH, anchorLat + halfH, anchorLon - halfW, anchorLon + halfW, _options.ScanZoom, 1, result.Candidates.Count);
 
             ApplyScanResult(result, $"Файл «{System.IO.Path.GetFileName(dlg.FileName)}»", filePrebuiltCrops);
-            ReconCanvas.UpdateLiveScanProgress(1.0, "АНАЛИЗ ЗАВЕРШЁН", _options.ScanZoom, 0, 0, 0);
+            ReconCanvas.UpdateLiveScanProgress("done", "АНАЛИЗ ЗАВЕРШЁН", 1.0, _options.ScanZoom, 0, 0, 0, 0, null);
             SetStageDone("done", $"Готово: {result.Candidates.Count} целей · {result.ElapsedMs} мс");
         }
         catch (OperationCanceledException)
