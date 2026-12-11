@@ -1,10 +1,26 @@
 using System.IO;
+using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace UrbexT.Desktop;
 
 public partial class App : Application
 {
+    private static int _globalHooksWired;
+    private static int _fatalDialogShown;
+
+    static App()
+    {
+        EnsureGlobalExceptionHooks();
+    }
+
+    public App()
+    {
+        EnsureGlobalExceptionHooks();
+        DispatcherUnhandledException += OnAppDispatcherUnhandledException;
+    }
+
     private static string GetCrashLogPath()
     {
         var dir = Path.Combine(
@@ -14,31 +30,9 @@ public partial class App : Application
         return Path.Combine(dir, "crash.log");
     }
 
-    protected override void OnStartup(StartupEventArgs e)
+    private static void EnsureGlobalExceptionHooks()
     {
-        DispatcherUnhandledException += (_, args) =>
-        {
-            WriteCrashLog("DispatcherUnhandledException", args.Exception);
-            if (MainWindow is { IsVisible: true })
-            {
-                args.Handled = true;
-            }
-            else
-            {
-                try
-                {
-                    MessageBox.Show(
-                        $"Ошибка запуска Urbex-T:\n\n{args.Exception.GetBaseException().Message}\n\nЛог: {GetCrashLogPath()}",
-                        "Urbex-T — Ошибка запуска",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
-                }
-                catch
-                {
-                    // Ignore MessageBox failure
-                }
-            }
-        };
+        if (Interlocked.Exchange(ref _globalHooksWired, 1) != 0) return;
 
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
@@ -51,9 +45,37 @@ public partial class App : Application
             if (args.ExceptionObject is Exception ex)
             {
                 WriteCrashLog("DomainUnhandledException", ex);
+                if (args.IsTerminating)
+                {
+                    ShowFatalErrorOnce("Критическая ошибка Urbex-T", ex);
+                }
             }
         };
+    }
 
+    private void OnAppDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        WriteCrashLog("DispatcherUnhandledException", e.Exception);
+        if (MainWindow is { IsVisible: true })
+        {
+            e.Handled = true;
+            return;
+        }
+
+        e.Handled = true;
+        ShowFatalErrorOnce("Ошибка запуска Urbex-T", e.Exception);
+        try
+        {
+            Shutdown(1);
+        }
+        catch
+        {
+            // Ignore shutdown errors
+        }
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         base.OnStartup(e);
 
@@ -66,19 +88,26 @@ public partial class App : Application
         catch (Exception ex)
         {
             WriteCrashLog("Startup", ex);
-            try
-            {
-                MessageBox.Show(
-                    $"Не удалось запустить Urbex-T:\n\n{ex.GetBaseException().Message}\n\nЛог: {GetCrashLogPath()}",
-                    "Urbex-T — Ошибка запуска",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
-            catch
-            {
-                // Ignore MessageBox failure
-            }
+            ShowFatalErrorOnce("Не удалось запустить Urbex-T", ex);
             Shutdown(1);
+        }
+    }
+
+    private static void ShowFatalErrorOnce(string header, Exception ex)
+    {
+        if (Interlocked.Exchange(ref _fatalDialogShown, 1) != 0) return;
+        try
+        {
+            var logPath = GetCrashLogPath();
+            MessageBox.Show(
+                $"{header}:\n\n{ex.GetBaseException().Message}\n\nЛог: {logPath}",
+                "Urbex-T — Ошибка запуска",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        catch
+        {
+            // Ignore MessageBox failure
         }
     }
 

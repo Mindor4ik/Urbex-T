@@ -96,6 +96,10 @@ public partial class SparkSwitch : UserControl
         ThumbEllipse.Fill = new SolidColorBrush(ThumbOffFill);
 
         Unloaded += (_, _) => StopRendering();
+        IsVisibleChanged += (_, args) =>
+        {
+            if (args.NewValue is false) StopRendering();
+        };
     }
 
     public void SetCheckedSilently(bool value)
@@ -134,11 +138,12 @@ public partial class SparkSwitch : UserControl
         if (d is not SparkSwitch sw) return;
         var next = (bool)e.NewValue;
         var prev = (bool)e.OldValue;
-        sw.ApplyVisualState(next, animate: !sw._suppressSparkOnce);
+        var canAnimate = !sw._suppressSparkOnce && sw.IsLoaded && sw.IsVisible;
+        sw.ApplyVisualState(next, animate: canAnimate);
 
-        if (!sw._suppressSparkOnce)
+        if (!sw._suppressSparkOnce && sw.IsLoaded)
         {
-            if (!prev && next && TacticalMotion.AnimationsEnabled)
+            if (!prev && next && sw.IsVisible && TacticalMotion.AnimationsEnabled)
             {
                 sw.StartSparkBurst();
             }
@@ -282,6 +287,8 @@ public partial class SparkSwitch : UserControl
             CompositionTarget.Rendering -= OnRenderFrame;
         }
         _clock.Stop();
+        _particles.Clear();
+        _wisps.Clear();
         SparkCanvas.Children.Clear();
     }
 

@@ -49,6 +49,11 @@ public sealed class ReconMapCanvas : FrameworkElement
     private bool _showKnownObjects = true;
     private bool _showScannedZones = true;
     private bool _isScanning;
+    private bool _hasLockedScanBounds;
+    private double _lockedScanLatMin;
+    private double _lockedScanLatMax;
+    private double _lockedScanLonMin;
+    private double _lockedScanLonMax;
     private double _scanSweepPhase;
     private double _scanPulsePhase;
     private long _scanStartTicks;
@@ -237,12 +242,31 @@ public sealed class ReconMapCanvas : FrameworkElement
         InvalidateVisual();
     }
 
+    public void LockScanBounds(double latMin, double latMax, double lonMin, double lonMax)
+    {
+        _lockedScanLatMin = Math.Min(latMin, latMax);
+        _lockedScanLatMax = Math.Max(latMin, latMax);
+        _lockedScanLonMin = Math.Min(lonMin, lonMax);
+        _lockedScanLonMax = Math.Max(lonMin, lonMax);
+        _hasLockedScanBounds = true;
+        InvalidateVisual();
+    }
+
     public void SetScanning(bool scanning)
     {
         if (_isScanning == scanning) return;
         _isScanning = scanning;
         if (scanning)
         {
+            if (!_hasLockedScanBounds)
+            {
+                var b = GetCurrentScanBounds();
+                _lockedScanLatMin = b.latMin;
+                _lockedScanLatMax = b.latMax;
+                _lockedScanLonMin = b.lonMin;
+                _lockedScanLonMax = b.lonMax;
+                _hasLockedScanBounds = true;
+            }
             _scanStartTicks = Stopwatch.GetTimestamp();
             if (!_isGliding)
             {
@@ -251,6 +275,7 @@ public sealed class ReconMapCanvas : FrameworkElement
         }
         else
         {
+            _hasLockedScanBounds = false;
             ClearLiveScanProgress();
             if (!_isGliding)
             {
@@ -729,9 +754,24 @@ public sealed class ReconMapCanvas : FrameworkElement
         }
 
         // 6. Active Scan Sector Frame & Tactical SAR Animation
-        var bounds = GetCurrentScanBounds();
-        var sTl = GeoMath.LatLonToScreen(bounds.latMax, bounds.lonMin, CenterLat, CenterLon, ZoomLevel, w, h);
-        var sBr = GeoMath.LatLonToScreen(bounds.latMin, bounds.lonMax, CenterLat, CenterLon, ZoomLevel, w, h);
+        double scanLatMin, scanLatMax, scanLonMin, scanLonMax;
+        if (_isScanning && _hasLockedScanBounds)
+        {
+            scanLatMin = _lockedScanLatMin;
+            scanLatMax = _lockedScanLatMax;
+            scanLonMin = _lockedScanLonMin;
+            scanLonMax = _lockedScanLonMax;
+        }
+        else
+        {
+            var bounds = GetCurrentScanBounds();
+            scanLatMin = bounds.latMin;
+            scanLatMax = bounds.latMax;
+            scanLonMin = bounds.lonMin;
+            scanLonMax = bounds.lonMax;
+        }
+        var sTl = GeoMath.LatLonToScreen(scanLatMax, scanLonMin, CenterLat, CenterLon, ZoomLevel, w, h);
+        var sBr = GeoMath.LatLonToScreen(scanLatMin, scanLonMax, CenterLat, CenterLon, ZoomLevel, w, h);
         var sectorRect = new Rect(
             new Point(Math.Min(sTl.x, sBr.x), Math.Min(sTl.y, sBr.y)),
             new Point(Math.Max(sTl.x, sBr.x), Math.Max(sTl.y, sBr.y)));

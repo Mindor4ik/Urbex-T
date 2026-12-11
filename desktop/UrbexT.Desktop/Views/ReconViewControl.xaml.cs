@@ -238,6 +238,7 @@ public partial class ReconViewControl : UserControl
     private bool _isStagesDrawerOpen;
     private bool _hasCompletedStageRun;
     private bool _isScanMenuCollapsed;
+    private volatile bool _cachedOnnxLoaded;
 
     public event Action<UrbexObject>? AddCandidateToDatabaseRequested;
     public event Action<double, double, int>? ShowOnMapRequested;
@@ -281,7 +282,97 @@ public partial class ReconViewControl : UserControl
         UpdateHud();
         UpdateBottomIdleStatus();
         ResetStagesPreviewIfIdle();
-        RefreshDatasetAndModelStatus();
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, StartBackgroundStatusProbe);
+    }
+
+    private static bool SafeIsOnnxLoaded()
+    {
+        try
+        {
+            return OnnxReconScorer.Instance.IsModelLoaded;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static (bool Loaded, string ProviderLabel, string? ModelPath) SafeProbeOnnxInfo()
+    {
+        try
+        {
+            var inst = OnnxReconScorer.Instance;
+            return (inst.IsModelLoaded, inst.ExecutionProviderLabel, inst.ModelPath);
+        }
+        catch
+        {
+            return (false, "Ошибка загрузки ONNX", null);
+        }
+    }
+
+    private static double? SafeScoreCandidateCrop(byte[] rawCropBgra, int rawWidth, int rawHeight)
+    {
+        try
+        {
+            return OnnxReconScorer.Instance.ScoreCandidateCrop(rawCropBgra, rawWidth, rawHeight);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void StartBackgroundStatusProbe()
+    {
+        _ = Task.Run(() =>
+        {
+            ReconDatasetSummary? summary = null;
+            try
+            {
+                summary = _dataset.GetSummary();
+            }
+            catch
+            {
+                // Ignore non-critical dataset probe errors
+            }
+
+            var onnx = SafeProbeOnnxInfo();
+            _cachedOnnxLoaded = onnx.Loaded;
+
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                ApplyDatasetAndOnnxStatusUi(summary, onnx);
+                ResetStagesPreviewIfIdle();
+            });
+        });
+    }
+
+    private void ApplyDatasetAndOnnxStatusUi(
+        ReconDatasetSummary? summary,
+        (bool Loaded, string ProviderLabel, string? ModelPath) onnx)
+    {
+        try
+        {
+            if (summary is not null && DatasetStatusText is not null)
+            {
+                DatasetStatusText.Text = $"Датасет: {summary.TotalCount} (+{summary.PositiveCount} / -{summary.NegativeCount})";
+                DatasetStatusText.ToolTip = $"Папка обучающих кропов и разметки:\n{summary.DatasetDirectory}";
+            }
+            if (OnnxStatusText is not null)
+            {
+                OnnxStatusText.Text = onnx.Loaded
+                    ? $"AI: ONNX ({onnx.ProviderLabel})"
+                    : "AI: Stage 1 CV";
+                OnnxStatusText.Foreground = onnx.Loaded ? GreenTextBrush : MutedTextBrush;
+                OnnxStatusText.ToolTip = onnx.Loaded
+                    ? $"Модель: {onnx.ModelPath}"
+                    : $"Для Stage 2 нейросети поместите recon-model.onnx в:\n{OnnxReconScorer.DefaultUserModelsDir}";
+            }
+        }
+        catch
+        {
+            // Ignore non-critical telemetry label update failure
+        }
     }
 
     private void RefreshDatasetAndModelStatus()
@@ -289,22 +380,9 @@ public partial class ReconViewControl : UserControl
         try
         {
             var summary = _dataset.GetSummary();
-            if (DatasetStatusText is not null)
-            {
-                DatasetStatusText.Text = $"Датасет: {summary.TotalCount} (+{summary.PositiveCount} / -{summary.NegativeCount})";
-                DatasetStatusText.ToolTip = $"Папка обучающих кропов и разметки:\n{summary.DatasetDirectory}";
-            }
-            if (OnnxStatusText is not null)
-            {
-                var hasModel = OnnxReconScorer.Instance.IsModelLoaded;
-                OnnxStatusText.Text = hasModel
-                    ? $"AI: ONNX ({OnnxReconScorer.Instance.ExecutionProviderLabel})"
-                    : "AI: Stage 1 CV";
-                OnnxStatusText.Foreground = hasModel ? GreenTextBrush : MutedTextBrush;
-                OnnxStatusText.ToolTip = hasModel
-                    ? $"Модель: {OnnxReconScorer.Instance.ModelPath}"
-                    : $"Для Stage 2 нейросети поместите recon-model.onnx в:\n{OnnxReconScorer.DefaultUserModelsDir}";
-            }
+            var onnx = SafeProbeOnnxInfo();
+            _cachedOnnxLoaded = onnx.Loaded;
+            ApplyDatasetAndOnnxStatusUi(summary, onnx);
         }
         catch
         {
@@ -792,9 +870,9 @@ public partial class ReconViewControl : UserControl
         // Preserve pure non-AI CV confidence before optional Stage 2 ONNX blending
         cand.NonAiConfidencePercent ??= cand.ConfidencePercent;
 
-        if (bundle.RawCropBgra is not null && OnnxReconScorer.Instance.IsModelLoaded)
+        if (bundle.RawCropBgra is not null && SafeIsOnnxLoaded())
         {
-            var mlProb = OnnxReconScorer.Instance.ScoreCandidateCrop(
+            var mlProb = SafeScoreCandidateCrop(
                 bundle.RawCropBgra, bundle.RawWidth, bundle.RawHeight);
             if (mlProb.HasValue)
             {
@@ -1028,7 +1106,8 @@ public partial class ReconViewControl : UserControl
             var parentCache = new ConcurrentDictionary<(int z, int ptx, int pty), Task<byte[]?>>();
 
             var isMacro = SatelliteAnalyzer.IsMacroSectorGrid(gridSize);
-            var hasOnnx = OnnxReconScorer.Instance.IsModelLoaded;
+            var hasOnnx = SafeIsOnnxLoaded();
+            _cachedOnnxLoaded = hasOnnx;
             var useOsm = OsmCheckSwitch.IsChecked;
             BeginStagePipeline(
                 isMacro ? "macro" : "direct",
@@ -1043,6 +1122,7 @@ public partial class ReconViewControl : UserControl
                 // PATH A: Direct Z18 (or selected zoom) chunked full-sector analysis
                 SetStageActive("prepare", $"Сетка {gridSize}×{gridSize} · Z{zoom}");
                 var bounds = ReconCanvas.GetCurrentScanBounds();
+                ReconCanvas.LockScanBounds(bounds.latMin, bounds.latMax, bounds.lonMin, bounds.lonMax);
                 var cols = bounds.maxTx - bounds.minTx + 1;
                 var rows = bounds.maxTy - bounds.minTy + 1;
                 var coords = new List<(int tx, int ty)>(cols * rows);
@@ -1274,6 +1354,7 @@ public partial class ReconViewControl : UserControl
             // PATH B: Macro Sector (5.5..22 km = 30..480 km2) -> Phase 1 Z15 sweep + Batched Phase 2 Native Z18 Lock
             SetStageActive("prepare", $"Макро-сетка {gridSize} (обзор + Z18)");
             var ov = ReconCanvas.GetOverviewScanBounds();
+            ReconCanvas.LockScanBounds(ov.latMin, ov.latMax, ov.lonMin, ov.lonMax);
             var ovCols = ov.maxTx - ov.minTx + 1;
             var ovRows = ov.maxTy - ov.minTy + 1;
             var ovCoords = new List<(int tx, int ty)>(ovCols * ovRows);
@@ -1719,13 +1800,15 @@ public partial class ReconViewControl : UserControl
         var ct = _scanCts.Token;
         var scanSeq = Interlocked.Increment(ref _activeScanSeq);
 
+        var hasOnnx = SafeIsOnnxLoaded();
+        _cachedOnnxLoaded = hasOnnx;
         BeginStagePipeline(
             "file",
             _options.ScanZoom,
             _options.GridTilesSize,
             verifyDual: false,
             useOsm: false,
-            hasOnnx: OnnxReconScorer.Instance.IsModelLoaded);
+            hasOnnx: hasOnnx);
         SetStageActive("load", System.IO.Path.GetFileName(dlg.FileName));
         SetScanningUi(true, "Декодирование и CV-анализ файла...", 0.25);
         ReconCanvas.UpdateLiveScanProgress("file_load", "ДЕКОДИРОВАНИЕ ФАЙЛА", 0.20, _options.ScanZoom, 0, 0, 0, 0, null);
@@ -1743,14 +1826,19 @@ public partial class ReconViewControl : UserControl
 
             var (w, h, bgra) = loaded.Value;
             SetStageDone("load", $"{w}×{h} пикс.");
-            SetStageActive("cv", OnnxReconScorer.Instance.IsModelLoaded ? "CV-сетка + Stage2 ONNX" : "Калибровка + CV-сетка");
+            SetStageActive("cv", hasOnnx ? "CV-сетка + Stage2 ONNX" : "Калибровка + CV-сетка");
             ReconCanvas.UpdateLiveScanProgress("file_cv", "CV-АНАЛИЗ СНИМКА", 0.55, _options.ScanZoom, 0, 0, 0, 0, null);
             var previewBmp = ReconImageService.CreatePreviewBitmap(bgra, w, h);
             var anchorLat = ReconCanvas.CenterLat;
             var anchorLon = ReconCanvas.CenterLon;
             var mpp = 156543.03392 * Math.Cos(anchorLat * Math.PI / 180.0) / Math.Pow(2, _options.ScanZoom);
+            const double metersPerDegLat = 111_320.0;
+            var metersPerDegLon = 111_320.0 * Math.Max(0.1, Math.Cos(anchorLat * Math.PI / 180.0));
+            var halfW = w * mpp / 2.0 / metersPerDegLon;
+            var halfH = h * mpp / 2.0 / metersPerDegLat;
 
             ReconCanvas.SetStandaloneOverlay(previewBmp, anchorLat, anchorLon, mpp);
+            ReconCanvas.LockScanBounds(anchorLat - halfH, anchorLat + halfH, anchorLon - halfW, anchorLon + halfW);
 
             var scanOptions = new ReconScanOptions
             {
@@ -1784,10 +1872,6 @@ public partial class ReconViewControl : UserControl
             SetStageDone("cv", $"{result.Candidates.Count} целей");
             SetStageActive("done", "Сборка кропов и списка...");
             ReconCanvas.UpdateLiveScanProgress("file_done", "СБОРКА РЕЗУЛЬТАТОВ", 0.92, _options.ScanZoom, 0, 0, 0, 0, null);
-            const double metersPerDegLat = 111_320.0;
-            var metersPerDegLon = 111_320.0 * Math.Max(0.1, Math.Cos(anchorLat * Math.PI / 180.0));
-            var halfW = w * mpp / 2.0 / metersPerDegLon;
-            var halfH = h * mpp / 2.0 / metersPerDegLat;
             RecordScannedZone(anchorLat - halfH, anchorLat + halfH, anchorLon - halfW, anchorLon + halfW, _options.ScanZoom, 1, result.Candidates.Count);
 
             ApplyScanResult(result, $"Файл «{System.IO.Path.GetFileName(dlg.FileName)}»", filePrebuiltCrops);
@@ -1864,7 +1948,7 @@ public partial class ReconViewControl : UserControl
         var highCount = items.Count(i => i.Candidate.ConfidencePercent >= 70);
         var covWStr = result.CoverageWidthM >= 1000 ? $"{result.CoverageWidthM / 1000.0:0.#} км" : $"{result.CoverageWidthM:0} м";
         var winterNote = result.IsWinterScene ? $" · ❄ снег {Math.Round(result.SnowCoverageFrac * 100)}%" : "";
-        var aiTag = OnnxReconScorer.Instance.IsModelLoaded ? " · Stage2 ONNX" : "";
+        var aiTag = _cachedOnnxLoaded ? " · Stage2 ONNX" : "";
         var statusLine = items.Count == 0
             ? $"{sourceLabel}: явных аномалий не найдено{winterNote}{aiTag} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс"
             : $"{sourceLabel}: найдено {items.Count} (высокий скор: {highCount}){winterNote}{aiTag} · охват ~{covWStr} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс";
@@ -1979,7 +2063,7 @@ public partial class ReconViewControl : UserControl
             _options.GridTilesSize,
             _options.VerifyWithSecondarySource,
             OsmCheckSwitch?.IsChecked ?? false,
-            OnnxReconScorer.Instance.IsModelLoaded);
+            _cachedOnnxLoaded);
         UpdateStageSummaryChrome();
     }
 

@@ -506,7 +506,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ScrollViewer.CanContentScroll="True"
                              VirtualizingPanel.IsVirtualizing="True"
-                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.VirtualizationMode="Standard"
                              SelectionChanged="OnCandidateSelected">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
