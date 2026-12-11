@@ -1115,7 +1115,7 @@ var tests = new List<(string Name, Action Run)>
         }
         var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 50 };
         var resProgress = SatelliteAnalyzer.VerifyCandidateAcrossTime(
-            currCand, new Dictionary<(int, int), byte[]> { [(tx, ty)] = oldIntact }, tx, ty, 1, 1, 18, opts, picked.ReleaseDateLabel);
+            currCand, new Dictionary<(int, int), byte[]> { [(tx, ty)] = oldIntact }, tx, ty, 1, 1, 18, opts, picked!.ReleaseDateLabel);
         AssertTrue(resProgress.Confirmed && resProgress.ConfidenceDelta > 0, $"Expected positive temporal confirmation for decay progression, delta={resProgress.ConfidenceDelta}");
 
         var freshBuildCand = new ReconCandidate
@@ -1130,7 +1130,7 @@ var tests = new List<(string Name, Action Run)>
             SignalOvergrowth = 0.08,
         };
         var resNewBuild = SatelliteAnalyzer.VerifyCandidateAcrossTime(
-            freshBuildCand, new Dictionary<(int, int), byte[]> { [(tx, ty)] = oldForest }, tx, ty, 1, 1, 18, opts, picked.ReleaseDateLabel);
+            freshBuildCand, new Dictionary<(int, int), byte[]> { [(tx, ty)] = oldForest }, tx, ty, 1, 1, 18, opts, picked!.ReleaseDateLabel);
         AssertTrue(!resNewBuild.Confirmed && resNewBuild.ConfidenceDelta < 0, $"Expected penalty for brand-new building over empty historical forest, delta={resNewBuild.ConfidenceDelta}");
     }),
     ("29. Stage 2 ONNX log-odds score fusion & calibration", () =>
