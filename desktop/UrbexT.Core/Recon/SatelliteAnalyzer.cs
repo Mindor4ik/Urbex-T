@@ -639,8 +639,8 @@ public static class SatelliteAnalyzer
             var chroma = maxRgb - minRgb;
             var exg = (2 * g) - r - b;
 
-            // Winter snow cover: cool-tinted bright snow or snow-glare white (never sunlit weathered concrete panels)
-            if ((lRaw >= 234f && chroma <= 20) || (lRaw >= 204f && chroma <= 20 && b >= r + 1 && (g - b <= 6)))
+            // Winter snow cover: snow-glare white or genuinely cool-tinted snow (never neutral sunlit weathered concrete panels)
+            if ((lRaw >= 234f && chroma <= 20) || (lRaw >= 196f && chroma <= 20 && b >= r + 3 && (g - b <= 6)))
             {
                 pClass[i] = 5;
                 snowPixelCount++;
