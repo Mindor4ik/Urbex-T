@@ -162,10 +162,13 @@
                 <!-- 1. Scanner Parameters & Controls -->
                 <Border x:Name="ControlsCard" Grid.Row="0" Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,10">
                     <StackPanel>
-                        <Grid Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <Border Width="34" Height="34" CornerRadius="8" Background="#1D3126" BorderBrush="#5B9D72" BorderThickness="1" Margin="0,0,10,0">
                                 <Path Data="{StaticResource IconRadarScanGeom}" Stroke="#6DB386" StrokeThickness="1.8"
@@ -174,9 +177,24 @@
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock Text="Спутниковая разведка" FontSize="15" FontWeight="Bold" Foreground="#E6EBE8"/>
-                                <TextBlock Text="Поиск предполагаемых заброшенных объектов" FontSize="11.5" Foreground="#6B7771"/>
+                                <TextBlock Text="Поиск предполагаемых заброшенных объектов" FontSize="11.5" Foreground="#6B7771" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
+                            <Border x:Name="ScanMenuCollapsedSummary" Grid.Column="2" Visibility="Collapsed"
+                                    Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="5"
+                                    Padding="7,3" VerticalAlignment="Center">
+                                <TextBlock x:Name="ScanMenuSummaryText" Text="Z18 · 15×15 · 60%"
+                                           FontFamily="Consolas" FontSize="10" FontWeight="SemiBold" Foreground="#6DB386"/>
+                            </Border>
+                            <Button x:Name="ToggleScanMenuBtn" Grid.Column="4" Width="28" Height="28" Padding="0"
+                                    Style="{StaticResource TacticalButton}" Background="#131816" BorderBrush="#252E2A"
+                                    ToolTip="Свернуть / развернуть параметры сканирования"
+                                    Click="OnToggleScanMenuClick" VerticalAlignment="Center">
+                                <TextBlock x:Name="ScanMenuChevron" Text="▲" FontSize="10" Foreground="#98A49E"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Button>
                         </Grid>
+
+                        <StackPanel x:Name="ScanMenuBody" Margin="0,10,0,0">
 
                         <Grid Margin="0,0,0,9">
                             <Grid.ColumnDefinitions>
@@ -315,7 +333,7 @@
                             <TextBlock Text="Сверка во времени (Esri Wayback ~5 лет + 2-ИСЗ)" FontSize="11.5" Foreground="#E6EBE8" MaxWidth="345" TextTrimming="CharacterEllipsis"/>
                         </CheckBox>
 
-                        <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,0,10">
+                        <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,0,2">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -327,8 +345,9 @@
                                            FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </Grid>
                         </Border>
+                        </StackPanel>
 
-                        <Grid>
+                        <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="6"/>
@@ -587,38 +606,97 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Border Background="{Binding RowBackground}" BorderBrush="{Binding RowBorderBrush}" BorderThickness="1"
-                                    CornerRadius="7" Padding="10,6" Margin="0,0,0,5">
+                                    CornerRadius="7" Margin="0,0,0,5" ClipToBounds="True">
                                 <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="26"/>
-                                        <ColumnDefinition Width="12"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="12"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
+                                    <Grid Margin="10,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="26"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11"
-                                            Background="{Binding BadgeBackground}" BorderBrush="{Binding DotBrush}" BorderThickness="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding StepLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
-                                                   Foreground="{Binding DotBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
+                                        <Grid Grid.Column="0" Width="26" Height="26" VerticalAlignment="Center">
+                                            <Ellipse x:Name="ActiveStagePulseRing" Width="22" Height="22"
+                                                     Stroke="#DF9E43" StrokeThickness="1.8" Opacity="0"
+                                                     RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                                                <Ellipse.RenderTransform>
+                                                    <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                                </Ellipse.RenderTransform>
+                                            </Ellipse>
+                                            <Border Width="22" Height="22" CornerRadius="11"
+                                                    Background="{Binding BadgeBackground}" BorderBrush="{Binding DotBrush}" BorderThickness="1"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding StepLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                           Foreground="{Binding DotBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
 
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding TitleBrush}" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#6B7771" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding TitleBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#6B7771" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
 
-                                    <TextBlock Grid.Column="3" Text="{Binding Detail}" FontFamily="Consolas" FontSize="10.5"
-                                               Foreground="#98A49E" VerticalAlignment="Center" MaxWidth="340" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding Detail}" FontFamily="Consolas" FontSize="10.5"
+                                                   Foreground="#98A49E" VerticalAlignment="Center" MaxWidth="340" TextTrimming="CharacterEllipsis"/>
 
-                                    <Border Grid.Column="5" Background="{Binding BadgeBackground}" BorderBrush="{Binding DotBrush}" BorderThickness="1"
-                                            CornerRadius="5" Padding="7,2" VerticalAlignment="Center" MinWidth="82">
-                                        <TextBlock Text="{Binding StatusLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
-                                                   Foreground="{Binding DotBrush}" HorizontalAlignment="Center"/>
+                                        <Border x:Name="ActiveStageStatusPill" Grid.Column="5" Background="{Binding BadgeBackground}" BorderBrush="{Binding DotBrush}" BorderThickness="1"
+                                                CornerRadius="5" Padding="7,2" VerticalAlignment="Center" MinWidth="82">
+                                            <TextBlock Text="{Binding StatusLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                       Foreground="{Binding DotBrush}" HorizontalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- Animated sweep bar along the bottom edge when this stage is active -->
+                                    <Border Height="2.5" VerticalAlignment="Bottom" ClipToBounds="True" IsHitTestVisible="False">
+                                        <Border x:Name="ActiveStageSweepBar" Width="180" HorizontalAlignment="Left" Opacity="0" CornerRadius="1.2">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                    <GradientStop Color="#00DF9E43" Offset="0"/>
+                                                    <GradientStop Color="#FFDF9E43" Offset="0.5"/>
+                                                    <GradientStop Color="#00DF9E43" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <Border.RenderTransform>
+                                                <TranslateTransform X="-180"/>
+                                            </Border.RenderTransform>
+                                        </Border>
                                     </Border>
                                 </Grid>
                             </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard x:Name="ActiveStageAnimation">
+                                            <Storyboard RepeatBehavior="Forever">
+                                                <DoubleAnimation Storyboard.TargetName="ActiveStagePulseRing"
+                                                                 Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                                 From="0.95" To="1.55" Duration="0:0:1.15"/>
+                                                <DoubleAnimation Storyboard.TargetName="ActiveStagePulseRing"
+                                                                 Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                                 From="0.95" To="1.55" Duration="0:0:1.15"/>
+                                                <DoubleAnimation Storyboard.TargetName="ActiveStagePulseRing"
+                                                                 Storyboard.TargetProperty="Opacity"
+                                                                 From="0.88" To="0.0" Duration="0:0:1.15"/>
+                                                <DoubleAnimation Storyboard.TargetName="ActiveStageSweepBar"
+                                                                 Storyboard.TargetProperty="Opacity"
+                                                                 From="0.95" To="0.95" Duration="0:0:1.15"/>
+                                                <DoubleAnimation Storyboard.TargetName="ActiveStageSweepBar"
+                                                                 Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                                 From="-180" To="920" Duration="0:0:1.15"/>
+                                                <DoubleAnimation Storyboard.TargetName="ActiveStageStatusPill"
+                                                                 Storyboard.TargetProperty="Opacity"
+                                                                 From="1.0" To="0.62" Duration="0:0:0.58" AutoReverse="True"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                    <DataTrigger.ExitActions>
+                                        <StopStoryboard BeginStoryboardName="ActiveStageAnimation"/>
+                                    </DataTrigger.ExitActions>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

@@ -38,6 +38,21 @@ public sealed class ReconMapCanvas : FrameworkElement
     private double _scanPulsePhase;
     private long _scanStartTicks;
 
+    private string _scanPhase = string.Empty;
+    private string _scanPhaseLabel = "ПОДГОТОВКА";
+    private double _liveScanProgress;
+    private int _liveGridZoom = 18;
+    private int _liveGridMinTx;
+    private int _liveGridMinTy;
+    private int _liveGridCols;
+    private int _liveGridRows;
+    private byte[]? _liveTileStates;
+    private bool _hasActiveChunk;
+    private int _activeChunkMinTx;
+    private int _activeChunkMinTy;
+    private int _activeChunkCols;
+    private int _activeChunkRows;
+
     private static readonly SolidColorBrush RootBgBrush = CreateFrozenBrush(Color.FromRgb(12, 15, 14));
     private static readonly SolidColorBrush TilePlaceholderBrush = CreateFrozenBrush(Color.FromRgb(16, 22, 19));
     private static readonly SolidColorBrush TileDimOverlayBrush = CreateFrozenBrush(Color.FromArgb(40, 8, 12, 10));
@@ -63,12 +78,24 @@ public sealed class ReconMapCanvas : FrameworkElement
     private static readonly Pen ScanLaserCorePen = CreateFrozenPen(Color.FromArgb(245, 252, 211, 77), 2.0);
     private static readonly SolidColorBrush ScanLaserDotBrush = CreateFrozenBrush(Color.FromRgb(252, 211, 77));
     private static readonly Pen ScanLaserDotBorderPen = CreateFrozenPen(Color.FromRgb(12, 15, 14), 1.4);
-    private static readonly SolidColorBrush SarPillBgBrush = CreateFrozenBrush(Color.FromArgb(225, 12, 15, 14));
-    private static readonly Pen SarPillBorderPen = CreateFrozenPen(Color.FromArgb(200, 223, 158, 67), 1.1);
+    private static readonly SolidColorBrush SarPillBgBrush = CreateFrozenBrush(Color.FromArgb(228, 12, 15, 14));
+    private static readonly Pen SarPillBorderPen = CreateFrozenPen(Color.FromArgb(205, 223, 158, 67), 1.1);
+    private static readonly SolidColorBrush SarTrackBgBrush = CreateFrozenBrush(Color.FromArgb(180, 26, 34, 30));
+    private static readonly SolidColorBrush SarTrackFillBrush = CreateFrozenBrush(Color.FromRgb(223, 158, 67));
+    private static readonly SolidColorBrush TilePendingFillBrush = CreateFrozenBrush(Color.FromArgb(22, 10, 14, 12));
+    private static readonly Pen TilePendingPen = CreateFrozenPen(Color.FromArgb(42, 109, 179, 134), 0.7);
+    private static readonly SolidColorBrush TileReadyFillBrush = CreateFrozenBrush(Color.FromArgb(26, 109, 179, 134));
+    private static readonly Pen TileReadyPen = CreateFrozenPen(Color.FromArgb(110, 109, 179, 134), 0.9);
+    private static readonly SolidColorBrush TileAnalyzedFillBrush = CreateFrozenBrush(Color.FromArgb(30, 56, 189, 248));
+    private static readonly Pen TileAnalyzedPen = CreateFrozenPen(Color.FromArgb(120, 56, 189, 248), 0.9);
+    private static readonly SolidColorBrush ActiveChunkFillBrush = CreateFrozenBrush(Color.FromArgb(34, 56, 189, 248));
+    private static readonly Pen ActiveChunkBorderPen = CreateFrozenPen(Color.FromArgb(230, 56, 189, 248), 1.7);
+    private static readonly SolidColorBrush ActiveChunkLabelBgBrush = CreateFrozenBrush(Color.FromArgb(225, 12, 18, 22));
+    private static readonly SolidColorBrush ActiveChunkTextBrush = CreateFrozenBrush(Color.FromRgb(125, 211, 252));
     private static readonly Pen SelOuterRingPen = CreateFrozenPen(Color.FromArgb(230, 230, 235, 232), 2.2);
     private static readonly SolidColorBrush CandidateFillBrush = CreateFrozenBrush(Color.FromRgb(19, 24, 22));
     private static readonly SolidColorBrush CandidatePillBgBrush = CreateFrozenBrush(Color.FromArgb(228, 12, 15, 14));
-    private static readonly SolidColorBrush[,] HeatBrushPalette = BuildHeatBrushPalette();
+    private static readonly RadialGradientBrush[,] HeatCloudPalette = BuildHeatCloudPalette();
 
     private int _tileInvalidatePending;
 
@@ -182,11 +209,60 @@ public sealed class ReconMapCanvas : FrameworkElement
                 CompositionTarget.Rendering += OnAnimationFrame;
             }
         }
-        else if (!_isGliding)
+        else
         {
-            CompositionTarget.Rendering -= OnAnimationFrame;
+            ClearLiveScanProgress();
+            if (!_isGliding)
+            {
+                CompositionTarget.Rendering -= OnAnimationFrame;
+            }
         }
         InvalidateVisual();
+    }
+
+    public void UpdateLiveScanProgress(
+        string phase,
+        string phaseLabel,
+        double progress01,
+        int gridZoom,
+        int minTx,
+        int minTy,
+        int cols,
+        int rows,
+        byte[]? tileStates,
+        int activeChunkMinTx = 0,
+        int activeChunkMinTy = 0,
+        int activeChunkCols = 0,
+        int activeChunkRows = 0)
+    {
+        _scanPhase = phase ?? string.Empty;
+        _scanPhaseLabel = string.IsNullOrWhiteSpace(phaseLabel) ? "СКАН" : phaseLabel;
+        _liveScanProgress = Math.Clamp(progress01, 0.0, 1.0);
+        _liveGridZoom = Math.Clamp(gridZoom, 12, 18);
+        _liveGridMinTx = minTx;
+        _liveGridMinTy = minTy;
+        _liveGridCols = Math.Max(0, cols);
+        _liveGridRows = Math.Max(0, rows);
+        _liveTileStates = tileStates;
+        _hasActiveChunk = activeChunkCols > 0 && activeChunkRows > 0;
+        _activeChunkMinTx = activeChunkMinTx;
+        _activeChunkMinTy = activeChunkMinTy;
+        _activeChunkCols = activeChunkCols;
+        _activeChunkRows = activeChunkRows;
+        InvalidateVisual();
+    }
+
+    public void ClearLiveScanProgress()
+    {
+        _scanPhase = string.Empty;
+        _scanPhaseLabel = "ПОДГОТОВКА";
+        _liveScanProgress = 0.0;
+        _liveGridCols = 0;
+        _liveGridRows = 0;
+        _liveTileStates = null;
+        _hasActiveChunk = false;
+        _activeChunkCols = 0;
+        _activeChunkRows = 0;
     }
 
     private void StopGlide()
@@ -569,27 +645,27 @@ public sealed class ReconMapCanvas : FrameworkElement
             }
         }
 
-        // 4. Anomaly Heatmap Overlay (bounded per-frame budget prevents render-thread lockup on macro scans)
+        // 4. Soft Cloud Anomaly Heatmap Overlay (overlapping radial glow spots, evenly sampled on macro scans)
         if (_showHeatmap && _heatCells.Count > 0)
         {
-            const int maxRenderCells = 4000;
-            var visMin = Math.Max(0.26, _minThreshold * 0.62);
-            var drawnCells = 0;
-            foreach (var cell in _heatCells)
+            const int maxRenderCells = 3600;
+            var visMin = Math.Max(0.24, _minThreshold * 0.60);
+            var stepStride = Math.Max(1, _heatCells.Count / maxRenderCells);
+            for (var hi = 0; hi < _heatCells.Count; hi += stepStride)
             {
+                var cell = _heatCells[hi];
                 if (cell.Score < visMin) continue;
                 var tl = GeoMath.LatLonToScreen(cell.LatMax, cell.LonMin, CenterLat, CenterLon, ZoomLevel, w, h);
                 var br = GeoMath.LatLonToScreen(cell.LatMin, cell.LonMax, CenterLat, CenterLon, ZoomLevel, w, h);
-                var cw = Math.Max(1.0, br.x - tl.x);
-                var ch = Math.Max(1.0, br.y - tl.y);
-                if (tl.x + cw < 0 || tl.x > w || tl.y + ch < 0 || tl.y > h) continue;
+                var cw = Math.Max(2.0, br.x - tl.x);
+                var ch = Math.Max(2.0, br.y - tl.y);
+                var rx = Math.Max(6.5, cw * 1.24);
+                var ry = Math.Max(6.5, ch * 1.24);
+                if (tl.x + rx < 0 || tl.x - rx > w || tl.y + ry < 0 || tl.y - ry > h) continue;
 
                 var intensity = Math.Clamp((cell.Score - visMin) / Math.Max(0.1, 1.0 - visMin), 0.0, 1.0);
-                dc.DrawRectangle(
-                    GetHeatBrush(intensity),
-                    null,
-                    new Rect(tl.x, tl.y, cw + 0.4, ch + 0.4));
-                if (++drawnCells >= maxRenderCells) break;
+                var centerPt = new Point(tl.x + cw * 0.5, tl.y + ch * 0.5);
+                dc.DrawEllipse(GetHeatCloudBrush(intensity), null, centerPt, rx, ry);
             }
         }
 
@@ -630,51 +706,123 @@ public sealed class ReconMapCanvas : FrameworkElement
             clipGeo.Freeze();
             dc.PushClip(clipGeo);
 
-            // Faint tactical scan grid & active sweep wake
-            var wakeTop = Math.Max(sectorRect.Top, sectorRect.Top + sectorRect.Height * _scanSweepPhase - Math.Min(110.0, sectorRect.Height * 0.36));
-            var sweepY = sectorRect.Top + sectorRect.Height * _scanSweepPhase;
+            // Live per-tile download & analysis status grid directly bound to map coordinates
+            var tileStates = _liveTileStates;
+            var totalLiveTiles = _liveGridCols * _liveGridRows;
+            if (tileStates is not null && totalLiveTiles > 0 && tileStates.Length >= totalLiveTiles && _liveGridCols <= 40 && _liveGridRows <= 40)
+            {
+                var dlAlpha = (byte)Math.Clamp(72 + 88 * pulse01, 45, 165);
+                var dlFill = CreateFrozenBrush(Color.FromArgb(dlAlpha, 223, 158, 67));
+                var dlPen = CreateFrozenPen(Color.FromArgb(225, 252, 211, 77), 1.25);
+
+                for (var gy = 0; gy < _liveGridRows; gy++)
+                {
+                    var txTopLat = GeoMath.TileYToLat(_liveGridMinTy + gy, _liveGridZoom);
+                    var txBotLat = GeoMath.TileYToLat(_liveGridMinTy + gy + 1, _liveGridZoom);
+                    for (var gx = 0; gx < _liveGridCols; gx++)
+                    {
+                        var st = tileStates[gy * _liveGridCols + gx];
+                        var txLeftLon = GeoMath.TileXToLon(_liveGridMinTx + gx, _liveGridZoom);
+                        var txRightLon = GeoMath.TileXToLon(_liveGridMinTx + gx + 1, _liveGridZoom);
+                        var pTl = GeoMath.LatLonToScreen(txTopLat, txLeftLon, CenterLat, CenterLon, ZoomLevel, w, h);
+                        var pBr = GeoMath.LatLonToScreen(txBotLat, txRightLon, CenterLat, CenterLon, ZoomLevel, w, h);
+                        var tileRect = new Rect(
+                            new Point(Math.Min(pTl.x, pBr.x), Math.Min(pTl.y, pBr.y)),
+                            new Point(Math.Max(pTl.x, pBr.x), Math.Max(pTl.y, pBr.y)));
+                        if (tileRect.Right < -10 || tileRect.Left > w + 10 || tileRect.Bottom < -10 || tileRect.Top > h + 10)
+                            continue;
+
+                        if (st == 1)
+                        {
+                            dc.DrawRectangle(dlFill, dlPen, tileRect);
+                        }
+                        else if (st == 2)
+                        {
+                            dc.DrawRectangle(TileReadyFillBrush, TileReadyPen, tileRect);
+                        }
+                        else if (st == 3)
+                        {
+                            dc.DrawRectangle(TileAnalyzedFillBrush, TileAnalyzedPen, tileRect);
+                        }
+                        else if (tileRect.Width >= 10 && tileRect.Height >= 10)
+                        {
+                            dc.DrawRectangle(TilePendingFillBrush, TilePendingPen, tileRect);
+                        }
+                    }
+                }
+            }
+
+            // Highlight exact active zone/chunk or Z18 ROI currently under CV analysis
+            var activeRect = sectorRect;
+            if (_hasActiveChunk && _activeChunkCols > 0 && _activeChunkRows > 0)
+            {
+                var cTl = GeoMath.LatLonToScreen(
+                    GeoMath.TileYToLat(_activeChunkMinTy, _liveGridZoom),
+                    GeoMath.TileXToLon(_activeChunkMinTx, _liveGridZoom),
+                    CenterLat, CenterLon, ZoomLevel, w, h);
+                var cBr = GeoMath.LatLonToScreen(
+                    GeoMath.TileYToLat(_activeChunkMinTy + _activeChunkRows, _liveGridZoom),
+                    GeoMath.TileXToLon(_activeChunkMinTx + _activeChunkCols, _liveGridZoom),
+                    CenterLat, CenterLon, ZoomLevel, w, h);
+                var candActive = new Rect(
+                    new Point(Math.Min(cTl.x, cBr.x), Math.Min(cTl.y, cBr.y)),
+                    new Point(Math.Max(cTl.x, cBr.x), Math.Max(cTl.y, cBr.y)));
+                if (candActive.Width >= 8 && candActive.Height >= 8)
+                {
+                    activeRect = candActive;
+                    dc.DrawRectangle(ActiveChunkFillBrush, ActiveChunkBorderPen, activeRect);
+                    DrawCornerBrackets(dc, activeRect, Color.FromRgb(125, 211, 252), 14, 2.0);
+                    if (activeRect.Width >= 90 && activeRect.Height >= 28)
+                    {
+                        var zoneTxt = new FormattedText(
+                            $"ИССЛЕДУЕТСЯ · {_activeChunkCols}×{_activeChunkRows}",
+                            CultureInfo.InvariantCulture,
+                            FlowDirection.LeftToRight,
+                            _monoTypeface,
+                            9.5,
+                            ActiveChunkTextBrush,
+                            dpi);
+                        var zBg = new Rect(activeRect.Left + 6, activeRect.Top + 6, zoneTxt.Width + 10, zoneTxt.Height + 4);
+                        dc.DrawRoundedRectangle(ActiveChunkLabelBgBrush, ActiveChunkBorderPen, zBg, 4, 4);
+                        dc.DrawText(zoneTxt, new Point(zBg.X + 5, zBg.Y + 2));
+                    }
+                }
+            }
+
+            // Laser sweep inside the currently active region (whole sector during tile load, or active chunk/ROI during CV)
+            var wakeTop = Math.Max(activeRect.Top, activeRect.Top + activeRect.Height * _scanSweepPhase - Math.Min(110.0, activeRect.Height * 0.36));
+            var sweepY = activeRect.Top + activeRect.Height * _scanSweepPhase;
             var wakeH = Math.Max(0.0, sweepY - wakeTop);
             if (wakeH > 1.0)
             {
                 dc.DrawRectangle(
                     ScanSweepBrush,
                     null,
-                    new Rect(sectorRect.Left, wakeTop, sectorRect.Width, wakeH));
+                    new Rect(activeRect.Left, wakeTop, activeRect.Width, wakeH));
             }
 
-            // Highlighted SAR sub-sector lattice near the active laser wavefront
-            var cellSpan = Math.Clamp(Math.Min(sectorRect.Width, sectorRect.Height) / 6.0, 22.0, 64.0);
-            for (var mx = sectorRect.Left + cellSpan; mx < sectorRect.Right; mx += cellSpan)
+            // Subtle sector lattice when no fine tile overlay is rendered
+            if (tileStates is null || totalLiveTiles > 1600)
             {
-                dc.DrawLine(ScanMeshPen, new Point(mx, sectorRect.Top), new Point(mx, sectorRect.Bottom));
-            }
-            for (var my = sectorRect.Top + cellSpan; my < sectorRect.Bottom; my += cellSpan)
-            {
-                var distToBeam = Math.Abs(my - sweepY);
-                if (distToBeam < cellSpan * 1.6)
+                var cellSpan = Math.Clamp(Math.Min(sectorRect.Width, sectorRect.Height) / 6.0, 22.0, 64.0);
+                for (var mx = sectorRect.Left + cellSpan; mx < sectorRect.Right; mx += cellSpan)
                 {
-                    var alpha = (byte)Math.Clamp(85 * (1.0 - distToBeam / (cellSpan * 1.6)), 12, 85);
-                    var glowBrush = new SolidColorBrush(Color.FromArgb(alpha, 223, 158, 67));
-                    glowBrush.Freeze();
-                    var glowPen = new Pen(glowBrush, 1.0);
-                    glowPen.Freeze();
-                    dc.DrawLine(glowPen, new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
+                    dc.DrawLine(ScanMeshPen, new Point(mx, sectorRect.Top), new Point(mx, sectorRect.Bottom));
                 }
-                else
+                for (var my = sectorRect.Top + cellSpan; my < sectorRect.Bottom; my += cellSpan)
                 {
                     dc.DrawLine(ScanMeshPen, new Point(sectorRect.Left, my), new Point(sectorRect.Right, my));
                 }
             }
 
-            // Cross-axis telemetry tracer & locking diamond
-            var traceX = sectorRect.Left + sectorRect.Width * (0.5 + 0.40 * Math.Sin(_scanPulsePhase * 1.65));
-            dc.DrawLine(ScanTracePen, new Point(traceX, sectorRect.Top), new Point(traceX, sectorRect.Bottom));
+            // Cross-axis telemetry tracer & locking diamond inside active zone
+            var traceX = activeRect.Left + activeRect.Width * (0.5 + 0.40 * Math.Sin(_scanPulsePhase * 1.65));
+            dc.DrawLine(ScanTracePen, new Point(traceX, activeRect.Top), new Point(traceX, activeRect.Bottom));
 
-            // Expanding SAR lock rings at intersection (traceX, sweepY)
             for (var ringIdx = 0; ringIdx < 2; ringIdx++)
             {
                 var rPhase = (_scanPulsePhase * 0.9 + ringIdx * 0.5) % 1.0;
-                var radius = 6.0 + rPhase * 30.0;
+                var radius = 5.0 + rPhase * 26.0;
                 var rAlpha = (byte)Math.Clamp((1.0 - rPhase) * 190, 0, 190);
                 var ringBrush = new SolidColorBrush(Color.FromArgb(rAlpha, 109, 179, 134));
                 ringBrush.Freeze();
@@ -683,33 +831,39 @@ public sealed class ReconMapCanvas : FrameworkElement
                 dc.DrawEllipse(null, ringPen, new Point(traceX, sweepY), radius, radius);
             }
 
-            // Dual-layer core laser beam (soft outer aura + sharp bright core)
-            dc.DrawLine(ScanLaserAuraPen, new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
-            dc.DrawLine(ScanLaserCorePen, new Point(sectorRect.Left, sweepY), new Point(sectorRect.Right, sweepY));
+            // Dual-layer core laser beam
+            dc.DrawLine(ScanLaserAuraPen, new Point(activeRect.Left, sweepY), new Point(activeRect.Right, sweepY));
+            dc.DrawLine(ScanLaserCorePen, new Point(activeRect.Left, sweepY), new Point(activeRect.Right, sweepY));
+            dc.DrawEllipse(ScanLaserDotBrush, ScanLaserDotBorderPen, new Point(traceX, sweepY), 4.0, 4.0);
 
-            dc.DrawEllipse(ScanLaserDotBrush, ScanLaserDotBorderPen, new Point(traceX, sweepY), 4.2, 4.2);
-
-            // Compact top-center HUD pill inside active scan frame
-            if (sectorRect.Width >= 150 && sectorRect.Height >= 70)
+            // Real telemetry HUD pill + live progress track bound directly to current scan phase & percentage
+            if (sectorRect.Width >= 140 && sectorRect.Height >= 56)
             {
+                var pct = (int)Math.Clamp(Math.Round(_liveScanProgress * 100.0), 0, 100);
+                var phaseCaption = string.IsNullOrWhiteSpace(_scanPhaseLabel) ? "СКАН ИСЗ" : _scanPhaseLabel;
                 var sarBadge = new FormattedText(
-                    $"SAR СКАН · Z{_scanZoom} · {(int)Math.Round(_scanSweepPhase * 100)}%",
+                    $"{phaseCaption} · {pct}%",
                     CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight,
                     _monoTypeface,
                     10.5,
                     ScanLaserDotBrush,
                     dpi);
-                var sarW = sarBadge.Width + 22;
-                var sarH = sarBadge.Height + 6;
+                var sarW = Math.Max(148.0, sarBadge.Width + 24);
+                var sarH = sarBadge.Height + 12;
                 var sarX = sectorRect.Left + (sectorRect.Width - sarW) / 2.0;
                 var sarY = sectorRect.Top + 10;
                 var sarRect = new Rect(sarX, sarY, sarW, sarH);
                 dc.DrawRoundedRectangle(SarPillBgBrush, SarPillBorderPen, sarRect, 6, 6);
                 var pulseDotBrush = new SolidColorBrush(Color.FromArgb((byte)(140 + 115 * pulse01), 223, 158, 67));
                 pulseDotBrush.Freeze();
-                dc.DrawEllipse(pulseDotBrush, null, new Point(sarX + 9, sarY + sarH / 2.0), 3.0, 3.0);
+                dc.DrawEllipse(pulseDotBrush, null, new Point(sarX + 9, sarY + sarBadge.Height / 2.0 + 3), 3.0, 3.0);
                 dc.DrawText(sarBadge, new Point(sarX + 16, sarY + 3));
+
+                var barTrack = new Rect(sarX + 8, sarRect.Bottom - 6, sarW - 16, 3);
+                dc.DrawRoundedRectangle(SarTrackBgBrush, null, barTrack, 1.5, 1.5);
+                var barFillW = Math.Max(3.0, barTrack.Width * Math.Clamp(_liveScanProgress, 0.02, 1.0));
+                dc.DrawRoundedRectangle(SarTrackFillBrush, null, new Rect(barTrack.X, barTrack.Y, barFillW, barTrack.Height), 1.5, 1.5);
             }
 
             dc.Pop();
@@ -861,9 +1015,9 @@ public sealed class ReconMapCanvas : FrameworkElement
         return p;
     }
 
-    private static SolidColorBrush[,] BuildHeatBrushPalette()
+    private static RadialGradientBrush[,] BuildHeatCloudPalette()
     {
-        var palette = new SolidColorBrush[3, 16];
+        var palette = new RadialGradientBrush[3, 12];
         var baseColors = new[]
         {
             Color.FromRgb(91, 157, 114),
@@ -873,21 +1027,35 @@ public sealed class ReconMapCanvas : FrameworkElement
         for (var band = 0; band < 3; band++)
         {
             var c = baseColors[band];
-            for (var step = 0; step < 16; step++)
+            for (var step = 0; step < 12; step++)
             {
-                var t = step / 15.0;
-                var alpha = (byte)Math.Clamp(38 + t * 125, 38, 170);
-                palette[band, step] = CreateFrozenBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+                var t = step / 11.0;
+                var peakAlpha = (byte)Math.Clamp(42 + t * 88, 42, 132);
+                var midAlpha = (byte)Math.Round(peakAlpha * 0.56);
+                var outerAlpha = (byte)Math.Round(peakAlpha * 0.18);
+                var rg = new RadialGradientBrush
+                {
+                    Center = new Point(0.5, 0.5),
+                    GradientOrigin = new Point(0.5, 0.5),
+                    RadiusX = 0.5,
+                    RadiusY = 0.5,
+                };
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(peakAlpha, c.R, c.G, c.B), 0.0));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(midAlpha, c.R, c.G, c.B), 0.42));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(outerAlpha, c.R, c.G, c.B), 0.76));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0));
+                rg.Freeze();
+                palette[band, step] = rg;
             }
         }
         return palette;
     }
 
-    private static SolidColorBrush GetHeatBrush(double intensity)
+    private static RadialGradientBrush GetHeatCloudBrush(double intensity)
     {
         var band = intensity < 0.45 ? 0 : (intensity < 0.78 ? 1 : 2);
-        var step = Math.Clamp((int)Math.Round(intensity * 15.0), 0, 15);
-        return HeatBrushPalette[band, step];
+        var step = Math.Clamp((int)Math.Round(intensity * 11.0), 0, 11);
+        return HeatCloudPalette[band, step];
     }
 
     private static Color ConfidenceColor(int conf)

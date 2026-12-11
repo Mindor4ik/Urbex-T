@@ -281,6 +281,8 @@ public static class SatelliteAnalyzer
         public double OvergrowthInterleave;
         public double UniformRoofPenalty;
         public double CanopyContrast;
+        public double StdDev;
+        public bool UniformRoof;
         public bool IsUpscaled;
         public double RawScore;
         public double SmoothedScore;
@@ -383,7 +385,8 @@ public static class SatelliteAnalyzer
         ReconScanOptions options,
         IReadOnlyList<UrbexObject>? existingObjects = null,
         int maxCandidates = 65,
-        IReadOnlyDictionary<(int tx, int ty), bool>? upscaledTileFlags = null)
+        IReadOnlyDictionary<(int tx, int ty), bool>? upscaledTileFlags = null,
+        Action<int, int, int, int, int, int>? onChunkProgress = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         const int tilePx = 256;
@@ -392,6 +395,7 @@ public static class SatelliteAnalyzer
 
         if (gridCols <= 12 && gridRows <= 12)
         {
+            onChunkProgress?.Invoke(minTileX, minTileY, gridCols, gridRows, 1, 1);
             var directPatches = new List<ReconTilePatch>(tileBgraByCoord.Count);
             foreach (var kv in tileBgraByCoord)
             {
@@ -405,70 +409,78 @@ public static class SatelliteAnalyzer
             return directRes;
         }
 
-        var allHeat = new List<ReconHeatCell>(Math.Min(25000, tileBgraByCoord.Count * 12));
-        var rawCandidates = new List<ReconCandidate>();
-        var seenHeatKeys = new HashSet<(int tx, int ty, int gx, int gy)>();
-        var maxCellScore = 0.0;
-        var snowSumWeighted = 0.0;
-        var snowChunksWeight = 0;
-
+        var chunkRects = new List<(int cx, int cy, int cCols, int cRows)>();
         for (var cy = 0; cy < gridRows; cy += strideTiles)
         {
             var cRows = Math.Min(chunkTiles, gridRows - cy);
             for (var cx = 0; cx < gridCols; cx += strideTiles)
             {
                 var cCols = Math.Min(chunkTiles, gridCols - cx);
-                var cMinTx = minTileX + cx;
-                var cMinTy = minTileY + cy;
-                var chunkPatches = new List<ReconTilePatch>(cCols * cRows);
-
-                for (var ry = 0; ry < cRows; ry++)
-                {
-                    for (var rx = 0; rx < cCols; rx++)
-                    {
-                        var key = (cMinTx + rx, cMinTy + ry);
-                        if (tileBgraByCoord.TryGetValue(key, out var bgra) && bgra.Length >= tilePx * tilePx * 4)
-                        {
-                            var isUp = upscaledTileFlags is not null && upscaledTileFlags.TryGetValue(key, out var u) && u;
-                            chunkPatches.Add(new ReconTilePatch(key.Item1, key.Item2, tilePx, tilePx, bgra, isUp));
-                        }
-                    }
-                }
-
-                if (chunkPatches.Count == 0) continue;
-
-                var chunkRes = AnalyzeTileMosaicRect(
-                    chunkPatches, cMinTx, cMinTy, cCols, cRows, zoom, options, existingObjects);
-
-                if (chunkRes.MaxCellScore > maxCellScore) maxCellScore = chunkRes.MaxCellScore;
-                snowSumWeighted += chunkRes.SnowCoverageFrac * chunkPatches.Count;
-                snowChunksWeight += chunkPatches.Count;
-
-                foreach (var hc in chunkRes.HeatmapCells)
-                {
-                    if (hc.Score < 0.26) continue;
-                    var gxTile = hc.GridX / (tilePx / CellSizePx);
-                    var gyTile = hc.GridY / (tilePx / CellSizePx);
-                    var localGx = hc.GridX % (tilePx / CellSizePx);
-                    var localGy = hc.GridY % (tilePx / CellSizePx);
-                    var hKey = (cMinTx + gxTile, cMinTy + gyTile, localGx, localGy);
-                    if (seenHeatKeys.Add(hKey))
-                    {
-                        allHeat.Add(hc);
-                    }
-                }
-
-                foreach (var cand in chunkRes.Candidates)
-                {
-                    // Translate chunk-local CropX/CropY into full-grid pixel coordinates
-                    cand.CropX += cx * tilePx;
-                    cand.CropY += cy * tilePx;
-                    rawCandidates.Add(cand);
-                }
-
+                chunkRects.Add((cx, cy, cCols, cRows));
                 if (cy + cRows >= gridRows && cx + cCols >= gridCols) break;
             }
             if (cy + chunkTiles >= gridRows) break;
+        }
+
+        var allHeat = new List<ReconHeatCell>(Math.Min(25000, tileBgraByCoord.Count * 12));
+        var rawCandidates = new List<ReconCandidate>();
+        var seenHeatKeys = new HashSet<(int tx, int ty, int gx, int gy)>();
+        var maxCellScore = 0.0;
+        var snowSumWeighted = 0.0;
+        var snowChunksWeight = 0;
+        var totalChunks = Math.Max(1, chunkRects.Count);
+
+        for (var chunkIdx = 0; chunkIdx < chunkRects.Count; chunkIdx++)
+        {
+            var (cx, cy, cCols, cRows) = chunkRects[chunkIdx];
+            var cMinTx = minTileX + cx;
+            var cMinTy = minTileY + cy;
+            onChunkProgress?.Invoke(cMinTx, cMinTy, cCols, cRows, chunkIdx + 1, totalChunks);
+
+            var chunkPatches = new List<ReconTilePatch>(cCols * cRows);
+            for (var ry = 0; ry < cRows; ry++)
+            {
+                for (var rx = 0; rx < cCols; rx++)
+                {
+                    var key = (cMinTx + rx, cMinTy + ry);
+                    if (tileBgraByCoord.TryGetValue(key, out var bgra) && bgra.Length >= tilePx * tilePx * 4)
+                    {
+                        var isUp = upscaledTileFlags is not null && upscaledTileFlags.TryGetValue(key, out var u) && u;
+                        chunkPatches.Add(new ReconTilePatch(key.Item1, key.Item2, tilePx, tilePx, bgra, isUp));
+                    }
+                }
+            }
+
+            if (chunkPatches.Count == 0) continue;
+
+            var chunkRes = AnalyzeTileMosaicRect(
+                chunkPatches, cMinTx, cMinTy, cCols, cRows, zoom, options, existingObjects);
+
+            if (chunkRes.MaxCellScore > maxCellScore) maxCellScore = chunkRes.MaxCellScore;
+            snowSumWeighted += chunkRes.SnowCoverageFrac * chunkPatches.Count;
+            snowChunksWeight += chunkPatches.Count;
+
+            foreach (var hc in chunkRes.HeatmapCells)
+            {
+                if (hc.Score < 0.26) continue;
+                var gxTile = hc.GridX / (tilePx / CellSizePx);
+                var gyTile = hc.GridY / (tilePx / CellSizePx);
+                var localGx = hc.GridX % (tilePx / CellSizePx);
+                var localGy = hc.GridY % (tilePx / CellSizePx);
+                var hKey = (cMinTx + gxTile, cMinTy + gyTile, localGx, localGy);
+                if (seenHeatKeys.Add(hKey))
+                {
+                    allHeat.Add(hc);
+                }
+            }
+
+            foreach (var cand in chunkRes.Candidates)
+            {
+                // Translate chunk-local CropX/CropY into full-grid pixel coordinates
+                cand.CropX += cx * tilePx;
+                cand.CropY += cy * tilePx;
+                rawCandidates.Add(cand);
+            }
         }
 
         // Non-maximum suppression across chunks
@@ -627,8 +639,8 @@ public static class SatelliteAnalyzer
             var chroma = maxRgb - minRgb;
             var exg = (2 * g) - r - b;
 
-            // Winter snow cover: very bright, cool/neutral low-chroma pixels
-            if (lRaw >= 196f && chroma <= 26 && b >= r - 6 && (g - b <= 10))
+            // Winter snow cover: cool-tinted bright snow or snow-glare white (never sunlit weathered concrete panels)
+            if ((lRaw >= 234f && chroma <= 20) || (lRaw >= 204f && chroma <= 20 && b >= r + 1 && (g - b <= 6)))
             {
                 pClass[i] = 5;
                 snowPixelCount++;
@@ -637,7 +649,7 @@ public static class SatelliteAnalyzer
 
             var isVeg = (exg > 11 && g >= r + 1 && g >= b + 4 && l > 24 && l < 218)
                 || (g > r && g > b + 10 && exg > 8 && l > 26 && l < 178);
-            var isFoliageShadow = !isVeg && l < 68 && g >= r + 2 && g >= b + 2 && exg >= 6;
+            var isFoliageShadow = !isVeg && lRaw < 68 && g >= r + 2 && g >= b + 2 && exg >= 6;
             if (isVeg || isFoliageShadow)
             {
                 pClass[i] = 1;
@@ -670,14 +682,17 @@ public static class SatelliteAnalyzer
             var rgDiff = Math.Abs(r - g);
             var gbDiff = Math.Abs(g - b);
             var rbDiff = Math.Abs(r - b);
-            // Weathered concrete, slate, brick dust, and dark tar-paper roofs across normalized exposure
-            var isConcreteOrSlate = rgDiff <= 19 && gbDiff <= 19 && rbDiff <= 26 && l >= 46f && l <= 212f;
+            // Warm brownish sandy dirt / forest trails must not pretend to be neutral grey concrete roofs
+            var isWarmDirt = r > b + 10 && g > b + 6 && l < 168f && chroma >= 14;
+            // Weathered concrete (including bright sunlit Soviet panel roofs up to L=234), slate, and dark tar-paper roofs
+            var isConcreteOrSlate = !isWarmDirt && rgDiff <= 18 && gbDiff <= 18 && rbDiff <= 22 && l >= 46f && l <= 234f;
             if (isRust || isConcreteOrSlate)
             {
                 pClass[i] = 3;
             }
         }
         var sceneSnowFrac = pxTotal > 0 ? (double)snowPixelCount / pxTotal : 0.0;
+        var isWinterScene = sceneSnowFrac >= 0.22;
 
         // 2. Per-cell spectral, 4-orientation tensor, 8x8 sub-block collapse & perforation extraction
         for (var gy = 0; gy < rows; gy++)
@@ -771,12 +786,12 @@ public static class SatelliteAnalyzer
 
                         if (x > 2 && x < width - 3 && y > 2 && y < height - 3)
                         {
-                            // Ignore pure foliage-to-foliage interior edges (tree canopies, shrubs, hedges)
+                            // Ignore curved foliage-to-soil edges in forest clearings; keep mineral/structural boundaries
                             var hasNonVegSupport = (cls != 1 && cls != 4)
-                                || (pClass[p - 1] != 1 && pClass[p - 1] != 4)
-                                || (pClass[p + 1] != 1 && pClass[p + 1] != 4)
-                                || (pClass[p - width] != 1 && pClass[p - width] != 4)
-                                || (pClass[p + width] != 1 && pClass[p + width] != 4);
+                                || pClass[p - 1] == 3
+                                || pClass[p + 1] == 3
+                                || pClass[p - width] == 3
+                                || pClass[p + width] == 3;
 
                             if (hasNonVegSupport)
                             {
@@ -899,23 +914,23 @@ public static class SatelliteAnalyzer
                     && subBlockCollapse < 0.14
                     && (vegFrac < 0.14 || (cornerBalance < 0.14 && rectRatio > 0.80));
 
-                // Broken/damaged roof texture MUST be anchored on mineral/roof mass (prevents bush+fence & shoreline false hits)
-                var snowDampen = snowFrac > 0.25 ? Math.Clamp(1.0 - (snowFrac - 0.22) * 1.15, 0.25, 1.0) : 1.0;
+                // Broken/damaged roof texture MUST be anchored on mineral/roof mass; only apply winter dampening on snowy scenes
+                var snowDampen = isWinterScene && snowFrac > 0.25 ? Math.Clamp(1.0 - (snowFrac - 0.22) * 1.15, 0.25, 1.0) : 1.0;
                 var voidContrast = Math.Clamp(Math.Min(darkFrac, mineralFrac + brightFrac) * 4.8, 0.0, 1.0);
                 var textureScore = Math.Clamp((stdDev - 12.0) / 36.0, 0.0, 1.0);
                 var rawDecay = voidContrast * 0.28 + perfScore * 0.28 + subBlockCollapse * 0.20 + textureScore * 0.12 + shadowRelief * 0.12;
                 var decayScore = Math.Clamp(rawDecay * (0.18 + 0.82 * mineralCoverage) * snowDampen, 0.0, 1.0);
 
-                // Nature reclaiming man-made contours: requires actual mineral/roof footprint alongside patchy veg
+                // Nature reclaiming man-made contours: requires actual architectural mineral footprint & structural corners
                 var vegPatchBell = vegFrac is >= 0.06 and <= 0.80
                     ? Math.Sin(Math.Clamp((vegFrac - 0.06) / 0.74, 0.0, 1.0) * Math.PI)
                     : 0.0;
-                var manMadePresence = mineralFrac >= 0.07
+                var manMadePresence = mineralFrac >= 0.12 && (concreteFrac >= 0.16 || rustFrac >= 0.06)
                     ? Math.Clamp(
-                        concreteFrac * 1.60 + rustFrac * 1.85 + edgeDensity * rectRatio * mineralCoverage * 0.95 + shadowRelief * 0.35,
+                        concreteFrac * 1.35 + rustFrac * 1.85 + edgeDensity * rectRatio * cornerBalance * mineralCoverage * 0.95 + shadowRelief * 0.35,
                         0.0, 1.0)
                     : 0.0;
-                var overgrowth = Math.Clamp(vegPatchBell * manMadePresence * 1.48 * snowDampen, 0.0, 1.0);
+                var overgrowth = Math.Clamp(vegPatchBell * manMadePresence * 1.32 * snowDampen, 0.0, 1.0);
                 if (isLinearRoad) overgrowth *= 0.25;
 
                 // Active modern roofs, greenhouses, water shorelines, winter snow cover, chaotic scree, and fences+bushes penalties
@@ -923,7 +938,7 @@ public static class SatelliteAnalyzer
                 var vividModernRoof = vividFrac > 0.20 && perfScore < 0.20 && rustFrac < 0.06;
                 var brightGreenhouse = brightFrac > 0.56 && rustFrac < 0.03 && darkFrac < 0.05 && subBlockCollapse < 0.15;
                 var waterShoreGuard = waterFrac > 0.18;
-                var snowWinterGuard = snowFrac > 0.32 ? Math.Clamp((snowFrac - 0.28) * 0.72, 0.0, 0.50) : 0.0;
+                var snowWinterGuard = isWinterScene && snowFrac > 0.32 ? Math.Clamp((snowFrac - 0.28) * 0.72, 0.0, 0.50) : 0.0;
                 var fenceOrBushPenalty = vegFrac > 0.24 && mineralFrac < 0.14 && cornerBalance < 0.46;
                 var activePenalty = (uniformRoof ? 0.28 : 0.0)
                     + (vividModernRoof ? 0.32 : 0.0)
@@ -956,18 +971,20 @@ public static class SatelliteAnalyzer
                     DecayScore = decayScore,
                     OvergrowthInterleave = overgrowth,
                     UniformRoofPenalty = Math.Clamp(activePenalty, 0.0, 0.75),
+                    StdDev = stdDev,
+                    UniformRoof = uniformRoof,
                     IsUpscaled = cellIsUpscaled,
                 };
             }
         }
 
-        // 3. Canopy contrast (spots hidden concrete bunkers / clearings surrounded by dense forest)
+        // 3. Canopy contrast & forest-embedded Soviet concrete building recognition
         for (var gy = 0; gy < rows; gy++)
         {
             for (var gx = 0; gx < cols; gx++)
             {
                 var c = grid[gx, gy];
-                double ringVegSum = 0;
+                double ringVegSum = 0, ringConcSum = 0, ringEdgeSum = 0;
                 int ringCount = 0;
                 for (var dy = -2; dy <= 2; dy++)
                 {
@@ -979,14 +996,29 @@ public static class SatelliteAnalyzer
                         if (nx >= 0 && nx < cols && ny >= 0 && ny < rows)
                         {
                             ringVegSum += grid[nx, ny].VegFrac;
+                            ringConcSum += grid[nx, ny].ConcreteFrac;
+                            ringEdgeSum += grid[nx, ny].EdgeDensity;
                             ringCount++;
                         }
                     }
                 }
                 var surroundVeg = ringCount > 0 ? ringVegSum / ringCount : 0.0;
-                if (surroundVeg > 0.48 && (c.MineralFrac + c.EdgeDensity * 0.35) > 0.16 && c.MineralFrac >= 0.10)
+                var surroundConc = ringCount > 0 ? ringConcSum / ringCount : 0.0;
+                var surroundEdge = ringCount > 0 ? ringEdgeSum / ringCount : 0.0;
+
+                var hasArchConcrete = c.ConcreteFrac >= 0.28
+                    && (c.EdgeDensity >= 0.16 || surroundConc >= 0.18)
+                    && (c.CornerBalance >= 0.22 || surroundConc >= 0.22);
+                if (surroundVeg >= 0.45 && (hasArchConcrete || (options.Profile == "forest_bunker" && c.MineralFrac >= 0.14 && c.EdgeDensity >= 0.14)))
                 {
-                    c.CanopyContrast = Math.Clamp((surroundVeg - c.VegFrac) * 1.65, 0.0, 1.0);
+                    c.CanopyContrast = Math.Clamp((surroundVeg - c.VegFrac) * 1.55, 0.0, 1.0);
+                }
+
+                // Weathered concrete blocks engulfed by forest (e.g. Pripyat intact panel roofs surrounded by trees)
+                if (c.UniformRoof && surroundVeg >= 0.44 && c.ConcreteFrac >= 0.40 &&
+                    (c.StdDev >= 9.0 || surroundConc >= 0.22 || surroundEdge >= 0.22))
+                {
+                    c.UniformRoofPenalty = Math.Max(0.0, c.UniformRoofPenalty - 0.22);
                 }
 
                 c.RawScore = ComputeProfileScore(c, options.Profile);
@@ -1162,17 +1194,23 @@ public static class SatelliteAnalyzer
                     if (avgMineral < 0.14 && (avgVeg > 0.30 || avgCorner < 0.30) && options.Profile != "forest_bunker")
                         continue;
 
-                    // Multi-signal evidence gate: require at least one clear structural, corrosion, or roof-decay cue
+                    // Multi-signal evidence gate & anti-forest-trail guard
                     var cAvgEdge = cluster.Average(c => c.EdgeDensity);
                     var cAvgRust = cluster.Average(c => c.RustFrac);
                     var cAvgDecay = cluster.Average(c => c.DecayScore);
                     var cAvgOver = cluster.Average(c => c.OvergrowthInterleave);
+                    var cAvgConc = cluster.Average(c => c.ConcreteFrac);
+                    var cAvgCanopy = cluster.Average(c => c.CanopyContrast);
+                    var cMaxConc = cluster.Max(c => c.ConcreteFrac);
                     if (options.Profile != "forest_bunker" && avgCorner < 0.16 && cAvgRust < 0.12 && cAvgDecay < 0.22)
+                        continue;
+                    if (options.Profile != "forest_bunker" && cAvgDecay < 0.20 && cAvgRust < 0.12 && cMaxConc < 0.34)
                         continue;
                     var strongClues = (cAvgEdge >= 0.24 && avgCorner >= 0.28 ? 1 : 0)
                         + (cAvgRust >= 0.18 ? 1 : 0)
                         + (cAvgDecay >= 0.30 ? 1 : 0)
-                        + (cAvgOver >= 0.24 ? 1 : 0);
+                        + (cAvgOver >= 0.24 && cAvgConc >= 0.25 ? 1 : 0)
+                        + (cAvgCanopy >= 0.30 && cAvgConc >= 0.32 && cAvgEdge >= 0.20 ? 1 : 0);
                     if (options.Profile != "forest_bunker" && strongClues == 0)
                         continue;
                 }
@@ -1303,13 +1341,13 @@ public static class SatelliteAnalyzer
             return Math.Clamp(fb + c.OvergrowthInterleave * 0.08 - c.UniformRoofPenalty - pureForestPenalty * 0.6, 0.0, 1.0);
         }
 
-        // "all": Evaluate dominant physical abandonment regime instead of requiring all 4 simultaneously
+        // "all": Evaluate dominant physical abandonment regime grounded in structural concrete/decay/corrosion
         var collapsePath = c.DecayScore * 0.62 + structScore * 0.38;
-        var overgrownPath = c.OvergrowthInterleave * 0.56 + structScore * 0.26 + c.DecayScore * 0.18;
+        var overgrownPath = c.OvergrowthInterleave * 0.50 + structScore * 0.28 + c.DecayScore * 0.22;
         var industrialPath = c.RustFrac * 0.44 + structScore * 0.34 + c.DecayScore * 0.22;
-        var bunkerPath = c.CanopyContrast * 0.52 + structScore * 0.28 + Math.Clamp(c.ConcreteFrac * 1.5, 0.0, 1.0) * 0.20;
+        var bunkerPath = c.CanopyContrast * 0.42 + structScore * 0.30 + Math.Clamp(c.ConcreteFrac * 1.35, 0.0, 1.0) * 0.28;
         var dominantPath = Math.Max(Math.Max(collapsePath, overgrownPath), Math.Max(industrialPath, bunkerPath));
-        var multiSynergy = (c.DecayScore + c.OvergrowthInterleave + c.RustFrac + c.CanopyContrast) * 0.06;
+        var multiSynergy = (c.DecayScore + c.OvergrowthInterleave + c.RustFrac + c.CanopyContrast) * 0.05;
 
         return Math.Clamp(dominantPath + multiSynergy - c.UniformRoofPenalty - pureForestPenalty, 0.0, 1.0);
     }
@@ -1495,9 +1533,13 @@ public static class SatelliteAnalyzer
     private static (string title, string category, string iconId) ClassifyCandidate(
         double edge, double rust, double overgrowth, double decay, double canopy, double areaM2, string profile)
     {
-        if (profile == "forest_bunker" || (canopy >= 0.30 && areaM2 < 2400))
+        if (profile == "forest_bunker" || (canopy >= 0.30 && areaM2 < 650))
         {
             return ("Предп. спецобъект / оголовок в массиве", "bunker", "bunker");
+        }
+        if (canopy >= 0.28 && areaM2 >= 650 && decay < 0.35 && rust < 0.24)
+        {
+            return ("Заросший бетонный корпус в массиве", "ruins", "sanatorium");
         }
         if (rust >= 0.35 && areaM2 >= 1400)
         {

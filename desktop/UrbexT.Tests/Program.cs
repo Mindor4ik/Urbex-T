@@ -1176,6 +1176,122 @@ var tests = new List<(string Name, Action Run)>
             if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
         }
     }),
+    ("31. Sunlit overgrown Soviet concrete in forest is detected while dirt trails are suppressed", () =>
+    {
+        const int w = 256, h = 256;
+        var buildingTile = new byte[w * h * 4];
+        var trailTile = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var canopyG = (byte)(86 + ((x * 7 + y * 11) & 15));
+                var canopyB = (byte)(36 + ((x + y) & 5));
+                var canopyR = (byte)(34 + ((x * 3 + y) & 7));
+
+                // Forest trail tile: curved warm brown dirt path through dense canopy
+                var cx = 128 + 30.0 * Math.Sin(y * 0.045);
+                var onTrail = Math.Abs(x - cx) < 9.5;
+                if (onTrail)
+                {
+                    var varN = (byte)((x * 5 + y * 3) % 14);
+                    trailTile[bi] = (byte)(86 + varN);
+                    trailTile[bi + 1] = (byte)(118 + varN);
+                    trailTile[bi + 2] = (byte)(146 + varN);
+                }
+                else
+                {
+                    trailTile[bi] = canopyB;
+                    trailTile[bi + 1] = canopyG;
+                    trailTile[bi + 2] = canopyR;
+                }
+                trailTile[bi + 3] = 255;
+
+                // Building tile: sunlit grey Soviet panel block with seams, dark cavities, and canopy encroachment
+                if (x is >= 72 and < 184 && y is >= 80 and < 176)
+                {
+                    var seam = (x % 18 == 0) || (y % 18 == 0);
+                    var moss = ((x * 13 + y * 7) % 19 == 0);
+                    if (seam)
+                    {
+                        buildingTile[bi] = 44; buildingTile[bi + 1] = 48; buildingTile[bi + 2] = 46;
+                    }
+                    else if (moss)
+                    {
+                        buildingTile[bi] = 42; buildingTile[bi + 1] = 98; buildingTile[bi + 2] = 44;
+                    }
+                    else
+                    {
+                        var l = (byte)(186 + ((x + y) % 24));
+                        buildingTile[bi] = l; buildingTile[bi + 1] = l; buildingTile[bi + 2] = (byte)(l - 2);
+                    }
+                }
+                else
+                {
+                    buildingTile[bi] = canopyB;
+                    buildingTile[bi + 1] = canopyG;
+                    buildingTile[bi + 2] = canopyR;
+                }
+                buildingTile[bi + 3] = 255;
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 60, ExcludeKnownObjects = false };
+        var bldgRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(100, 100, w, h, buildingTile)], 100, 100, 1, 18, opts);
+        var trailRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(102, 100, w, h, trailTile)], 102, 100, 1, 18, opts);
+
+        AssertTrue(bldgRes.Candidates.Count >= 1, $"Expected sunlit overgrown concrete block in forest to be detected, got {bldgRes.Candidates.Count}");
+        AssertTrue(trailRes.Candidates.Count == 0, $"Expected curved dirt trail in forest to be ignored, got {trailRes.Candidates.Count}");
+    }),
+    ("32. AnalyzeLargeTileGrid reports monotonic chunk bounds and counts via onChunkProgress", () =>
+    {
+        const int w = 256, h = 256;
+        var forest = new byte[w * h * 4];
+        var ruin = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                forest[bi] = 36; forest[bi + 1] = 94; forest[bi + 2] = 36; forest[bi + 3] = 255;
+                if (x is >= 64 and < 192 && y is >= 64 and < 192)
+                {
+                    var pat = ((x / 8) + (y / 8)) % 3;
+                    if (pat == 0) { ruin[bi] = 44; ruin[bi + 1] = 74; ruin[bi + 2] = 152; }
+                    else if (pat == 1) { ruin[bi] = 28; ruin[bi + 1] = 30; ruin[bi + 2] = 30; }
+                    else { ruin[bi] = 160; ruin[bi + 1] = 162; ruin[bi + 2] = 164; }
+                }
+                else
+                {
+                    ruin[bi] = 36; ruin[bi + 1] = 94; ruin[bi + 2] = 36;
+                }
+                ruin[bi + 3] = 255;
+            }
+        }
+
+        const int minTx = 1000, minTy = 2000, grid = 14;
+        var patches = new List<ReconTilePatch>(grid * grid);
+        for (var ty = minTy; ty < minTy + grid; ty++)
+        {
+            for (var tx = minTx; tx < minTx + grid; tx++)
+            {
+                var isRuin = (tx == minTx + 2 && ty == minTy + 2);
+                patches.Add(new ReconTilePatch(tx, ty, w, h, isRuin ? ruin : forest));
+            }
+        }
+
+        var callbacks = new List<(int Tx, int Ty, int Cols, int Rows, int Cur, int Total)>();
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = grid, MinConfidence = 50, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeLargeTileGrid(
+            patches, minTx, minTy, grid, 18, opts,
+            onChunkProgress: (cTx, cTy, cCols, cRows, idx, total) => callbacks.Add((cTx, cTy, cCols, cRows, idx, total)));
+
+        AssertEqual(callbacks.Count, 4, "14x14 grid with 10x10 chunk size should report 4 chunks");
+        AssertTrue(callbacks.Select((c, i) => c.Cur == i + 1 && c.Total == 4).All(ok => ok), "Chunk progress indices must be 1..4 of 4");
+        AssertEqual(callbacks.Sum(c => c.Cols * c.Rows), grid * grid, "Chunk areas must tile entire 14x14 sector");
+        AssertTrue(res.Candidates.Count >= 1, "Ruin inside chunked sector should still be detected");
+    }),
 };
 
 var passed = 0;
