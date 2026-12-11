@@ -117,6 +117,14 @@ public static class ReconImageService
         return (w, h, fallbackPixels);
     }
 
+    public sealed record CandidateCropBundle(
+        BitmapSource? Bitmap,
+        string? DataUri,
+        byte[]? RawCropBgra,
+        int RawWidth,
+        int RawHeight,
+        byte[]? RawPngBytes);
+
     public static (BitmapSource? Bitmap, string? DataUri) BuildCandidateCrop(
         byte[] mosaicBgra,
         int mosaicW,
@@ -131,8 +139,28 @@ public static class ReconImageService
         double boxRelW = 0.68,
         double boxRelH = 0.68)
     {
+        var bundle = BuildCandidateCropBundle(
+            mosaicBgra, mosaicW, mosaicH, cropX, cropY, cropW, cropH,
+            drawCrosshairOverlay, boxRelX, boxRelY, boxRelW, boxRelH);
+        return (bundle.Bitmap, bundle.DataUri);
+    }
+
+    public static CandidateCropBundle BuildCandidateCropBundle(
+        byte[] mosaicBgra,
+        int mosaicW,
+        int mosaicH,
+        int cropX,
+        int cropY,
+        int cropW,
+        int cropH,
+        bool drawCrosshairOverlay = true,
+        double boxRelX = 0.16,
+        double boxRelY = 0.16,
+        double boxRelW = 0.68,
+        double boxRelH = 0.68)
+    {
         if (mosaicW <= 0 || mosaicH <= 0 || cropW <= 0 || cropH <= 0 || mosaicBgra.Length < mosaicW * mosaicH * 4)
-            return (null, null);
+            return new CandidateCropBundle(null, null, null, 0, 0, null);
 
         var safeX = Math.Clamp(cropX, 0, mosaicW - 1);
         var safeY = Math.Clamp(cropY, 0, mosaicH - 1);
@@ -162,7 +190,11 @@ public static class ReconImageService
             }
         }
 
-        // Subtle local percentile luminance stretch so shadowed ruins/overgrown bunkers look crisp
+        // Preserve unreticled clean BGRA & PNG for Stage 2 ONNX inference & ML training dataset
+        var rawCleanBgra = (byte[])cropBytes.Clone();
+        byte[]? rawPngBytes = EncodeBgraAsPng(rawCleanBgra, outW, outH);
+
+        // Subtle local percentile luminance stretch so shadowed ruins/overgrown bunkers look crisp in UI
         EnhanceCropClarity(cropBytes, outW, outH);
 
         if (drawCrosshairOverlay)
@@ -174,20 +206,43 @@ public static class ReconImageService
         bmp.Freeze();
 
         string? dataUri = null;
+        var uiPng = EncodeBitmapAsPng(bmp);
+        if (uiPng is not null)
+        {
+            dataUri = $"data:image/png;base64,{Convert.ToBase64String(uiPng)}";
+        }
+
+        return new CandidateCropBundle(bmp, dataUri, rawCleanBgra, outW, outH, rawPngBytes);
+    }
+
+    private static byte[]? EncodeBgraAsPng(byte[] bgra, int width, int height)
+    {
+        try
+        {
+            var rawBmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
+            rawBmp.Freeze();
+            return EncodeBitmapAsPng(rawBmp);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static byte[]? EncodeBitmapAsPng(BitmapSource bmp)
+    {
         try
         {
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bmp));
             using var outMs = new MemoryStream();
             encoder.Save(outMs);
-            dataUri = $"data:image/png;base64,{Convert.ToBase64String(outMs.ToArray())}";
+            return outMs.ToArray();
         }
         catch
         {
-            // Ignore encoding failure
+            return null;
         }
-
-        return (bmp, dataUri);
     }
 
     public static BitmapSource? CreatePreviewBitmap(byte[] bgra, int width, int height)

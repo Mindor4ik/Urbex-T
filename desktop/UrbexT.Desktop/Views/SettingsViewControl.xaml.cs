@@ -109,12 +109,13 @@ public partial class SettingsViewControl : UserControl
 
     public void SelectCategory(int index)
     {
-        _activeCategory = Math.Clamp(index, 0, 4);
+        _activeCategory = Math.Clamp(index, 0, 5);
         PanelDatabases.Visibility = _activeCategory == 0 ? Visibility.Visible : Visibility.Collapsed;
         PanelMapGps.Visibility = _activeCategory == 1 ? Visibility.Visible : Visibility.Collapsed;
         PanelRadioMesh.Visibility = _activeCategory == 2 ? Visibility.Visible : Visibility.Collapsed;
         PanelPdaUi.Visibility = _activeCategory == 3 ? Visibility.Visible : Visibility.Collapsed;
         PanelExperiments.Visibility = _activeCategory == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PanelAbout.Visibility = _activeCategory == 5 ? Visibility.Visible : Visibility.Collapsed;
 
         (Button Btn, ShapesPath Icon, int Idx)[] tiles =
         [
@@ -123,6 +124,7 @@ public partial class SettingsViewControl : UserControl
             (CatRadioBtn, CatRadioIcon, 2),
             (CatPdaBtn, CatPdaIcon, 3),
             (CatExpBtn, CatExpIcon, 4),
+            (CatAboutBtn, CatAboutIcon, 5),
         ];
 
         var activeBg = new SolidColorBrush(Color.FromRgb(0x1A, 0x20, 0x1E));
@@ -160,6 +162,9 @@ public partial class SettingsViewControl : UserControl
                 break;
             case 4:
                 TacticalMotion.AnimateTileCascade([CategoryGridBar, ExpWarningCard, ExpReconCard, ExpDetailsCard]);
+                break;
+            case 5:
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, AboutHeroCard, AboutIdeaCard, AboutAuthorCard]);
                 break;
         }
     }
@@ -527,5 +532,18 @@ public partial class SettingsViewControl : UserControl
     {
         _tiles?.ClearCache();
         RefreshTileStats();
+    }
+
+    private void OnCopyRepoClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText("https://github.com/Mindor4ik/Urbex-T");
+            AboutCopyStatusText.Text = "Ссылка скопирована";
+        }
+        catch
+        {
+            AboutCopyStatusText.Text = "Не удалось скопировать";
+        }
     }
 }

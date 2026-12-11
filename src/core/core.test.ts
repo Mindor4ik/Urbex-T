@@ -583,6 +583,7 @@ test('navigation: tracks deduplicated tab history, pops back to real previous ta
   assert.equal(isValidModuleId('objects'), true);
   assert.equal(isValidModuleId('invalid'), false);
   assert.equal(isValidSettingsCategory('radio_mesh'), true);
+  assert.equal(isValidSettingsCategory('about'), true);
   assert.equal(isValidSettingsCategory('unknown'), false);
 
   let hist = pushTabHistory(['map'], 'objects');

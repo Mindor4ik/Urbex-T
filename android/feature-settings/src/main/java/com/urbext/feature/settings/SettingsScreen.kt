@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Radio
@@ -71,9 +72,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1289,8 +1292,8 @@ fun SettingsScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 12.dp)
     ) {
-        // Submenu Category Grid (2x2 Portrait, 4x1 Landscape/Tablet — 1:1 parity with Web SettingsView)
-        val submenuCols = if (twoColLandscape) 4 else 2
+        // Submenu Category Grid (2 cols Portrait, 5 cols Landscape/Tablet)
+        val submenuCols = if (twoColLandscape) 5 else 2
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1315,6 +1318,7 @@ fun SettingsScreen(
                             SettingsCategory.MAP_GPS -> Icons.Default.Map
                             SettingsCategory.RADIO_MESH -> Icons.Default.Radio
                             SettingsCategory.PDA_UI -> Icons.Default.Smartphone
+                            SettingsCategory.ABOUT -> Icons.Default.Info
                         }
                         Row(
                             modifier = Modifier
@@ -1546,6 +1550,148 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             pdaCardsLeft()
                             pdaCardsRight()
+                        }
+                    }
+                }
+
+                SettingsCategory.ABOUT -> {
+                    val clipboard = LocalClipboardManager.current
+                    var repoCopied by remember { mutableStateOf(false) }
+
+                    val aboutIdeaCard: @Composable () -> Unit = {
+                        Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 12.dp)) {
+                            SettingsSectionCard(
+                                title = "Urbex-T · Автономный полевой PDA",
+                                icon = Icons.Default.Explore,
+                                iconTint = UrbexColors.GreenBright,
+                                compact = isLandscape,
+                                modifier = Modifier.urbexTileEnter(1)
+                            ) {
+                                Text(
+                                    text = "Цифровой тактический терминал и справочник для исследователей индустриальных, заброшенных и труднодоступных объектов без зависимости от облака и постоянной сети.",
+                                    color = UrbexColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+
+                            SettingsSectionCard(
+                                title = "Идея проекта",
+                                icon = Icons.Default.Info,
+                                iconTint = UrbexColors.GreenBright,
+                                compact = isLandscape,
+                                modifier = Modifier.urbexTileEnter(2)
+                            ) {
+                                Text(
+                                    text = "Urbex-T объединяет в одном инструменте всё необходимое до выезда, на местности и после возвращения:",
+                                    color = UrbexColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                                Text(
+                                    text = "1. Единая разведка и карта: спутниковые слои, офлайн-вектор, полигональные зоны периметров и метрическая сетка.",
+                                    color = UrbexColors.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                )
+                                Text(
+                                    text = "2. Реестр объектов и архив офлайн: 96 типов иконок, 16 состояний, оценки риска, фотоархив и справочник полевых методик на устройстве.",
+                                    color = UrbexColors.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                )
+                                Text(
+                                    text = "3. Связь и переносимость (.urbexdb): частотные планы PMR/LPD/CHIRP, LoRa/Meshtastic и открытый формат баз для переноса между Android, Windows и веб-версией 1:1.",
+                                    color = UrbexColors.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+                    }
+
+                    val aboutAuthorCard: @Composable () -> Unit = {
+                        SettingsSectionCard(
+                            title = "Разработка и автор",
+                            icon = Icons.Default.Shield,
+                            iconTint = UrbexColors.Amber,
+                            compact = isLandscape,
+                            modifier = Modifier.urbexTileEnter(3)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(UrbexColors.Background, RoundedCornerShape(10.dp))
+                                    .border(1.dp, UrbexColors.Green.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "Автор идеи и разработчик",
+                                    color = UrbexColors.TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    text = "Mindor4ik",
+                                    color = UrbexColors.TextPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Проектирование концепции полевого PDA, архитектуры хранения и кроссплатформенной экосистемы Urbex-T.",
+                                    color = UrbexColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+
+                            Text(
+                                text = "Платформы: Android (Kotlin / Compose) · Windows Desktop (.NET 8 WPF) · Веб-терминал (React / TypeScript).",
+                                color = UrbexColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+
+                            Text(
+                                text = "https://github.com/Mindor4ik/Urbex-T",
+                                color = UrbexColors.Amber,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            )
+
+                            OutlinedButton(
+                                shape = RoundedCornerShape(9.dp),
+                                onClick = {
+                                    clipboard.setText(AnnotatedString("https://github.com/Mindor4ik/Urbex-T"))
+                                    repoCopied = true
+                                }
+                            ) {
+                                Text(
+                                    text = if (repoCopied) "Ссылка скопирована" else "Скопировать ссылку GitHub",
+                                    color = if (repoCopied) UrbexColors.GreenBright else UrbexColors.TextPrimary,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (twoColLandscape) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1.1f)) {
+                                aboutIdeaCard()
+                            }
+                            Column(modifier = Modifier.weight(0.9f)) {
+                                aboutAuthorCard()
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            aboutIdeaCard()
+                            aboutAuthorCard()
                         }
                     }
                 }

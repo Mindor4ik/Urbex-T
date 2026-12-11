@@ -679,7 +679,8 @@ enum class SettingsCategory(val label: String, val subtitle: String) {
     DATABASES("Базы и облако", "Регионы, автосинк"),
     MAP_GPS("Карта и GPS", "Питание, сетка, HUD"),
     RADIO_MESH("Радио и Mesh", "Частоты, CTCSS, шифр"),
-    PDA_UI("PDA и экран", "Редактор, кэш, защита")
+    PDA_UI("PDA и экран", "Редактор, кэш, защита"),
+    ABOUT("О приложении", "Идея проекта и автор")
 }
 
 @Serializable

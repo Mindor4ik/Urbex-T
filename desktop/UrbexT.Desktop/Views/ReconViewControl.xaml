@@ -309,11 +309,24 @@
                             <TextBlock Text="Всегда подгружать актуальные снимки с сервера" FontSize="11.5" Foreground="#E6EBE8" MaxWidth="345" TextTrimming="CharacterEllipsis"/>
                         </CheckBox>
 
-                        <CheckBox x:Name="DualSourceVerifyCheck" IsChecked="True" Margin="0,0,0,10"
+                        <CheckBox x:Name="DualSourceVerifyCheck" IsChecked="True" Margin="0,0,0,6"
                                   Checked="OnDualSourceChanged" Unchecked="OnDualSourceChanged"
-                                  ToolTip="Перепроверяет найденные цели Z18 через второй спутниковый источник (Google ↔ ArcGIS), отсекая блики, тени и артефакты">
-                            <TextBlock Text="Двойная сверка целей (Google + ArcGIS)" FontSize="11.5" Foreground="#E6EBE8" MaxWidth="345" TextTrimming="CharacterEllipsis"/>
+                                  ToolTip="Сравнивает найденные цели с историческим снимком Esri Wayback (~5 лет назад) для оценки разрушений и зарастания во времени, плюс резервная сверка со 2-м спутником">
+                            <TextBlock Text="Сверка во времени (Esri Wayback ~5 лет + 2-ИСЗ)" FontSize="11.5" Foreground="#E6EBE8" MaxWidth="345" TextTrimming="CharacterEllipsis"/>
                         </CheckBox>
+
+                        <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DatasetStatusText" Grid.Column="0" Text="Датасет: 0 (+0 / -0)"
+                                           FontFamily="Consolas" FontSize="10.5" Foreground="#98A49E" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="OnnxStatusText" Grid.Column="1" Text="AI: Stage 1 CV"
+                                           FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </Grid>
+                        </Border>
 
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -536,8 +549,88 @@
         </Border>
         </Grid>
 
+        <!-- BOTTOM EXPANDABLE DRAWER: End-to-End Scan Pipeline Stages (shown smoothly on hover over bottom bar) -->
+        <Border x:Name="ScanStagesDrawer"
+                Grid.Row="0"
+                VerticalAlignment="Bottom"
+                HorizontalAlignment="Stretch"
+                Visibility="Collapsed"
+                Panel.ZIndex="60"
+                Background="#F5101513"
+                BorderBrush="#323E39"
+                BorderThickness="0,1,0,0"
+                Padding="16,11,16,10"
+                MouseEnter="OnBottomStagesAreaMouseEnter"
+                MouseLeave="OnBottomStagesAreaMouseLeave">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="-4" Direction="90" Opacity="0.55"/>
+            </Border.Effect>
+            <StackPanel>
+                <Grid Margin="0,0,0,9">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="7" Height="7" CornerRadius="3.5" Background="#DF9E43" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="ЭТАПЫ СКАНИРОВАНИЯ (ОТ НАЧАЛА ДО КОНЦА)" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                        <Border Background="#16211C" BorderBrush="#2A3832" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="StagesModeBadgeText" Text="Прямой скан Z18" FontFamily="Consolas" FontSize="10" Foreground="#6DB386"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock x:Name="StagesHeaderSummaryText" Grid.Column="2" Text="Ожидание запуска · 0/6 этапов"
+                               FontFamily="Consolas" FontSize="10.5" Foreground="#98A49E" VerticalAlignment="Center"/>
+                </Grid>
+
+                <ItemsControl x:Name="ScanStagesItemsControl">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{Binding RowBackground}" BorderBrush="{Binding RowBorderBrush}" BorderThickness="1"
+                                    CornerRadius="7" Padding="10,6" Margin="0,0,0,5">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="26"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11"
+                                            Background="{Binding BadgeBackground}" BorderBrush="{Binding DotBrush}" BorderThickness="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding StepLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                   Foreground="{Binding DotBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding TitleBrush}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#6B7771" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Column="3" Text="{Binding Detail}" FontFamily="Consolas" FontSize="10.5"
+                                               Foreground="#98A49E" VerticalAlignment="Center" MaxWidth="340" TextTrimming="CharacterEllipsis"/>
+
+                                    <Border Grid.Column="5" Background="{Binding BadgeBackground}" BorderBrush="{Binding DotBrush}" BorderThickness="1"
+                                            CornerRadius="5" Padding="7,2" VerticalAlignment="Center" MinWidth="82">
+                                        <TextBlock Text="{Binding StatusLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                   Foreground="{Binding DotBrush}" HorizontalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
         <!-- BOTTOM: Persistent Scan Status & Progress Telemetry Bar -->
-        <Border x:Name="BottomScanStatusBar" Grid.Row="1" Background="#101513" BorderBrush="#252E2A" BorderThickness="0,1,0,0" Padding="14,7">
+        <Border x:Name="BottomScanStatusBar" Grid.Row="1" Background="#101513" BorderBrush="#252E2A" BorderThickness="0,1,0,0" Padding="14,7"
+                Cursor="Hand"
+                ToolTip="Наведите курсор, чтобы раскрыть все этапы сканирования от начала до конца"
+                MouseEnter="OnBottomStagesAreaMouseEnter"
+                MouseLeave="OnBottomStagesAreaMouseLeave">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -545,9 +638,10 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Status LED + Primary Status Text -->
+                <!-- Status LED + Primary Current Stage Text -->
                 <Border x:Name="BottomStatusDot" Grid.Column="0" Width="8" Height="8" CornerRadius="4" Background="#6DB386" VerticalAlignment="Center" Margin="0,0,9,0"/>
                 <TextBlock x:Name="BottomStatusText" Grid.Column="1" Text="Готов · Сектор 1.3×1.3 км (225 тайл.) · Z18 (макс. качество)"
                            FontFamily="Consolas" FontSize="11.5" Foreground="#E6EBE8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -561,8 +655,16 @@
                     <Button x:Name="BottomCancelBtn" Content="Стоп" Style="{StaticResource DangerButton}" Padding="10,3" FontSize="11" VerticalAlignment="Center" Click="OnCancelScanClick"/>
                 </StackPanel>
 
+                <!-- Hoverable Stages Pill -->
+                <Border x:Name="BottomStagesPill" Grid.Column="3" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="BottomStagesChevron" Text="▲" FontSize="9" Foreground="#DF9E43" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="BottomStagesPillText" Text="Этапы: 0/6" FontFamily="Consolas" FontSize="10.5" Foreground="#98A49E" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- Scanned Zones History Pill -->
-                <Border Grid.Column="3" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="12,0,0,0" VerticalAlignment="Center">
+                <Border Grid.Column="4" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="8,0,0,0" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse Width="6" Height="6" Fill="#38BDF8" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <TextBlock x:Name="ScannedZonesCountText" Text="Зоны: 0" FontFamily="Consolas" FontSize="11" Foreground="#98A49E" VerticalAlignment="Center"/>
@@ -573,7 +675,7 @@
                 </Border>
 
                 <!-- Tile Cache Status -->
-                <TextBlock x:Name="BottomCacheMetricText" Grid.Column="4" Text="Кэш ИСЗ: 0/225" FontFamily="Consolas" FontSize="11" Foreground="#6DB386"
+                <TextBlock x:Name="BottomCacheMetricText" Grid.Column="5" Text="Кэш ИСЗ: 0/225" FontFamily="Consolas" FontSize="11" Foreground="#6DB386"
                            VerticalAlignment="Center" Margin="12,0,0,0"/>
             </Grid>
         </Border>

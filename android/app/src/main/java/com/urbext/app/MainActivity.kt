@@ -83,6 +83,7 @@ import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
@@ -1622,7 +1623,7 @@ private fun FullscreenMenuScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
-            val subCols = if (isLandscape) 4 else 2
+            val subCols = if (isLandscape) 5 else 2
             SettingsCategory.entries.chunked(subCols).forEachIndexed { rowIdx, rowCats ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1635,12 +1636,14 @@ private fun FullscreenMenuScreen(
                             SettingsCategory.MAP_GPS -> Icons.Default.Map
                             SettingsCategory.RADIO_MESH -> Icons.Default.Radio
                             SettingsCategory.PDA_UI -> Icons.Default.Smartphone
+                            SettingsCategory.ABOUT -> Icons.Default.Info
                         }
                         val catTint = when (cat) {
                             SettingsCategory.DATABASES -> UrbexColors.GreenBright
                             SettingsCategory.MAP_GPS -> UrbexColors.GreenBright
                             SettingsCategory.RADIO_MESH -> UrbexColors.Amber
                             SettingsCategory.PDA_UI -> UrbexColors.Amber
+                            SettingsCategory.ABOUT -> UrbexColors.GreenBright
                         }
                         Surface(
                             modifier = Modifier

@@ -343,7 +343,7 @@ export interface OfflineMapSector {
   cachedAt: number;
 }
 
-export type SettingsCategory = 'databases' | 'map_gps' | 'radio_mesh' | 'pda_ui';
+export type SettingsCategory = 'databases' | 'map_gps' | 'radio_mesh' | 'pda_ui' | 'about';
 
 export type RadioModulation = 'NFM' | 'FM' | 'PMR446' | 'LPD' | 'DMR' | 'LORA' | 'AM';
 

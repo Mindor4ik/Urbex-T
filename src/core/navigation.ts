@@ -19,6 +19,7 @@ const VALID_SETTINGS_CATEGORIES: ReadonlySet<SettingsCategory> = new Set([
   'map_gps',
   'radio_mesh',
   'pda_ui',
+  'about',
 ]);
 
 export function isValidModuleId(raw: string | null | undefined): raw is ModuleId {

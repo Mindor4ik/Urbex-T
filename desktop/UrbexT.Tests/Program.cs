@@ -274,9 +274,8 @@ var tests = new List<(string Name, Action Run)>
             new() { Id = "c2", Lat = 57.1300, Lon = 65.5501, ConfidencePercent = 62 },
         };
         SatelliteAnalyzer.ApplyOsmCrossCheck(cands, hints);
-        AssertEqual(cands[0].ConfidencePercent, 80, "Abandoned OSM boost +18");
-        AssertTrue(cands[0].OsmBoosted, "OsmBoosted flag");
-        AssertEqual(cands[1].ConfidencePercent, 44, "Active school OSM penalty -18");
+        AssertTrue(cands[0].ConfidencePercent >= 78 && cands[0].OsmBoosted, $"Expected calibrated abandoned OSM boost >=78, got {cands[0].ConfidencePercent}");
+        AssertTrue(cands[1].ConfidencePercent <= 46, $"Expected calibrated urban school OSM penalty <=46, got {cands[1].ConfidencePercent}");
     }),
 
     ("AppSettings: experimental recon flags default false and roundtrip .urbexdb", () =>
@@ -948,6 +947,233 @@ var tests = new List<(string Name, Action Run)>
         {
             AssertTrue(c.BoxRelX >= 0.04 && c.BoxRelX <= 0.82, $"Expected BoxRelX in range, got {c.BoxRelX}");
             AssertTrue(c.BoxRelW >= 0.10 && c.BoxRelX + c.BoxRelW <= 0.97, $"Expected BoxRelX+W bounded, got {c.BoxRelX + c.BoxRelW}");
+        }
+    }),
+    ("25. Overpass prefix tags (abandoned:*, disused:*) & rural house leniency vs dense city", () =>
+    {
+        var query = SatelliteAnalyzer.BuildOverpassQuery(56.10, 60.10, 56.20, 60.20);
+        AssertTrue(query.Contains("out center tags 1200;"), "Expected Overpass limit 1200");
+        AssertTrue(query.Contains("abandoned|disused|ruins"), "Expected prefix regex query for colon tags");
+
+        var json = """
+        {
+          "elements": [
+            { "type": "way", "id": 10, "center": { "lat": 56.1100, "lon": 60.1100 }, "tags": { "name": "Старый коровник", "abandoned:building": "farm_auxiliary" } },
+            { "type": "way", "id": 11, "center": { "lat": 56.1200, "lon": 60.1200 }, "tags": { "building": "house" } },
+            { "type": "way", "id": 12, "center": { "lat": 56.1500, "lon": 60.1500 }, "tags": { "building": "apartments" } },
+            { "type": "way", "id": 13, "center": { "lat": 56.1505, "lon": 60.1505 }, "tags": { "building": "school" } },
+            { "type": "way", "id": 14, "center": { "lat": 56.1510, "lon": 60.1510 }, "tags": { "building": "house" } },
+            { "type": "way", "id": 15, "center": { "lat": 56.1512, "lon": 60.1512 }, "tags": { "building": "commercial" } },
+            { "type": "way", "id": 16, "center": { "lat": 56.1515, "lon": 60.1515 }, "tags": { "building": "office" } }
+          ]
+        }
+        """;
+        var hints = SatelliteAnalyzer.ParseOverpassJson(json);
+        AssertEqual(hints.Count, 7, "Parsed 7 OSM elements");
+        AssertTrue(hints[0].IsAbandonedOrRuins, "abandoned:building prefix should count as abandoned");
+        AssertTrue(!hints[1].IsDenseUrbanCivic && hints[1].IsActiveCivicOrResidential, "Standalone rural house should not be dense urban");
+        AssertTrue(hints[2].IsDenseUrbanCivic, "Apartments flagged as dense urban civic");
+
+        var ruralCand = new ReconCandidate { Id = "r1", Lat = 56.1201, Lon = 60.1201, ConfidencePercent = 64 };
+        var urbanCand = new ReconCandidate { Id = "u1", Lat = 56.1501, Lon = 60.1501, ConfidencePercent = 64 };
+        var abCand = new ReconCandidate { Id = "a1", Lat = 56.1101, Lon = 60.1101, ConfidencePercent = 64 };
+        SatelliteAnalyzer.ApplyOsmCrossCheck([abCand, ruralCand, urbanCand], hints);
+
+        AssertTrue(abCand.OsmBoosted && abCand.ConfidencePercent >= 80, $"Abandoned prefix tag boost={abCand.ConfidencePercent}");
+        AssertTrue(ruralCand.ConfidencePercent >= 58, $"Rural isolated house penalty should be gentle (-4 logit), got {ruralCand.ConfidencePercent}");
+        AssertTrue(urbanCand.ConfidencePercent <= 48, $"Dense urban civic cluster penalty should be strong (-18 logit), got {urbanCand.ConfidencePercent}");
+    }),
+    ("26. Winter snow cover suppresses false hits while dark underexposed ruins still normalize & detect", () =>
+    {
+        const int w = 256, h = 256;
+        var snowTile = new byte[w * h * 4];
+        var rng = new Random(17);
+        // Snowy winter landscape + dark snow-capped barns (bright neutral L >= 200, low chroma)
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var inRoof = x is >= 64 and < 176 && y is >= 64 and < 144;
+                var v = inRoof ? 228 + rng.Next(-6, 7) : 206 + rng.Next(-8, 9);
+                snowTile[bi] = (byte)Math.Clamp(v + 4, 0, 255);
+                snowTile[bi + 1] = (byte)Math.Clamp(v, 0, 255);
+                snowTile[bi + 2] = (byte)Math.Clamp(v - 4, 0, 255);
+                snowTile[bi + 3] = 255;
+            }
+        }
+        var winterOpts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 50, ExcludeKnownObjects = false };
+        var winterRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(100, 100, w, h, snowTile)], 100, 100, 1, 18, winterOpts);
+        AssertTrue(winterRes.SnowCoverageFrac > 0.65 && winterRes.IsWinterScene, $"Expected winter snow scene flag, frac={winterRes.SnowCoverageFrac}");
+        AssertEqual(winterRes.Candidates.Count, 0, $"Snowy winter roofs produced {winterRes.Candidates.Count} false hits");
+
+        // Underexposed dim evening scene (all pixel values compressed into low range ~35..135)
+        var dimTile = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                dimTile[bi] = 32; dimTile[bi + 1] = 68; dimTile[bi + 2] = 30; dimTile[bi + 3] = 255;
+            }
+        }
+        for (var y = 72; y < 184; y++)
+        {
+            for (var x = 72; x < 184; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var pat = ((x / 8) + (y / 8)) % 4;
+                if (pat == 0) { dimTile[bi] = 34; dimTile[bi + 1] = 52; dimTile[bi + 2] = 104; }       // dim rust
+                else if (pat == 1) { dimTile[bi] = 18; dimTile[bi + 1] = 20; dimTile[bi + 2] = 20; }   // collapsed bay
+                else if (pat == 2) { dimTile[bi] = 98; dimTile[bi + 1] = 102; dimTile[bi + 2] = 104; } // dim concrete
+                else { dimTile[bi] = 32; dimTile[bi + 1] = 74; dimTile[bi + 2] = 32; }                 // encroaching scrub
+            }
+        }
+        var dimRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(100, 100, w, h, dimTile)], 100, 100, 1, 18, winterOpts);
+        AssertTrue(dimRes.Candidates.Count >= 1, $"Expected P5-P95 luminance stretch to detect dim ruins, got {dimRes.Candidates.Count}");
+    }),
+    ("27. Upscaled fallback tile propagation sets UsedUpscaledFallback and lowers calibrated score", () =>
+    {
+        const int w = 256, h = 256;
+        var ruins = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                if (x is >= 64 and < 192 && y is >= 64 and < 192)
+                {
+                    var pat = ((x / 8) + (y / 8)) % 3;
+                    if (pat == 0) { ruins[bi] = 44; ruins[bi + 1] = 74; ruins[bi + 2] = 152; }
+                    else if (pat == 1) { ruins[bi] = 24; ruins[bi + 1] = 26; ruins[bi + 2] = 26; }
+                    else { ruins[bi] = 150; ruins[bi + 1] = 152; ruins[bi + 2] = 154; }
+                }
+                else
+                {
+                    ruins[bi] = 40; ruins[bi + 1] = 96; ruins[bi + 2] = 38;
+                }
+                ruins[bi + 3] = 255;
+            }
+        }
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 42, ExcludeKnownObjects = false };
+        var crispRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(100, 100, w, h, ruins, IsUpscaled: false)], 100, 100, 1, 18, opts);
+        var upscaledRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(100, 100, w, h, ruins, IsUpscaled: true)], 100, 100, 1, 18, opts);
+        AssertTrue(crispRes.Candidates.Count >= 1 && upscaledRes.Candidates.Count >= 1, "Both crisp and upscaled patches yield candidate");
+        AssertTrue(!crispRes.Candidates[0].UsedUpscaledFallback, "Crisp patch should not set UsedUpscaledFallback");
+        AssertTrue(upscaledRes.Candidates[0].UsedUpscaledFallback, "Upscaled patch should propagate UsedUpscaledFallback");
+        AssertTrue(crispRes.Candidates[0].ConfidencePercent >= upscaledRes.Candidates[0].ConfidencePercent,
+            $"Upscaled damping expected: crisp={crispRes.Candidates[0].ConfidencePercent}, up={upscaledRes.Candidates[0].ConfidencePercent}");
+    }),
+    ("28. Esri Wayback config parsing & multi-date VerifyCandidateAcrossTime dynamics", () =>
+    {
+        var refNow = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var waybackJson = """
+        {
+          "1001": { "releaseNum": 1001, "releaseDateLabel": "2018-04-12", "itemURL": "https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/1001/{level}/{row}/{col}" },
+          "2021": { "releaseNum": 2021, "releaseDateLabel": "2021-05-20", "itemURL": "https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/2021/{level}/{row}/{col}" },
+          "9099": { "releaseNum": 9099, "releaseDateLabel": "2025-11-10", "itemURL": "https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/9099/{level}/{row}/{col}" }
+        }
+        """;
+        var picked = SatelliteAnalyzer.ParseWaybackConfigJson(waybackJson, targetYearsAgo: 5, referenceNow: refNow);
+        AssertTrue(picked is not null && picked.ReleaseNum == 2021, $"Expected 2021 Wayback release ~5yr prior, got {picked?.ReleaseNum}");
+        var url = SatelliteAnalyzer.BuildWaybackTileUrl(picked!, 18, 178543, 81920);
+        AssertTrue(url.Contains("/tile/2021/18/81920/178543"), $"Unexpected Wayback tile URL: {url}");
+
+        // Progressive ruin collapse vs historical intact warehouse
+        const int w = 256, h = 256, tx = 178788, ty = 80108;
+        var latC = GeoMath.TileYToLat(ty + 0.5, 18);
+        var lonC = GeoMath.TileXToLon(tx + 0.5, 18);
+        var currCand = new ReconCandidate
+        {
+            Id = "c-decay",
+            Lat = latC,
+            Lon = lonC,
+            ConfidencePercent = 66,
+            SignalEdges = 0.50,
+            SignalDecay = 0.62,
+            SignalRust = 0.28,
+            SignalOvergrowth = 0.24,
+        };
+
+        var oldIntact = new byte[w * h * 4];
+        var oldForest = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                oldForest[bi] = 38; oldForest[bi + 1] = 98; oldForest[bi + 2] = 36; oldForest[bi + 3] = 255;
+                if (x is >= 72 and < 184 && y is >= 72 and < 184)
+                {
+                    oldIntact[bi] = 178; oldIntact[bi + 1] = 180; oldIntact[bi + 2] = 182; oldIntact[bi + 3] = 255;
+                }
+                else
+                {
+                    oldIntact[bi] = 38; oldIntact[bi + 1] = 96; oldIntact[bi + 2] = 38; oldIntact[bi + 3] = 255;
+                }
+            }
+        }
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 50 };
+        var resProgress = SatelliteAnalyzer.VerifyCandidateAcrossTime(
+            currCand, new Dictionary<(int, int), byte[]> { [(tx, ty)] = oldIntact }, tx, ty, 1, 1, 18, opts, picked.ReleaseDateLabel);
+        AssertTrue(resProgress.Confirmed && resProgress.ConfidenceDelta > 0, $"Expected positive temporal confirmation for decay progression, delta={resProgress.ConfidenceDelta}");
+
+        var freshBuildCand = new ReconCandidate
+        {
+            Id = "c-new",
+            Lat = latC,
+            Lon = lonC,
+            ConfidencePercent = 58,
+            SignalEdges = 0.45,
+            SignalDecay = 0.22,
+            SignalRust = 0.04,
+            SignalOvergrowth = 0.08,
+        };
+        var resNewBuild = SatelliteAnalyzer.VerifyCandidateAcrossTime(
+            freshBuildCand, new Dictionary<(int, int), byte[]> { [(tx, ty)] = oldForest }, tx, ty, 1, 1, 18, opts, picked.ReleaseDateLabel);
+        AssertTrue(!resNewBuild.Confirmed && resNewBuild.ConfidenceDelta < 0, $"Expected penalty for brand-new building over empty historical forest, delta={resNewBuild.ConfidenceDelta}");
+    }),
+    ("29. Stage 2 ONNX log-odds score fusion & calibration", () =>
+    {
+        var boosted = SatelliteAnalyzer.BlendHeuristicAndModelScore(0.55, 0.92);
+        var suppressed = SatelliteAnalyzer.BlendHeuristicAndModelScore(0.62, 0.10);
+        AssertTrue(boosted > 0.78 && boosted < 0.98, $"Expected boosted fused score, got {boosted}");
+        AssertTrue(suppressed < 0.36 && suppressed > 0.04, $"Expected suppressed fused score, got {suppressed}");
+    }),
+    ("30. ReconDatasetStore records labeled PNG+JSON samples & calibrates optimal threshold", () =>
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"urbext-dataset-test-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new ReconDatasetStore(tmpRoot);
+            var opts = new ReconScanOptions { Profile = "industrial", SatelliteSource = "google", ScanZoom = 18 };
+            var fakePng = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0 };
+
+            foreach (var conf in new[] { 72, 76, 81, 88 })
+            {
+                store.RecordFeedback(new ReconCandidate { Id = $"p{conf}", Title = "Цех", ConfidencePercent = conf, RawHeuristicScore = conf / 100.0 }, true, opts, 0.01, fakePng);
+            }
+            foreach (var conf in new[] { 42, 48, 52, 57 })
+            {
+                store.RecordFeedback(new ReconCandidate { Id = $"n{conf}", Title = "Склад", ConfidencePercent = conf, RawHeuristicScore = conf / 100.0 }, false, opts, 0.02, fakePng);
+            }
+
+            var summary = store.GetSummary();
+            AssertEqual(summary.PositiveCount, 4, "4 positive samples");
+            AssertEqual(summary.NegativeCount, 4, "4 negative samples");
+
+            var all = store.LoadAllSamples();
+            AssertEqual(all.Count, 8, "Loaded 8 dataset samples");
+            AssertTrue(all.All(s => !string.IsNullOrEmpty(s.CropFileName) && File.Exists(Path.Combine(store.DatasetDirectory, s.Label == 1 ? "positive" : "negative", s.CropFileName!))),
+                "All PNG crop files exist on disk");
+
+            var cal = ReconDatasetStore.CalibrateOptimalThreshold(all);
+            AssertTrue(cal.BestThreshold is >= 58 and <= 72, $"Optimal threshold {cal.BestThreshold} should separate positives/negatives");
+            AssertTrue(cal.BestF1 >= 0.99, $"Expected F1=1.0 on separated set, got {cal.BestF1}");
+        }
+        finally
+        {
+            if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
         }
     }),
 };

@@ -9,9 +9,11 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Full-Width 5-Tile Category Selector Grid -->
+        <!-- Full-Width 6-Tile Category Selector Grid -->
         <Grid x:Name="CategoryGridBar" Grid.Row="0" Margin="0,0,0,16">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="10"/>
                 <ColumnDefinition Width="*"/>
@@ -84,6 +86,18 @@
                             </Border>
                         </StackPanel>
                         <TextBlock Text="Спутниковая разведка и бета" FontSize="10.5" Foreground="#6B7771"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+
+            <Button x:Name="CatAboutBtn" Grid.Column="10" Style="{StaticResource TacticalButton}" Background="#131816" BorderBrush="#252E2A"
+                    HorizontalContentAlignment="Left" Padding="12,10" Click="OnCategoryTileClick" Tag="5">
+                <StackPanel Orientation="Horizontal">
+                    <Path x:Name="CatAboutIcon" Data="{StaticResource IconInfoGeom}" Stroke="#98A49E" StrokeThickness="1.8"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                    <StackPanel>
+                        <TextBlock Text="О приложении" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                        <TextBlock Text="Идея проекта и автор" FontSize="10.5" Foreground="#6B7771"/>
                     </StackPanel>
                 </StackPanel>
             </Button>
@@ -765,6 +779,119 @@
                                            Foreground="#98A49E" FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- Category 5: About Application -->
+        <ScrollViewer x:Name="PanelAbout" Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+            <Grid ClipToBounds="False">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.2*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="0.85*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Top" ClipToBounds="False">
+                    <Border x:Name="AboutHeroCard" Background="#131816" BorderBrush="#5B9D72" BorderThickness="1" CornerRadius="10" Padding="20" Margin="0,0,0,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="46" Height="46" CornerRadius="10" Background="#1D3126" BorderBrush="#5B9D72" BorderThickness="1" Margin="0,0,16,0" VerticalAlignment="Top">
+                                <Path Data="{StaticResource IconCompassGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock Text="URBEX-T" FontSize="18" FontWeight="Bold" Foreground="#E6EBE8"/>
+                                    <TextBlock Text="· Версия 1.0.0 · Автономный полевой PDA" FontSize="12" Foreground="#6DB386" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </StackPanel>
+                                <TextBlock Text="Цифровой тактический справочник и полевой терминал для исследователей индустриальных, заброшенных и труднодоступных объектов без зависимости от облака и постоянной сети."
+                                           Foreground="#B9C1BC" FontSize="12.5" LineHeight="18" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border x:Name="AboutIdeaCard" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="Идея проекта" FontSize="16" FontWeight="Bold" Margin="0,0,0,10"/>
+                            <TextBlock Text="Urbex-T задуман как самостоятельный карманный и настольный PDA-инструмент, который объединяет в одном интерфейсе всё необходимое до выезда, на местности и после возвращения:"
+                                       Foreground="#B9C1BC" FontSize="12.5" LineHeight="18" TextWrapping="Wrap" Margin="0,0,0,14"/>
+
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="1. Единая разведка местности и карта" FontWeight="SemiBold" Foreground="#6DB386" FontSize="12.5"/>
+                                    <TextBlock Text="Спутниковые снимки с дисковым кэшем, офлайн-векторная сетка, полигональные зоны периметров, метрическая сетка и встроенный спутниковый анализатор аномалий с проверкой по историческим снимкам и OSM."
+                                               Foreground="#98A49E" FontSize="11.5" LineHeight="16.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="2. Реестр объектов, архив и знания офлайн" FontWeight="SemiBold" Foreground="#E6EBE8" FontSize="12.5"/>
+                                    <TextBlock Text="Подробный каталог точек (96 типов иконок, 16 состояний, оценки риска и координаты в DD / DMS / UTM), локальный фотоархив и справочник полевых методик без отправки данных наружу."
+                                               Foreground="#98A49E" FontSize="11.5" LineHeight="16.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock Text="3. Радиосвязь и переносимость (.urbexdb)" FontWeight="SemiBold" Foreground="#DF9E43" FontSize="12.5"/>
+                                    <TextBlock Text="Частотные планы PMR/LPD/CTCSS/DCS с экспортом в CHIRP, поддержка LoRa/Meshtastic и полностью открытый контейнер баз данных .urbexdb для переноса между Windows, Android и веб-терминалом 1:1."
+                                               Foreground="#98A49E" FontSize="11.5" LineHeight="16.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <Border x:Name="AboutAuthorCard" Grid.Column="2" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="Разработка и автор" FontSize="16" FontWeight="Bold" Margin="0,0,0,12"/>
+
+                        <Border Background="#111C16" BorderBrush="#5B9D72" BorderThickness="1" CornerRadius="9" Padding="14,12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Автор идеи и разработчик" Foreground="#98A49E" FontSize="11" Margin="0,0,0,3"/>
+                                <TextBlock Text="Mindor4ik" Foreground="#E6EBE8" FontSize="18" FontWeight="Bold"/>
+                                <TextBlock Text="Проектирование архитектуры, концепции полевого PDA и кроссплатформенной экосистемы Urbex-T."
+                                           Foreground="#B9C1BC" FontSize="11.5" LineHeight="16" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="Экосистема платформ" FontWeight="SemiBold" Foreground="#E6EBE8" FontSize="12.5"/>
+                                <TextBlock Text="Windows Desktop (.NET 8 WPF) · Android (Kotlin / Jetpack Compose) · Веб-терминал (React / TypeScript)"
+                                           Foreground="#98A49E" FontSize="11.5" LineHeight="16" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Приватность и автономность" FontWeight="SemiBold" Foreground="#6DB386" FontSize="12.5"/>
+                                <TextBlock Text="Базы секторов, фотоархив, кэш спутниковых тайлов и локальный обучающий датасет хранятся исключительно на вашем устройстве."
+                                           Foreground="#98A49E" FontSize="11.5" LineHeight="16" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="Репозиторий проекта" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,6"/>
+                        <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+                            <TextBlock Text="https://github.com/Mindor4ik/Urbex-T" FontFamily="Consolas" FontSize="11.5" Foreground="#DF9E43" TextTrimming="CharacterEllipsis"/>
+                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="CopyRepoBtn" Style="{StaticResource TacticalButton}" Click="OnCopyRepoClick" Padding="12,7">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource IconCopyGeom}" Stroke="#E6EBE8" StrokeThickness="1.8"
+                                          Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                    <TextBlock Text="Скопировать ссылку" FontSize="12" Foreground="#E6EBE8"/>
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="AboutCopyStatusText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11.5" Foreground="#6DB386"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </Grid>

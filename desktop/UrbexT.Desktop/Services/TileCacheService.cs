@@ -284,6 +284,101 @@ public sealed class TileCacheService
         return new ReconFetchedTile(null, false, false);
     }
 
+    private readonly SemaphoreSlim _waybackConfigLock = new(1, 1);
+    private WaybackReleaseInfo? _cachedWaybackRelease;
+    private DateTime _waybackFetchAttemptedUtc = DateTime.MinValue;
+
+    public async Task<WaybackReleaseInfo?> GetWaybackReleaseAsync(int targetYearsAgo = 5, CancellationToken ct = default)
+    {
+        if (_cachedWaybackRelease is not null) return _cachedWaybackRelease;
+        if ((DateTime.UtcNow - _waybackFetchAttemptedUtc) < TimeSpan.FromMinutes(15))
+            return null;
+
+        await _waybackConfigLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_cachedWaybackRelease is not null) return _cachedWaybackRelease;
+            _waybackFetchAttemptedUtc = DateTime.UtcNow;
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(8));
+            const string waybackUrl = "https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json";
+            using var res = await _http.GetAsync(waybackUrl, cts.Token).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return null;
+            var json = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            _cachedWaybackRelease = SatelliteAnalyzer.ParseWaybackConfigJson(json, targetYearsAgo);
+            return _cachedWaybackRelease;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            _waybackConfigLock.Release();
+        }
+    }
+
+    public async Task<byte[]?> GetWaybackTileBytesAsync(
+        WaybackReleaseInfo release,
+        int z,
+        int x,
+        int y,
+        CancellationToken ct = default)
+    {
+        var maxTile = 1 << z;
+        if (z < 1 || z > 18 || y < 0 || y >= maxTile) return null;
+        var wrappedX = ((x % maxTile) + maxTile) % maxTile;
+        var diskPath = Path.Combine(_cacheDir, "wayback", release.ReleaseNum.ToString(), z.ToString(), $"{wrappedX}_{y}.jpg");
+
+        if (File.Exists(diskPath))
+        {
+            try
+            {
+                var existing = await File.ReadAllBytesAsync(diskPath, ct).ConfigureAwait(false);
+                if (existing.Length > 256) return existing;
+            }
+            catch
+            {
+                // Fall back to network fetch
+            }
+        }
+
+        try
+        {
+            await _netSlots.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var url = SatelliteAnalyzer.BuildWaybackTileUrl(release, z, wrappedX, y);
+                using var res = await _http.GetAsync(url, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode) return null;
+                var mediaType = res.Content.Headers.ContentType?.MediaType;
+                if (!string.IsNullOrEmpty(mediaType) && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                var bytes = await res.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+                if (bytes.Length <= 256) return null;
+                await TryWriteTileDiskAsync(diskPath, bytes, ct).ConfigureAwait(false);
+                return bytes;
+            }
+            finally
+            {
+                _netSlots.Release();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private async Task<ReconFetchedTile> FetchFromNetworkWithRevalidationAsync(
         string primarySource,
         int z,

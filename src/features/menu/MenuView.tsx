@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Cloud,
   Database,
+  Info,
   Map as MapIcon,
   Radio,
   Settings,
@@ -42,6 +43,7 @@ const SETTINGS_SUBMENUS: Array<{
   { id: 'map_gps', label: 'Карта и GPS', desc: 'Питание, сетка, HUD', icon: MapIcon },
   { id: 'radio_mesh', label: 'Радио и Mesh', desc: 'Частоты, CTCSS, шифр', icon: Radio },
   { id: 'pda_ui', label: 'PDA и экран', desc: 'Редактор, кэш, OPSEC', icon: Smartphone },
+  { id: 'about', label: 'О приложении', desc: 'Идея проекта и автор', icon: Info },
 ];
 
 export default function MenuView({
@@ -212,7 +214,7 @@ export default function MenuView({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
           {SETTINGS_SUBMENUS.map((sub, idx) => {
             const Icon = sub.icon;
             return (
@@ -225,7 +227,9 @@ export default function MenuView({
                   onOpenSettingsCategory ? onOpenSettingsCategory(sub.id) : onSelectModule('settings')
                 }
                 data-testid={`menu-settings-${sub.id}`}
-                className="text-left bg-[#131816] hover:bg-[#171E1B] border border-[#252E2A] hover:border-[#DF9E43] rounded-xl p-3 space-y-1.5 transition-colors"
+                className={`text-left bg-[#131816] hover:bg-[#171E1B] border border-[#252E2A] hover:border-[#DF9E43] rounded-xl p-3 space-y-1.5 transition-colors ${
+                  sub.id === 'about' ? 'col-span-2 sm:col-span-1' : ''
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="w-8 h-8 rounded-lg bg-[#0C0F0E] border border-[#252E2A] flex items-center justify-center shrink-0">

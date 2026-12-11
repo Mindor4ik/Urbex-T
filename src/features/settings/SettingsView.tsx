@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   Code2,
   Compass,
+  Copy,
   Database,
   Download,
   Edit3,
   HardDrive,
+  Info,
   Layers,
   Map as MapIcon,
   Maximize2,
@@ -107,6 +109,7 @@ const SUBMENUS: Array<{
   { id: 'map_gps', label: 'Карта и GPS', subtitle: 'Питание, сетка, HUD', icon: MapIcon },
   { id: 'radio_mesh', label: 'Радио и Mesh', subtitle: 'Частоты, CTCSS, шифр', icon: Radio },
   { id: 'pda_ui', label: 'PDA и экран', subtitle: 'Редактор, кэш, защита', icon: Smartphone },
+  { id: 'about', label: 'О приложении', subtitle: 'Идея проекта и автор', icon: Info },
 ];
 
 function SettingToggleRow({
@@ -189,6 +192,39 @@ export default function SettingsView({
   const [renameName, setRenameName] = useState('');
   const [renameRegion, setRenameRegion] = useState('');
   const [confirmDeleteDbId, setConfirmDeleteDbId] = useState<string | null>(null);
+  const [repoCopied, setRepoCopied] = useState(false);
+
+  const handleCopyRepo = async () => {
+    const repoUrl = 'https://github.com/Mindor4ik/Urbex-T';
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(repoUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = repoUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    setRepoCopied(copied);
+    if (copied) {
+      window.setTimeout(() => setRepoCopied(false), 2400);
+    }
+  };
 
   const handlePowerChange = async (profile: PowerProfile) => {
     const meta = POWER_PROFILE_META[profile];
@@ -293,7 +329,7 @@ export default function SettingsView({
         {...tileEnterMotion(0, 8)}
         aria-label="Категории настроек"
         data-testid="settings-submenu-tabs"
-        className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-[#131816] border border-[#252E2A] p-1.5 rounded-xl"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 bg-[#131816] border border-[#252E2A] p-1.5 rounded-xl"
       >
         {SUBMENUS.map((sub, idx) => {
           const Icon = sub.icon;
@@ -306,7 +342,9 @@ export default function SettingsView({
               onClick={() => selectCategory(sub.id)}
               aria-current={active ? 'page' : undefined}
               data-testid={`settings-tab-${sub.id}`}
-              className={`relative min-h-[48px] px-3 py-2 rounded-lg text-left transition-colors overflow-hidden flex items-center gap-2.5 ${
+              className={`relative min-h-[48px] px-3 py-2 rounded-lg text-left transition-colors flex items-center gap-2.5 ${
+                sub.id === 'about' ? 'col-span-2 sm:col-span-1' : ''
+              } ${
                 active ? 'text-[#E6EBE8]' : 'text-[#98A49E] hover:text-[#E6EBE8] hover:bg-[#0C0F0E]/60'
               }`}
             >
@@ -1273,6 +1311,151 @@ export default function SettingsView({
                   onUpdateSettings({ ...settings, lowMemoryMode: v, updatedAt: Date.now() })
                 }
               />
+            </motion.section>
+          </motion.div>
+        )}
+
+        {activeCategory === 'about' && (
+          <motion.div
+            key="submenu-about"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+            data-testid="settings-about-panel"
+            className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-start"
+          >
+            <div className="lg:col-span-7 space-y-3 sm:space-y-4">
+              <motion.section
+                {...tileEnterMotion(1)}
+                className="bg-[#131816] border border-[#5B9D72]/70 rounded-xl p-4 sm:p-5 space-y-2.5"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-lg bg-[#1D3126] border border-[#5B9D72] flex items-center justify-center shrink-0">
+                    <Compass className="w-5 h-5 text-[#6DB386]" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <h2 className="text-base sm:text-lg font-bold tracking-tight text-[#E6EBE8]">
+                        Urbex-T
+                      </h2>
+                      <span className="text-xs text-[#6DB386] font-mono tabular-nums">
+                        v1.0.0 · Автономный полевой PDA
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#B9C1BC] leading-relaxed">
+                      Цифровой тактический терминал и справочник для исследователей индустриальных,
+                      заброшенных и труднодоступных объектов без зависимости от облака и постоянной сети.
+                    </p>
+                  </div>
+                </div>
+              </motion.section>
+
+              <motion.section
+                {...tileEnterMotion(2)}
+                className="bg-[#131816] border border-[#252E2A] rounded-xl p-4 sm:p-5 space-y-3"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-sm sm:text-base font-semibold text-[#E6EBE8]">
+                    Идея проекта
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#98A49E] leading-relaxed">
+                    Urbex-T создан как самостоятельный карманный и настольный PDA-инструмент,
+                    объединяющий в одном пространстве всё необходимое до выезда, на местности и после возвращения.
+                  </p>
+                </div>
+
+                <div className="divide-y divide-[#252E2A] border-t border-[#252E2A]">
+                  <div className="py-3 space-y-1">
+                    <div className="text-xs sm:text-sm font-semibold text-[#6DB386]">
+                      1. Единая разведка и карта местности
+                    </div>
+                    <p className="text-xs text-[#98A49E] leading-relaxed">
+                      Спутниковые слои с кэшем, офлайн-векторная сетка, полигональные зоны периметров,
+                      метрическая координатная сетка и десктопный анализатор снимков с проверкой по OSM и историческим датам.
+                    </p>
+                  </div>
+
+                  <div className="py-3 space-y-1">
+                    <div className="text-xs sm:text-sm font-semibold text-[#E6EBE8]">
+                      2. Реестр объектов, фотоархив и знания офлайн
+                    </div>
+                    <p className="text-xs text-[#98A49E] leading-relaxed">
+                      Подробный каталог точек (96 типов иконок, 16 состояний, оценки риска и форматы DD / DMS / UTM),
+                      локальный фотоархив и справочник полевых методик с хранением прямо на устройстве.
+                    </p>
+                  </div>
+
+                  <div className="pt-3 space-y-1">
+                    <div className="text-xs sm:text-sm font-semibold text-[#DF9E43]">
+                      3. Радиосвязь и переносимый формат .urbexdb
+                    </div>
+                    <p className="text-xs text-[#98A49E] leading-relaxed">
+                      Частотные планы PMR/LPD/CTCSS/DCS с экспортом в CHIRP, поддержка LoRa/Meshtastic
+                      и открытый файл .urbexdb для переноса баз между Windows, Android и веб-версией 1:1.
+                    </p>
+                  </div>
+                </div>
+              </motion.section>
+            </div>
+
+            <motion.section
+              {...tileEnterMotion(3)}
+              className="lg:col-span-5 bg-[#131816] border border-[#252E2A] rounded-xl p-4 sm:p-5 space-y-3"
+            >
+              <h3 className="text-sm sm:text-base font-semibold text-[#E6EBE8]">
+                Разработка и автор
+              </h3>
+
+              <div className="p-3.5 rounded-lg bg-[#111C16] border border-[#5B9D72]/70 space-y-1">
+                <div className="text-[11px] text-[#98A49E]">Автор идеи и разработчик</div>
+                <div className="text-lg font-bold text-[#E6EBE8]" data-testid="about-author-name">
+                  Mindor4ik
+                </div>
+                <p className="text-xs text-[#B9C1BC] leading-relaxed">
+                  Проектирование концепции полевого PDA, архитектуры хранения и кроссплатформенной экосистемы Urbex-T.
+                </p>
+              </div>
+
+              <div className="divide-y divide-[#252E2A] border-t border-[#252E2A]">
+                <div className="py-2.5 space-y-0.5">
+                  <div className="text-xs font-semibold text-[#E6EBE8]">Экосистема платформ</div>
+                  <div className="text-xs text-[#98A49E]">
+                    Windows Desktop (.NET 8 WPF) · Android (Kotlin / Compose) · Веб-терминал (React / TypeScript)
+                  </div>
+                </div>
+                <div className="py-2.5 space-y-0.5">
+                  <div className="text-xs font-semibold text-[#6DB386]">Приватность и автономность</div>
+                  <div className="text-xs text-[#98A49E]">
+                    Базы секторов, фотоархив и кэш карт хранятся локально на вашем устройстве без сторонней телеметрии.
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1 border-t border-[#252E2A]">
+                <div className="text-[11px] text-[#98A49E]">Репозиторий проекта</div>
+                <div className="px-3 py-2 rounded-lg bg-[#0C0F0E] border border-[#252E2A] font-mono text-xs text-[#DF9E43] truncate">
+                  https://github.com/Mindor4ik/Urbex-T
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleCopyRepo}
+                    className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#0C0F0E] border border-[#252E2A] hover:border-[#5B9D72] text-xs font-medium text-[#E6EBE8] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {repoCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#6DB386]" />
+                        <span>Ссылка скопирована</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[#98A49E]" />
+                        <span>Скопировать ссылку</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             </motion.section>
           </motion.div>
         )}
