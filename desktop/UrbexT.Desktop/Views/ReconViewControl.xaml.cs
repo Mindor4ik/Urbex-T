@@ -160,6 +160,7 @@ public sealed class ReconCandidateListItem
     public BitmapSource? Thumbnail { get; init; }
     public string? CropDataUri { get; init; }
     public byte[]? RawCropPngBytes { get; init; }
+    public byte[]? FramedCropPngBytes { get; init; }
     public string IndexLabel => $"#{Candidate.Index}";
     public string Title => Candidate.Title;
     public string ConfidenceLabel => $"{Candidate.ConfidencePercent}%";
@@ -192,14 +193,29 @@ public partial class ReconViewControl : UserControl
     private AppSettings _settings = new();
     private string _authorNodeId = "!a48f20c1";
 
+    private static readonly SolidColorBrush GreenTextBrush = CreateFrozenBrush(0x6D, 0xB3, 0x86);
+    private static readonly SolidColorBrush AmberTextBrush = CreateFrozenBrush(0xDF, 0x9E, 0x43);
+    private static readonly SolidColorBrush RedTextBrush = CreateFrozenBrush(0xDC, 0x68, 0x60);
+    private static readonly SolidColorBrush MutedTextBrush = CreateFrozenBrush(0x98, 0xA4, 0x9E);
+    private static readonly SolidColorBrush DimTextBrush = CreateFrozenBrush(0x6B, 0x77, 0x71);
+    private static readonly SolidColorBrush SkyTextBrush = CreateFrozenBrush(0x7D, 0xD3, 0xFC);
+    private static readonly SolidColorBrush StageActiveBorderBrush = CreateFrozenBrush(0x5B, 0x9D, 0x72);
+    private static readonly SolidColorBrush StageIdleBorderBrush = CreateFrozenBrush(0x25, 0x2E, 0x2A);
+
     private readonly ReconScanOptions _options = new();
     private bool _showHeatmap = true;
+    private double _heatmapOpacity = 0.75;
+    private double? _heatmapCustomCutoff;
+    private bool _showCandidates = true;
     private bool _showKnownObjects = true;
     private bool _showScannedZones = true;
     private bool _isSearchOpen;
+    private bool _isLayersOpen;
+    private bool _syncingLayerUi;
     private volatile bool _isScanning;
     private bool _isInitializing = true;
     private string? _lastScanStatusMessage;
+    private string? _lastSourceLabel;
 
     private CancellationTokenSource? _scanCts;
     private CancellationTokenSource? _searchCts;
@@ -259,6 +275,8 @@ public partial class ReconViewControl : UserControl
 
         _isInitializing = false;
         UpdateGridAndZoomPills();
+        UpdateAutoHeatmapCutoffUi();
+        SyncLayerToggleUi();
         UpdateHud();
         UpdateBottomIdleStatus();
         ResetStagesPreviewIfIdle();
@@ -281,9 +299,7 @@ public partial class ReconViewControl : UserControl
                 OnnxStatusText.Text = hasModel
                     ? $"AI: ONNX ({OnnxReconScorer.Instance.ExecutionProviderLabel})"
                     : "AI: Stage 1 CV";
-                OnnxStatusText.Foreground = new SolidColorBrush(hasModel
-                    ? Color.FromRgb(0x6D, 0xB3, 0x86)
-                    : Color.FromRgb(0x98, 0xA4, 0x9E));
+                OnnxStatusText.Foreground = hasModel ? GreenTextBrush : MutedTextBrush;
                 OnnxStatusText.ToolTip = hasModel
                     ? $"Модель: {OnnxReconScorer.Instance.ModelPath}"
                     : $"Для Stage 2 нейросети поместите recon-model.onnx в:\n{OnnxReconScorer.DefaultUserModelsDir}";
@@ -364,7 +380,10 @@ public partial class ReconViewControl : UserControl
             _showHeatmap,
             _showKnownObjects,
             _scannedZones,
-            _showScannedZones);
+            _showScannedZones,
+            _heatmapOpacity,
+            _heatmapCustomCutoff,
+            _showCandidates);
     }
 
     private void UpdateHud()
@@ -424,9 +443,7 @@ public partial class ReconViewControl : UserControl
                 if (_tiles.IsTileCached(ov.overviewZoom, tx, ty)) cached++;
             }
         }
-        var cacheBrush = new SolidColorBrush(cached == total
-            ? Color.FromRgb(0x6D, 0xB3, 0x86)
-            : Color.FromRgb(0xDF, 0x9E, 0x43));
+        var cacheBrush = cached == total ? GreenTextBrush : AmberTextBrush;
         HudCacheStatusText.Text = $"Кэш: {cached}/{total}";
         HudCacheStatusText.Foreground = cacheBrush;
         if (BottomCacheMetricText is not null)
@@ -466,15 +483,13 @@ public partial class ReconViewControl : UserControl
                     _ => "~22×22 км",
                 };
                 GridTilesHintText.Text = $"{kmApprox} · {macroSide * macroSide} обзор + Z18";
-                GridTilesHintText.Foreground = new SolidColorBrush(Color.FromRgb(0xDF, 0x9E, 0x43));
+                GridTilesHintText.Foreground = AmberTextBrush;
             }
             else
             {
                 var tileCount = _options.GridTilesSize * _options.GridTilesSize;
                 GridTilesHintText.Text = $"{tileCount} тайл. Z{_options.ScanZoom}";
-                GridTilesHintText.Foreground = new SolidColorBrush(tileCount > 225
-                    ? Color.FromRgb(0xDF, 0x9E, 0x43)
-                    : Color.FromRgb(0x6D, 0xB3, 0x86));
+                GridTilesHintText.Foreground = tileCount > 225 ? AmberTextBrush : GreenTextBrush;
             }
         }
 
@@ -487,9 +502,7 @@ public partial class ReconViewControl : UserControl
                 17 => isMacro ? "~1.2 м/пикс · Z17/Z18 проверка целей" : "~1.2 м/пикс · высокая детальность",
                 _ => isMacro ? "~0.6 м/пикс · Z18 дозагрузка по целям" : "~2.4 м/пикс · обзорный режим",
             };
-            ZoomGsdHintText.Foreground = new SolidColorBrush(_options.ScanZoom >= 18
-                ? Color.FromRgb(0x6D, 0xB3, 0x86)
-                : Color.FromRgb(0x98, 0xA4, 0x9E));
+            ZoomGsdHintText.Foreground = _options.ScanZoom >= 18 ? GreenTextBrush : MutedTextBrush;
         }
 
         UpdateScanMenuSummary();
@@ -535,7 +548,7 @@ public partial class ReconViewControl : UserControl
         {
             _lastScanStatusMessage = overrideMessage;
             BottomStatusText.Text = overrideMessage;
-            BottomStatusDot.Background = new SolidColorBrush(dotColor ?? Color.FromRgb(0x6D, 0xB3, 0x86));
+            BottomStatusDot.Background = ResolveDotBrush(dotColor);
             return;
         }
 
@@ -553,7 +566,7 @@ public partial class ReconViewControl : UserControl
             var qualityLabel = _options.ScanZoom >= 18 ? "Z18 (макс. качество)" : $"Z{_options.ScanZoom}";
             BottomStatusText.Text = $"Готов · Сектор {covLabel} ({tileTotal} тайл.) · {qualityLabel}";
         }
-        BottomStatusDot.Background = new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
+        BottomStatusDot.Background = GreenTextBrush;
     }
 
     private void UpdateScannedZonesUi()
@@ -561,9 +574,7 @@ public partial class ReconViewControl : UserControl
         if (ScannedZonesCountText is not null)
         {
             ScannedZonesCountText.Text = $"Зоны: {_scannedZones.Count}";
-            ScannedZonesCountText.Foreground = new SolidColorBrush(_scannedZones.Count > 0
-                ? Color.FromRgb(0x7D, 0xD3, 0xFC)
-                : Color.FromRgb(0x98, 0xA4, 0x9E));
+            ScannedZonesCountText.Foreground = _scannedZones.Count > 0 ? SkyTextBrush : MutedTextBrush;
         }
         if (ClearZonesHistoryBtn is not null)
         {
@@ -593,8 +604,9 @@ public partial class ReconViewControl : UserControl
 
     private void OnPreviewZonesChanged(object sender, RoutedEventArgs e)
     {
-        if (_isInitializing || PreviewScannedZonesCheck is null) return;
+        if (_isInitializing || _syncingLayerUi || PreviewScannedZonesCheck is null) return;
         _showScannedZones = PreviewScannedZonesCheck.IsChecked == true;
+        SyncLayerToggleUi();
         UpdateOverlay();
     }
 
@@ -693,6 +705,7 @@ public partial class ReconViewControl : UserControl
         if (_isInitializing || ThresholdValueText is null) return;
         _options.MinConfidence = (int)Math.Round(e.NewValue);
         ThresholdValueText.Text = $"{_options.MinConfidence}%";
+        UpdateAutoHeatmapCutoffUi();
         UpdateScanMenuSummary();
         UpdateOverlay();
     }
@@ -774,6 +787,9 @@ public partial class ReconViewControl : UserControl
             drawCrosshairOverlay: true,
             boxRelX: cand.BoxRelX, boxRelY: cand.BoxRelY,
             boxRelW: cand.BoxRelW, boxRelH: cand.BoxRelH);
+
+        // Preserve pure non-AI CV confidence before optional Stage 2 ONNX blending
+        cand.NonAiConfidencePercent ??= cand.ConfidencePercent;
 
         if (bundle.RawCropBgra is not null && OnnxReconScorer.Instance.IsModelLoaded)
         {
@@ -927,6 +943,8 @@ public partial class ReconViewControl : UserControl
                         cand.TemporalNote = note;
                         if (delta != 0)
                         {
+                            cand.NonAiConfidencePercent = SatelliteAnalyzer.ApplyLogitDelta(
+                                cand.NonAiConfidencePercent ?? cand.ConfidencePercent, delta, 8, 99);
                             cand.ConfidencePercent = SatelliteAnalyzer.ApplyLogitDelta(cand.ConfidencePercent, delta, 8, 99);
                         }
                         if (!string.IsNullOrEmpty(note))
@@ -947,6 +965,8 @@ public partial class ReconViewControl : UserControl
                         }
                         if (delta != 0)
                         {
+                            cand.NonAiConfidencePercent = SatelliteAnalyzer.ApplyLogitDelta(
+                                cand.NonAiConfidencePercent ?? cand.ConfidencePercent, delta, 8, 99);
                             cand.ConfidencePercent = SatelliteAnalyzer.ApplyLogitDelta(cand.ConfidencePercent, delta, 8, 99);
                         }
                         if (!string.IsNullOrEmpty(note))
@@ -1803,6 +1823,7 @@ public partial class ReconViewControl : UserControl
         IReadOnlyDictionary<string, ReconImageService.CandidateCropBundle>? prebuiltCrops = null)
     {
         _lastResult = result;
+        _lastSourceLabel = sourceLabel;
         _itemById.Clear();
         _selectedItem = null;
 
@@ -1812,11 +1833,13 @@ public partial class ReconViewControl : UserControl
             BitmapSource? cropBmp = null;
             string? cropUri = null;
             byte[]? rawPng = null;
+            byte[]? framedPng = null;
             if (prebuiltCrops is not null && prebuiltCrops.TryGetValue(cand.Id, out var pre))
             {
                 cropBmp = pre.Bitmap;
                 cropUri = pre.DataUri;
                 rawPng = pre.RawPngBytes;
+                framedPng = pre.FramedPngBytes;
             }
 
             var item = new ReconCandidateListItem
@@ -1825,6 +1848,7 @@ public partial class ReconViewControl : UserControl
                 Thumbnail = cropBmp,
                 CropDataUri = cropUri,
                 RawCropPngBytes = rawPng,
+                FramedCropPngBytes = framedPng,
                 ConfidenceBrush = ConfidenceBrush(cand.ConfidencePercent),
             };
             _itemById[cand.Id] = item;
@@ -1834,6 +1858,7 @@ public partial class ReconViewControl : UserControl
         CandidatesList.ItemsSource = items;
         EmptyStateCard.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         TacticalMotion.AnimateListBoxItems(CandidatesList, offsetY: 8);
+        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = !_isScanning;
 
         var highCount = items.Count(i => i.Candidate.ConfidencePercent >= 70);
         var covWStr = result.CoverageWidthM >= 1000 ? $"{result.CoverageWidthM / 1000.0:0.#} км" : $"{result.CoverageWidthM:0} м";
@@ -1869,12 +1894,13 @@ public partial class ReconViewControl : UserControl
         ReconCanvas.SetScanning(scanning);
         ScanSectorBtn.IsEnabled = !scanning;
         ScanFileBtn.IsEnabled = !scanning;
+        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = !scanning && _lastResult is not null;
 
         if (scanning)
         {
             var clamped = Math.Clamp(progress, 0.04, 1.0);
             BottomStatusText.Text = stageText;
-            BottomStatusDot.Background = new SolidColorBrush(Color.FromRgb(0xDF, 0x9E, 0x43));
+            BottomStatusDot.Background = AmberTextBrush;
             BottomProgressFill.Width = clamped * 180.0;
             BottomProgressPctText.Text = $"{Math.Round(clamped * 100)}%";
             BottomProgressPanel.Visibility = Visibility.Visible;
@@ -1894,6 +1920,7 @@ public partial class ReconViewControl : UserControl
     {
         _scanCts?.Cancel();
         _lastResult = null;
+        _lastSourceLabel = null;
         _lastScanStatusMessage = null;
         _hasCompletedStageRun = false;
         _itemById.Clear();
@@ -1901,6 +1928,7 @@ public partial class ReconViewControl : UserControl
         CandidatesList.ItemsSource = null;
         EmptyStateCard.Visibility = Visibility.Visible;
         InspectorCard.Visibility = Visibility.Collapsed;
+        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = false;
         ReconCanvas.SetStandaloneOverlay(null, 0, 0, 1.5);
         SummaryText.Text = "Результаты очищены. Наведите рамку на сектор и запустите скан.";
         UpdateBottomIdleStatus();
@@ -1929,13 +1957,13 @@ public partial class ReconViewControl : UserControl
         {
             TacticalMotion.AnimateCardShow(ScanStagesDrawer, offsetY: 16);
             BottomStagesChevron.Text = "▼";
-            BottomStagesPill.BorderBrush = new SolidColorBrush(Color.FromRgb(0x5B, 0x9D, 0x72));
+            BottomStagesPill.BorderBrush = StageActiveBorderBrush;
         }
         else
         {
             TacticalMotion.AnimateCardHide(ScanStagesDrawer, offsetY: 14);
             BottomStagesChevron.Text = "▲";
-            BottomStagesPill.BorderBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x2E, 0x2A));
+            BottomStagesPill.BorderBrush = StageIdleBorderBrush;
         }
     }
 
@@ -2089,7 +2117,7 @@ public partial class ReconViewControl : UserControl
         {
             var errItem = _scanStages.First(s => s.State == ScanStageState.Error);
             BottomStagesPillText.Text = $"Этап {errItem.StepNumber}/{total} · Ошибка";
-            BottomStagesPillText.Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0x68, 0x60));
+            BottomStagesPillText.Foreground = RedTextBrush;
             StagesHeaderSummaryText.Text = $"Сбой на этапе {errItem.StepNumber} из {total}";
             return;
         }
@@ -2097,7 +2125,7 @@ public partial class ReconViewControl : UserControl
         if (active is not null)
         {
             BottomStagesPillText.Text = $"Этап {active.StepNumber}/{total}: {active.Title}";
-            BottomStagesPillText.Foreground = new SolidColorBrush(Color.FromRgb(0xDF, 0x9E, 0x43));
+            BottomStagesPillText.Foreground = AmberTextBrush;
             StagesHeaderSummaryText.Text = $"Выполняется {active.StepNumber}/{total} · завершено {doneOrSkip}";
             return;
         }
@@ -2105,13 +2133,13 @@ public partial class ReconViewControl : UserControl
         if (_hasCompletedStageRun && doneOrSkip == total && total > 0)
         {
             BottomStagesPillText.Text = $"Этапы: {total}/{total} ✓";
-            BottomStagesPillText.Foreground = new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
+            BottomStagesPillText.Foreground = GreenTextBrush;
             StagesHeaderSummaryText.Text = $"Завершены все {total} этапов";
             return;
         }
 
         BottomStagesPillText.Text = $"Этапы: {doneOrSkip}/{total}";
-        BottomStagesPillText.Foreground = new SolidColorBrush(Color.FromRgb(0x98, 0xA4, 0x9E));
+        BottomStagesPillText.Foreground = MutedTextBrush;
         StagesHeaderSummaryText.Text = $"Всего этапов: {total} · наведите для просмотра";
     }
 
@@ -2396,20 +2424,245 @@ public partial class ReconViewControl : UserControl
         ReconCanvas.GlideToCamera(avgLat, avgLon, 15);
     }
 
+    private async void OnExportScanClick(object sender, RoutedEventArgs e)
+    {
+        if (_lastResult is null || _isScanning) return;
+
+        var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var initialDir = !string.IsNullOrWhiteSpace(desktopDir) && Directory.Exists(desktopDir)
+            ? desktopDir
+            : (!string.IsNullOrWhiteSpace(docsDir) && Directory.Exists(docsDir) ? docsDir : AppContext.BaseDirectory);
+
+        var dlg = new OpenFolderDialog
+        {
+            Title = "Выберите папку для выгрузки скана CV (без ИИ)",
+            InitialDirectory = initialDir,
+        };
+        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.FolderName)) return;
+
+        ExportScanBtn.IsEnabled = false;
+        ExportScanBtnLabel.Text = "Выгрузка CV...";
+
+        try
+        {
+            var src = _lastResult;
+            var resultSnapshot = new SatelliteScanResult
+            {
+                CenterLat = src.CenterLat,
+                CenterLon = src.CenterLon,
+                ScanZoom = src.ScanZoom,
+                GridTilesSize = src.GridTilesSize,
+                MosaicWidthPx = src.MosaicWidthPx,
+                MosaicHeightPx = src.MosaicHeightPx,
+                AnalyzedTilesCount = src.AnalyzedTilesCount,
+                ElapsedMs = src.ElapsedMs,
+                CoverageWidthM = src.CoverageWidthM,
+                CoverageHeightM = src.CoverageHeightM,
+                MaxCellScore = src.MaxCellScore,
+                SnowCoverageFrac = src.SnowCoverageFrac,
+                HeatmapCells = src.HeatmapCells.ToList(),
+                Candidates = src.Candidates.ToList(),
+            };
+
+            var optsSnapshot = new ReconScanOptions
+            {
+                Profile = _options.Profile,
+                SatelliteSource = _options.SatelliteSource,
+                PreferFreshImagery = _options.PreferFreshImagery,
+                VerifyWithSecondarySource = _options.VerifyWithSecondarySource,
+                ScanZoom = _options.ScanZoom,
+                GridTilesSize = _options.GridTilesSize,
+                MinConfidence = _options.MinConfidence,
+                ExcludeKnownObjects = _options.ExcludeKnownObjects,
+                KnownExclusionRadiusM = _options.KnownExclusionRadiusM,
+            };
+
+            var photos = new List<ReconScanExportPhotoInput>(resultSnapshot.Candidates.Count);
+            foreach (var cand in resultSnapshot.Candidates)
+            {
+                _itemById.TryGetValue(cand.Id, out var item);
+                var fallbackCrop = ReconDatasetStore.TryExtractPngFromDataUri(item?.CropDataUri);
+                var cleanBytes = item?.RawCropPngBytes ?? fallbackCrop;
+                var framedBytes = item?.FramedCropPngBytes ?? fallbackCrop;
+                photos.Add(new ReconScanExportPhotoInput(cand.Id, cleanBytes, framedBytes));
+            }
+
+            var request = new ReconScanExportRequest(
+                resultSnapshot,
+                optsSnapshot,
+                _lastSourceLabel,
+                photos,
+                DateTimeOffset.UtcNow);
+
+            var targetDir = dlg.FolderName;
+            var summary = await Task.Run(() => ReconScanExporter.ExportBundleToDirectory(targetDir, request));
+
+            var folderName = Path.GetFileName(summary.ExportDirectory);
+            var msg = $"Выгружено CV (без ИИ): {summary.CandidateCount} целей, фото {summary.CleanPhotoCount}/{summary.FramedPhotoCount} → {folderName}";
+            SummaryText.Text = $"{msg}\nПапка для GitHub: {summary.ExportDirectory}";
+            UpdateBottomIdleStatus(msg, Color.FromRgb(0x6D, 0xB3, 0x86));
+        }
+        catch (Exception ex)
+        {
+            var errMsg = $"Ошибка выгрузки отчёта CV: {ex.Message}";
+            SummaryText.Text = errMsg;
+            UpdateBottomIdleStatus(errMsg, Color.FromRgb(0xDC, 0x68, 0x60));
+        }
+        finally
+        {
+            ExportScanBtnLabel.Text = "Выгрузить фото и отчёт CV (без ИИ)";
+            ExportScanBtn.IsEnabled = !_isScanning && _lastResult is not null;
+        }
+    }
+
     private void OnToggleHeatmapClick(object sender, RoutedEventArgs e)
     {
         _showHeatmap = !_showHeatmap;
-        HeatmapToggleBtn.Style = (Style)FindResource(_showHeatmap ? "FilterPillActiveButton" : "TacticalButton");
-        HeatmapToggleIcon.Stroke = new SolidColorBrush(_showHeatmap ? Color.FromRgb(0x6D, 0xB3, 0x86) : Color.FromRgb(0x6B, 0x77, 0x71));
+        SyncLayerToggleUi();
         UpdateOverlay();
     }
 
     private void OnToggleKnownClick(object sender, RoutedEventArgs e)
     {
         _showKnownObjects = !_showKnownObjects;
-        KnownToggleBtn.Style = (Style)FindResource(_showKnownObjects ? "FilterPillActiveButton" : "TacticalButton");
-        KnownToggleIcon.Stroke = new SolidColorBrush(_showKnownObjects ? Color.FromRgb(0x6D, 0xB3, 0x86) : Color.FromRgb(0x6B, 0x77, 0x71));
+        SyncLayerToggleUi();
         UpdateOverlay();
+    }
+
+    private void OnToggleLayersClick(object sender, RoutedEventArgs e) => SetLayersOpen(!_isLayersOpen);
+    private void OnCloseLayersClick(object sender, RoutedEventArgs e) => SetLayersOpen(false);
+
+    private void SetLayersOpen(bool open)
+    {
+        _isLayersOpen = open;
+        if (open)
+        {
+            if (_isSearchOpen) SetSearchOpen(false);
+            SyncLayerToggleUi();
+            TacticalMotion.AnimateCardShow(HeatmapPopoverCard, offsetY: -6);
+        }
+        else
+        {
+            TacticalMotion.AnimateCardHide(HeatmapPopoverCard, offsetY: -6);
+            SyncLayerToggleUi();
+        }
+    }
+
+    private void OnHeatmapLayerSwitchChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || _syncingLayerUi || HeatmapLayerSwitch is null) return;
+        _showHeatmap = HeatmapLayerSwitch.IsChecked;
+        SyncLayerToggleUi();
+        UpdateOverlay();
+    }
+
+    private void OnHeatmapOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing || _syncingLayerUi || HeatmapOpacityValueText is null) return;
+        var pct = Math.Clamp((int)Math.Round(e.NewValue), 10, 100);
+        _heatmapOpacity = pct / 100.0;
+        HeatmapOpacityValueText.Text = $"{pct}%";
+        UpdateOverlay();
+    }
+
+    private void OnHeatmapCutoffChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing || _syncingLayerUi || HeatmapCutoffValueText is null) return;
+        var pct = Math.Clamp((int)Math.Round(e.NewValue), 15, 85);
+        _heatmapCustomCutoff = pct / 100.0;
+        HeatmapCutoffValueText.Text = $"{pct}%";
+        HeatmapCutoffValueText.Foreground = GreenTextBrush;
+        if (HeatmapCutoffAutoBtn is not null) HeatmapCutoffAutoBtn.IsEnabled = true;
+        UpdateOverlay();
+    }
+
+    private void OnHeatmapCutoffAutoClick(object sender, RoutedEventArgs e)
+    {
+        _heatmapCustomCutoff = null;
+        UpdateAutoHeatmapCutoffUi();
+        UpdateOverlay();
+    }
+
+    private void OnCandidatesLayerSwitchChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || _syncingLayerUi || CandidatesLayerSwitch is null) return;
+        _showCandidates = CandidatesLayerSwitch.IsChecked;
+        UpdateOverlay();
+    }
+
+    private void OnZonesLayerSwitchChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || _syncingLayerUi || ScannedZonesLayerSwitch is null) return;
+        _showScannedZones = ScannedZonesLayerSwitch.IsChecked;
+        SyncLayerToggleUi();
+        UpdateOverlay();
+    }
+
+    private void OnKnownLayerSwitchChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || _syncingLayerUi || KnownLayerSwitch is null) return;
+        _showKnownObjects = KnownLayerSwitch.IsChecked;
+        SyncLayerToggleUi();
+        UpdateOverlay();
+    }
+
+    private void UpdateAutoHeatmapCutoffUi()
+    {
+        if (_heatmapCustomCutoff.HasValue || HeatmapCutoffSlider is null || HeatmapCutoffValueText is null) return;
+        var autoCutoff = Math.Max(0.24, Math.Clamp(_options.MinConfidence / 100.0, 0.30, 0.90) * 0.60);
+        var autoPct = Math.Clamp((int)Math.Round(autoCutoff * 100.0), 15, 85);
+
+        _syncingLayerUi = true;
+        try
+        {
+            HeatmapCutoffSlider.Value = autoPct;
+            HeatmapCutoffValueText.Text = $"Авто ({autoPct}%)";
+            HeatmapCutoffValueText.Foreground = AmberTextBrush;
+            if (HeatmapCutoffAutoBtn is not null) HeatmapCutoffAutoBtn.IsEnabled = false;
+        }
+        finally
+        {
+            _syncingLayerUi = false;
+        }
+    }
+
+    private void SyncLayerToggleUi()
+    {
+        if (HeatmapToggleBtn is null || KnownToggleBtn is null || LayersToggleBtn is null) return;
+
+        var activeStyle = (Style)FindResource("FilterPillActiveButton");
+        var inactiveCapsuleStyle = (Style)FindResource("TacticalButton");
+        var inactivePillStyle = (Style)FindResource("FilterPillButton");
+
+        HeatmapToggleBtn.Style = _showHeatmap ? activeStyle : inactiveCapsuleStyle;
+        HeatmapToggleIcon.Stroke = _showHeatmap ? GreenTextBrush : DimTextBrush;
+
+        KnownToggleBtn.Style = _showKnownObjects ? activeStyle : inactiveCapsuleStyle;
+        KnownToggleIcon.Stroke = _showKnownObjects ? GreenTextBrush : DimTextBrush;
+
+        LayersToggleBtn.Style = _isLayersOpen ? activeStyle : inactivePillStyle;
+        LayersToggleIcon.Stroke = _isLayersOpen ? GreenTextBrush : MutedTextBrush;
+
+        _syncingLayerUi = true;
+        try
+        {
+            if (HeatmapLayerSwitch is not null) HeatmapLayerSwitch.SetCheckedSilently(_showHeatmap);
+            if (CandidatesLayerSwitch is not null) CandidatesLayerSwitch.SetCheckedSilently(_showCandidates);
+            if (ScannedZonesLayerSwitch is not null) ScannedZonesLayerSwitch.SetCheckedSilently(_showScannedZones);
+            if (KnownLayerSwitch is not null) KnownLayerSwitch.SetCheckedSilently(_showKnownObjects);
+            if (PreviewScannedZonesCheck is not null) PreviewScannedZonesCheck.IsChecked = _showScannedZones;
+            if (HeatmapOpacitySlider is not null && HeatmapOpacityValueText is not null)
+            {
+                var opPct = Math.Clamp((int)Math.Round(_heatmapOpacity * 100.0), 10, 100);
+                HeatmapOpacitySlider.Value = opPct;
+                HeatmapOpacityValueText.Text = $"{opPct}%";
+            }
+        }
+        finally
+        {
+            _syncingLayerUi = false;
+        }
     }
 
     private void OnToggleSearchClick(object sender, RoutedEventArgs e) => SetSearchOpen(!_isSearchOpen);
@@ -2420,6 +2673,7 @@ public partial class ReconViewControl : UserControl
         _isSearchOpen = open;
         if (open)
         {
+            if (_isLayersOpen) SetLayersOpen(false);
             TacticalMotion.AnimateCardShow(SearchPopoverCard, offsetY: -6);
             Dispatcher.BeginInvoke(() =>
             {
@@ -2487,10 +2741,30 @@ public partial class ReconViewControl : UserControl
         SetSearchOpen(false);
     }
 
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var br = new SolidColorBrush(Color.FromRgb(r, g, b));
+        br.Freeze();
+        return br;
+    }
+
+    private static SolidColorBrush ResolveDotBrush(Color? dotColor)
+    {
+        if (!dotColor.HasValue) return GreenTextBrush;
+        var c = dotColor.Value;
+        if (c.R == 0x6D && c.G == 0xB3 && c.B == 0x86) return GreenTextBrush;
+        if (c.R == 0xDF && c.G == 0x9E && c.B == 0x43) return AmberTextBrush;
+        if (c.R == 0xDC && c.G == 0x68 && c.B == 0x60) return RedTextBrush;
+        if (c.R == 0x98 && c.G == 0xA4 && c.B == 0x9E) return MutedTextBrush;
+        var custom = new SolidColorBrush(c);
+        custom.Freeze();
+        return custom;
+    }
+
     private static Brush ConfidenceBrush(int conf)
     {
-        if (conf >= 75) return new SolidColorBrush(Color.FromRgb(0xDC, 0x68, 0x60));
-        if (conf >= 60) return new SolidColorBrush(Color.FromRgb(0xDF, 0x9E, 0x43));
-        return new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
+        if (conf >= 75) return RedTextBrush;
+        if (conf >= 60) return AmberTextBrush;
+        return GreenTextBrush;
     }
 }

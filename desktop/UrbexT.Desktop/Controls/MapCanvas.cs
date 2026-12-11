@@ -28,10 +28,62 @@ public sealed class MapCanvas : FrameworkElement
     private double _dragStartCenterLat;
     private double _dragStartCenterLon;
 
+    private readonly struct MarkerVisualStyle
+    {
+        public SolidColorBrush HaloBrush { get; }
+        public Pen StrokeNormal { get; }
+        public Pen StrokeSelected { get; }
+        public Pen IconPen { get; }
+        public Pen LabelBorderPen { get; }
+
+        public MarkerVisualStyle(Color c)
+        {
+            HaloBrush = CreateFrozenBrush(Color.FromArgb(50, c.R, c.G, c.B));
+            var strokeBrush = CreateFrozenBrush(c);
+            StrokeNormal = new Pen(strokeBrush, 1.9);
+            StrokeNormal.Freeze();
+            StrokeSelected = new Pen(strokeBrush, 2.5);
+            StrokeSelected.Freeze();
+            IconPen = new Pen(strokeBrush, 1.6)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round,
+            };
+            IconPen.Freeze();
+            LabelBorderPen = CreateFrozenPen(Color.FromArgb(145, c.R, c.G, c.B), 1.0);
+        }
+    }
+
+    private static readonly SolidColorBrush RootBgBrush = CreateFrozenBrush(Color.FromRgb(12, 15, 14));
+    private static readonly SolidColorBrush TilePlaceholderBrush = CreateFrozenBrush(Color.FromRgb(16, 22, 19));
+    private static readonly SolidColorBrush TileDimOverlayBrush = CreateFrozenBrush(Color.FromArgb(46, 8, 12, 10));
+    private static readonly Pen GridSatPen = CreateFrozenPen(Color.FromArgb(34, 109, 179, 134), 1.0);
+    private static readonly Pen GridVecPen = CreateFrozenPen(Color.FromArgb(52, 109, 179, 134), 1.0);
+    private static readonly Pen SelectedOuterRingPen = CreateFrozenPen(Color.FromArgb(225, 230, 235, 232), 2.2);
+    private static readonly SolidColorBrush MarkerInnerFillBrush = CreateFrozenBrush(Color.FromRgb(19, 24, 22));
+    private static readonly SolidColorBrush LabelTextBrush = CreateFrozenBrush(Color.FromRgb(230, 235, 232));
+    private static readonly SolidColorBrush LabelBgBrush = CreateFrozenBrush(Color.FromArgb(225, 12, 15, 14));
+    private static readonly Pen ReticleNormalPen = CreateFrozenPen(Color.FromArgb(150, 109, 179, 134), 1.3);
+    private static readonly Pen ReticlePickPen = CreateFrozenPen(Color.FromRgb(223, 158, 67), 1.3);
+    private static readonly SolidColorBrush ScalePillBgBrush = CreateFrozenBrush(Color.FromArgb(220, 19, 24, 22));
+    private static readonly Pen ScalePillBorderPen = CreateFrozenPen(Color.FromRgb(37, 46, 42), 1.0);
+    private static readonly Pen ScaleBarPen = CreateFrozenPen(Color.FromRgb(109, 179, 134), 1.6);
+
+    private static readonly DashStyle Dash64 = CreateFrozenDash([6, 4]);
+    private static readonly DashStyle Dash32 = CreateFrozenDash([3, 2]);
+    private static readonly DashStyle DashDot = CreateFrozenDash([1.5, 3.5]);
+    private static readonly DashStyle Dash7313 = CreateFrozenDash([7, 3, 1.5, 3]);
+    private static readonly DashStyle DashMorse = CreateFrozenDash([6, 2, 2, 2, 6, 4]);
+    private static readonly DashStyle DashLong = CreateFrozenDash([12, 5]);
+
     private readonly Typeface _uiTypeface = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private readonly Typeface _monoTypeface = new(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-    private readonly Dictionary<string, Brush> _patternBrushCache = new();
-    private readonly Dictionary<string, long> _tileSeenTicks = new();
+    private readonly Dictionary<(Color Color, string Pattern), Brush> _patternBrushCache = new();
+    private readonly Dictionary<(Color Color, string Style), (Pen MainPen, Pen? GlowPen)> _zonePenCache = new();
+    private readonly Dictionary<Color, SolidColorBrush> _zoneSolidFillCache = new();
+    private readonly Dictionary<string, MarkerVisualStyle> _markerStyleCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<(int Z, int Tx, int Ty), long> _tileSeenTicks = new();
 
     private bool _isGliding;
     private double _glideStartLat;
@@ -297,7 +349,7 @@ public sealed class MapCanvas : FrameworkElement
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         // 1. Base background
-        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(12, 15, 14)), null, new Rect(0, 0, w, h));
+        dc.DrawRectangle(RootBgBrush, null, new Rect(0, 0, w, h));
 
         // 2. Satellite tiles
         const double tileSize = 256.0;
@@ -326,7 +378,7 @@ public sealed class MapCanvas : FrameworkElement
                     var sy = ty * tileSize - topLeftWorldY;
                     if (img is not null)
                     {
-                        var tileKey = $"{ZoomLevel}/{tx}/{ty}";
+                        var tileKey = (ZoomLevel, tx, ty);
                         if (!_tileSeenTicks.TryGetValue(tileKey, out var firstSeen))
                         {
                             firstSeen = nowTicks;
@@ -338,7 +390,7 @@ public sealed class MapCanvas : FrameworkElement
                         if (TacticalMotion.AnimationsEnabled && ageMs < 200.0)
                         {
                             anyTileFading = true;
-                            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
+                            dc.DrawRectangle(TilePlaceholderBrush, null, new Rect(sx, sy, tileSize, tileSize));
                             dc.PushOpacity(Math.Clamp(ageMs / 200.0, 0.05, 1.0));
                             dc.DrawImage(img, new Rect(sx, sy, tileSize + 0.5, tileSize + 0.5));
                             dc.Pop();
@@ -350,22 +402,21 @@ public sealed class MapCanvas : FrameworkElement
                     }
                     else
                     {
-                        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(16, 22, 19)), null, new Rect(sx, sy, tileSize, tileSize));
+                        dc.DrawRectangle(TilePlaceholderBrush, null, new Rect(sx, sy, tileSize, tileSize));
                     }
                 }
             }
-            if (anyTileFading)
+            if (anyTileFading && !_isGliding)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Render, InvalidateVisual);
             }
-            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(46, 8, 12, 10)), null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(TileDimOverlayBrush, null, new Rect(0, 0, w, h));
         }
 
         // 3. Tactical coordinate grid
         if (_showGrid)
         {
-            var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(_isSatellite ? (byte)34 : (byte)52, 109, 179, 134)), 1);
-            gridPen.Freeze();
+            var gridPen = _isSatellite ? GridSatPen : GridVecPen;
             const double step = 96.0;
             var offsetX = -((topLeftWorldX % step) + step) % step;
             var offsetY = -((topLeftWorldY % step) + step) % step;
@@ -386,39 +437,32 @@ public sealed class MapCanvas : FrameworkElement
         }
 
         // 5. Object markers & labels
+        const double iconSize = 13.0;
+        const double iconScale = iconSize / 24.0;
         foreach (var obj in _objects)
         {
             var (mx, my) = GeoMath.LatLonToScreen(obj.Lat, obj.Lon, CenterLat, CenterLon, ZoomLevel, w, h);
             if (mx < -60 || mx > w + 60 || my < -60 || my > h + 60) continue;
 
-            var statusHex = Catalogs.StatusMap.TryGetValue(obj.Status, out var stMeta) ? stMeta.ColorHex : "#D39239";
-            var color = ParseHex(statusHex);
+            var style = GetMarkerStyle(obj.Status);
             var isSelected = string.Equals(obj.Id, _selectedObjectId, StringComparison.Ordinal);
 
             if (isSelected)
             {
-                var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(225, 230, 235, 232)), 2.2);
-                dc.DrawEllipse(null, ringPen, new Point(mx, my), 18, 18);
+                dc.DrawEllipse(null, SelectedOuterRingPen, new Point(mx, my), 18, 18);
             }
 
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(50, color.R, color.G, color.B)), null, new Point(mx, my), 14.5, 14.5);
-            var fill = new SolidColorBrush(Color.FromRgb(19, 24, 22));
-            var stroke = new Pen(new SolidColorBrush(color), isSelected ? 2.5 : 1.9);
-            dc.DrawEllipse(fill, stroke, new Point(mx, my), 11, 11);
+            dc.DrawEllipse(style.HaloBrush, null, new Point(mx, my), 14.5, 14.5);
+            dc.DrawEllipse(MarkerInnerFillBrush, isSelected ? style.StrokeSelected : style.StrokeNormal, new Point(mx, my), 11, 11);
 
             var geom = ObjectIconGeometry.GetForObject(obj);
-            const double iconSize = 13.0;
-            var tx = new TransformGroup();
-            tx.Children.Add(new ScaleTransform(iconSize / 24.0, iconSize / 24.0));
-            tx.Children.Add(new TranslateTransform(mx - iconSize / 2.0, my - iconSize / 2.0));
-            var iconPen = new Pen(new SolidColorBrush(color), 1.6)
-            {
-                StartLineCap = PenLineCap.Round,
-                EndLineCap = PenLineCap.Round,
-                LineJoin = PenLineJoin.Round,
-            };
-            dc.PushTransform(tx);
-            dc.DrawGeometry(null, iconPen, geom);
+            var mat = Matrix.Identity;
+            mat.Scale(iconScale, iconScale);
+            mat.Translate(mx - iconSize / 2.0, my - iconSize / 2.0);
+            var xf = new MatrixTransform(mat);
+            xf.Freeze();
+            dc.PushTransform(xf);
+            dc.DrawGeometry(null, style.IconPen, geom);
             dc.Pop();
 
             if (_showLabels && (ZoomLevel >= 13 || isSelected))
@@ -429,16 +473,13 @@ public sealed class MapCanvas : FrameworkElement
                     FlowDirection.LeftToRight,
                     _uiTypeface,
                     11,
-                    new SolidColorBrush(Color.FromRgb(230, 235, 232)),
+                    LabelTextBrush,
                     dpi);
                 titleText.MaxTextWidth = 220;
                 titleText.Trimming = TextTrimming.CharacterEllipsis;
-                var padX = 7.0;
+                const double padX = 7.0;
                 var labelRect = new Rect(mx + 15, my - 11, Math.Min(234, titleText.Width + padX * 2), titleText.Height + 5);
-                dc.DrawRoundedRectangle(
-                    new SolidColorBrush(Color.FromArgb(225, 12, 15, 14)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(145, color.R, color.G, color.B)), 1),
-                    labelRect, 6, 6);
+                dc.DrawRoundedRectangle(LabelBgBrush, style.LabelBorderPen, labelRect, 6, 6);
                 dc.DrawText(titleText, new Point(labelRect.X + padX, labelRect.Y + 2.5));
             }
         }
@@ -446,8 +487,7 @@ public sealed class MapCanvas : FrameworkElement
         // 6. Center tactical reticle
         var cx = w / 2.0;
         var cy = h / 2.0;
-        var reticleColor = _pickMode ? Color.FromRgb(223, 158, 67) : Color.FromArgb(150, 109, 179, 134);
-        var reticlePen = new Pen(new SolidColorBrush(reticleColor), 1.3);
+        var reticlePen = _pickMode ? ReticlePickPen : ReticleNormalPen;
         dc.DrawLine(reticlePen, new Point(cx - 14, cy), new Point(cx - 4, cy));
         dc.DrawLine(reticlePen, new Point(cx + 4, cy), new Point(cx + 14, cy));
         dc.DrawLine(reticlePen, new Point(cx, cy - 14), new Point(cx, cy - 4));
@@ -465,22 +505,18 @@ public sealed class MapCanvas : FrameworkElement
             FlowDirection.LeftToRight,
             _monoTypeface,
             11,
-            new SolidColorBrush(Color.FromRgb(230, 235, 232)),
+            LabelTextBrush,
             dpi);
 
         var pillWidth = Math.Max(barWidth + 16, scaleText.Width + 20);
         var pillRect = new Rect(14, h - 46, pillWidth, 32);
-        dc.DrawRoundedRectangle(
-            new SolidColorBrush(Color.FromArgb(220, 19, 24, 22)),
-            new Pen(new SolidColorBrush(Color.FromRgb(37, 46, 42)), 1),
-            pillRect, 8, 8);
-        var barPen = new Pen(new SolidColorBrush(Color.FromRgb(109, 179, 134)), 1.6);
+        dc.DrawRoundedRectangle(ScalePillBgBrush, ScalePillBorderPen, pillRect, 8, 8);
         var bx1 = pillRect.X + 9;
         var bx2 = bx1 + barWidth - 2;
         var by = pillRect.Bottom - 8;
-        dc.DrawLine(barPen, new Point(bx1, by - 4), new Point(bx1, by));
-        dc.DrawLine(barPen, new Point(bx1, by), new Point(bx2, by));
-        dc.DrawLine(barPen, new Point(bx2, by - 4), new Point(bx2, by));
+        dc.DrawLine(ScaleBarPen, new Point(bx1, by - 4), new Point(bx1, by));
+        dc.DrawLine(ScaleBarPen, new Point(bx1, by), new Point(bx2, by));
+        dc.DrawLine(ScaleBarPen, new Point(bx2, by - 4), new Point(bx2, by));
         dc.DrawText(scaleText, new Point(pillRect.X + 9, pillRect.Y + 5));
     }
 
@@ -511,7 +547,12 @@ public sealed class MapCanvas : FrameworkElement
         {
             if (pattern == "none")
             {
-                fillBrush = new SolidColorBrush(Color.FromArgb(52, color.R, color.G, color.B));
+                if (!_zoneSolidFillCache.TryGetValue(color, out var cachedFill))
+                {
+                    cachedFill = CreateFrozenBrush(Color.FromArgb(52, color.R, color.G, color.B));
+                    _zoneSolidFillCache[color] = cachedFill;
+                }
+                fillBrush = cachedFill;
             }
             else
             {
@@ -519,30 +560,52 @@ public sealed class MapCanvas : FrameworkElement
             }
         }
 
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(220, color.R, color.G, color.B)), style is "bold" or "glow" or "glow_outline" ? 2.8 : 1.8);
-        if (style is "dashed" or "dashed_outline" or "double_dashed") pen.DashStyle = new DashStyle([6, 4], 0);
-        else if (style is "dense_dash" or "neon_dash") pen.DashStyle = new DashStyle([3, 2], 0);
-        else if (style == "dotted") pen.DashStyle = new DashStyle([1.5, 3.5], 0);
-        else if (style == "dash_dot") pen.DashStyle = new DashStyle([7, 3, 1.5, 3], 0);
-        else if (style == "morse") pen.DashStyle = new DashStyle([6, 2, 2, 2, 6, 4], 0);
-        else if (style == "long_dash") pen.DashStyle = new DashStyle([12, 5], 0);
-
-        if (style is "glow" or "glow_outline")
+        if (!_zonePenCache.TryGetValue((color, style), out var penPair))
         {
-            var glowPen = new Pen(new SolidColorBrush(Color.FromArgb(75, color.R, color.G, color.B)), 6.0);
-            dc.DrawGeometry(null, glowPen, geom);
+            var thickness = style is "bold" or "glow" or "glow_outline" ? 2.8 : 1.8;
+            DashStyle? dash = style switch
+            {
+                "dashed" or "dashed_outline" or "double_dashed" => Dash64,
+                "dense_dash" or "neon_dash" => Dash32,
+                "dotted" => DashDot,
+                "dash_dot" => Dash7313,
+                "morse" => DashMorse,
+                "long_dash" => DashLong,
+                _ => null,
+            };
+            var mainPen = CreateFrozenPen(Color.FromArgb(220, color.R, color.G, color.B), thickness, dash);
+            Pen? glowPen = style is "glow" or "glow_outline"
+                ? CreateFrozenPen(Color.FromArgb(75, color.R, color.G, color.B), 6.0)
+                : null;
+            penPair = (mainPen, glowPen);
+            _zonePenCache[(color, style)] = penPair;
         }
 
-        dc.DrawGeometry(fillBrush, pen, geom);
+        if (penPair.GlowPen is not null)
+        {
+            dc.DrawGeometry(null, penPair.GlowPen, geom);
+        }
+
+        dc.DrawGeometry(fillBrush, penPair.MainPen, geom);
+    }
+
+    private MarkerVisualStyle GetMarkerStyle(string? status)
+    {
+        var key = status ?? string.Empty;
+        if (_markerStyleCache.TryGetValue(key, out var cached)) return cached;
+        var statusHex = Catalogs.StatusMap.TryGetValue(key, out var stMeta) ? stMeta.ColorHex : "#D39239";
+        var style = new MarkerVisualStyle(ParseHex(statusHex));
+        _markerStyleCache[key] = style;
+        return style;
     }
 
     private Brush GetPatternBrush(Color color, string pattern)
     {
-        var key = $"{color}:{pattern}";
+        var key = (color, pattern);
         if (_patternBrushCache.TryGetValue(key, out var cached)) return cached;
 
-        var bg = new SolidColorBrush(Color.FromArgb(34, color.R, color.G, color.B));
-        var linePen = new Pen(new SolidColorBrush(Color.FromArgb(125, color.R, color.G, color.B)), 1.2);
+        var bg = CreateFrozenBrush(Color.FromArgb(34, color.R, color.G, color.B));
+        var linePen = CreateFrozenPen(Color.FromArgb(125, color.R, color.G, color.B), 1.2);
         var dg = new DrawingGroup();
         using (var dc = dg.Open())
         {
@@ -573,10 +636,11 @@ public sealed class MapCanvas : FrameworkElement
                     dc.DrawLine(linePen, new Point(0, 5), new Point(10, 5));
                     break;
                 default:
-                    dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(140, color.R, color.G, color.B)), null, new Point(5, 5), 1.4, 1.4);
+                    dc.DrawEllipse(CreateFrozenBrush(Color.FromArgb(140, color.R, color.G, color.B)), null, new Point(5, 5), 1.4, 1.4);
                     break;
             }
         }
+        dg.Freeze();
         var brush = new DrawingBrush(dg)
         {
             TileMode = TileMode.Tile,
@@ -586,6 +650,28 @@ public sealed class MapCanvas : FrameworkElement
         brush.Freeze();
         _patternBrushCache[key] = brush;
         return brush;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    private static Pen CreateFrozenPen(Color c, double thickness, DashStyle? dash = null)
+    {
+        var p = new Pen(CreateFrozenBrush(c), thickness);
+        if (dash is not null) p.DashStyle = dash;
+        p.Freeze();
+        return p;
+    }
+
+    private static DashStyle CreateFrozenDash(double[] dashes)
+    {
+        var d = new DashStyle(dashes, 0);
+        d.Freeze();
+        return d;
     }
 
     private static Color ParseHex(string hex)

@@ -1295,6 +1295,136 @@ var tests = new List<(string Name, Action Run)>
             "Last chunk must reach bottom-right corner of 14x14 grid");
         AssertTrue(res.Candidates.Count >= 1, "Ruin inside chunked sector should still be detected");
     }),
+    ("33. ReconScanExporter: strips AI scores/reasons and writes pure non-AI JSON, Markdown, and photos", () =>
+    {
+        var rawScore = 0.62;
+        var purePct = SatelliteAnalyzer.Score01ToPercent(SatelliteAnalyzer.CalibrateScore01(rawScore), 10, 96);
+        var cand = new ReconCandidate
+        {
+            Id = "recon-test01",
+            Index = 1,
+            Title = "Заросшая промплощадка / руины",
+            Category = "industrial",
+            IconId = "factory",
+            ConfidencePercent = 91, // AI-blended score that MUST be ignored in non-AI export
+            NonAiConfidencePercent = purePct,
+            RawHeuristicScore = rawScore,
+            MlModelScore = 0.94,
+            Lat = 57.152200,
+            Lon = 65.527200,
+            LatMin = 57.151900,
+            LatMax = 57.152500,
+            LonMin = 65.526700,
+            LonMax = 65.527700,
+            EstimatedAreaM2 = 1850,
+            EstimatedWidthM = 45,
+            EstimatedLengthM = 41,
+            SignalEdges = 0.51,
+            SignalRust = 0.34,
+            SignalOvergrowth = 0.42,
+            SignalDecay = 0.63,
+            Reasons =
+            [
+                "Нейросеть Stage 2 (ONNX): 94%",
+                "Пробоины / фрагментация кровли",
+                "Следы коррозии / ржавчина",
+            ],
+            OsmNote = "OSM подтверждает (35 м): Цех 4 [abandoned=yes]",
+            OsmBoosted = true,
+            CropX = 64,
+            CropY = 128,
+            CropW = 160,
+            CropH = 160,
+        };
+        var scanRes = new SatelliteScanResult
+        {
+            CenterLat = 57.152200,
+            CenterLon = 65.527200,
+            ScanZoom = 18,
+            GridTilesSize = 15,
+            MosaicWidthPx = 3840,
+            MosaicHeightPx = 3840,
+            AnalyzedTilesCount = 225,
+            ElapsedMs = 842,
+            CoverageWidthM = 1240,
+            CoverageHeightM = 1240,
+            MaxCellScore = 0.84,
+            SnowCoverageFrac = 0.04,
+            Candidates = [cand],
+        };
+        var opts = new ReconScanOptions
+        {
+            Profile = "all",
+            SatelliteSource = "google",
+            ScanZoom = 18,
+            GridTilesSize = 15,
+            MinConfidence = 60,
+        };
+
+        var fakeCleanPng = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 };
+        var fakeFramedPng = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 4, 5, 6 };
+
+        var tmpDir = Path.Combine(Path.GetTempPath(), $"urbext-export-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var summary = ReconScanExporter.ExportBundleToDirectory(
+                tmpDir,
+                new ReconScanExportRequest(
+                    scanRes,
+                    opts,
+                    "Сектор 15×15 · Z18",
+                    [new ReconScanExportPhotoInput(cand.Id, fakeCleanPng, fakeFramedPng)],
+                    new DateTimeOffset(2026, 12, 11, 14, 30, 0, TimeSpan.Zero)));
+
+            AssertEqual(summary.CandidateCount, 1, "Export candidate count");
+            AssertEqual(summary.CleanPhotoCount, 1, "Clean photo count");
+            AssertEqual(summary.FramedPhotoCount, 1, "Framed photo count");
+            AssertTrue(File.Exists(summary.JsonPath), "report.json exists");
+            AssertTrue(File.Exists(summary.MarkdownPath), "REPORT.md exists");
+
+            var jsonText = File.ReadAllText(summary.JsonPath);
+            AssertTrue(jsonText.Contains("\"mode\": \"non_ai_cv_only\""), "Mode must be non_ai_cv_only");
+            AssertTrue(jsonText.Contains("\"aiExcluded\": true"), "aiExcluded flag");
+            AssertTrue(!jsonText.Contains("ONNX", StringComparison.OrdinalIgnoreCase), "No ONNX mentions in exported JSON");
+            AssertTrue(!jsonText.Contains("91", StringComparison.OrdinalIgnoreCase) || !jsonText.Contains("\"mlModelScore\""), "No mlModelScore in JSON");
+
+            using var doc = System.Text.Json.JsonDocument.Parse(jsonText);
+            var exportedCand = doc.RootElement.GetProperty("candidates")[0];
+            AssertEqual(exportedCand.GetProperty("nonAiConfidencePercent").GetInt32(), purePct, "NonAiConfidencePercent matches pure CV");
+            AssertEqual(exportedCand.GetProperty("rawCvConfidencePercent").GetInt32(), purePct, "RawCvConfidencePercent matches raw heuristic");
+            var reasonsArr = exportedCand.GetProperty("reasonsCvOnly");
+            AssertEqual(reasonsArr.GetArrayLength(), 2, "ONNX reason stripped cleanly");
+
+            var mdText = File.ReadAllText(summary.MarkdownPath);
+            AssertTrue(mdText.Contains("photos/01_industrial_clean.png"), "Markdown references clean photo");
+            AssertTrue(mdText.Contains("photos/01_industrial_framed.png"), "Markdown references framed photo");
+            AssertTrue(!mdText.Contains("Нейросеть"), "No neural network reason in Markdown");
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true);
+        }
+    }),
+    ("34. NonAiConfidencePercent preserves pure CV through OSM adjustment", () =>
+    {
+        var cand = new ReconCandidate
+        {
+            Id = "recon-osm-nonai",
+            ConfidencePercent = 58,
+            NonAiConfidencePercent = 58,
+            RawHeuristicScore = 0.56,
+            Lat = 57.1522,
+            Lon = 65.5272,
+        };
+        var hints = new List<OsmFeatureHint>
+        {
+            new("Старый склад", 57.1523, 65.5273, IsAbandonedOrRuins: true, IsActiveCivicOrResidential: false, "abandoned=yes"),
+        };
+        SatelliteAnalyzer.ApplyOsmCrossCheck([cand], hints);
+        AssertTrue(cand.OsmBoosted, "OSM boosted");
+        AssertEqual(cand.NonAiConfidencePercent ?? 0, cand.ConfidencePercent, "NonAiConfidencePercent keeps OSM adjustment without AI");
+    }),
 };
 
 var passed = 0;

@@ -100,6 +100,117 @@
                 </StackPanel>
             </Border>
 
+            <!-- Collapsible Heatmap & Map Layers Popover -->
+            <Border x:Name="HeatmapPopoverCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,14,68,0" Width="324" Panel.ZIndex="21"
+                    Background="#F2131816" BorderBrush="#323E39" BorderThickness="1" CornerRadius="12" Padding="12">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="6" Opacity="0.55"/>
+                </Border.Effect>
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Data="{StaticResource IconLayersGeom}" Stroke="#6DB386" StrokeThickness="1.8"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Теплокарты и слои карты" FontSize="12.5" FontWeight="Bold" Foreground="#E6EBE8"/>
+                            <TextBlock Text="Настройка видимости без перескана" FontSize="10.5" Foreground="#6B7771"/>
+                        </StackPanel>
+                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Width="26" Height="26" Padding="0"
+                                ToolTip="Закрыть панель слоёв" Click="OnCloseLayersClick">
+                            <Path Data="{StaticResource IconCloseGeom}" Stroke="#98A49E" StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Width="12" Height="12" Stretch="Uniform"/>
+                        </Button>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="Тепловая карта аномалий" FontSize="12" Foreground="#E6EBE8"/>
+                            <TextBlock Text="Подсветка подозрительных пятен" FontSize="10.5" Foreground="#6B7771"/>
+                        </StackPanel>
+                        <controls:SparkSwitch x:Name="HeatmapLayerSwitch" Grid.Column="1" IsChecked="True" VerticalAlignment="Center"
+                                              Checked="OnHeatmapLayerSwitchChanged" Unchecked="OnHeatmapLayerSwitchChanged"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Видимость (прозрачность)" FontSize="11.5" Foreground="#98A49E" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HeatmapOpacityValueText" Grid.Column="1" Text="75%" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#6DB386"/>
+                    </Grid>
+                    <Slider x:Name="HeatmapOpacitySlider" Style="{StaticResource TacticalSlider}" Minimum="10" Maximum="100" Value="75"
+                            TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,0,0,8" ValueChanged="OnHeatmapOpacityChanged"/>
+
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Отсечка теплокарты" FontSize="11.5" Foreground="#98A49E" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HeatmapCutoffValueText" Grid.Column="1" Text="Авто (36%)" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#DF9E43" VerticalAlignment="Center"/>
+                        <Button x:Name="HeatmapCutoffAutoBtn" Grid.Column="3" Content="Авто" Style="{StaticResource GhostButton}" Padding="5,1" FontSize="10"
+                                ToolTip="Привязать отсечку теплокарты к порогу чувствительности" Click="OnHeatmapCutoffAutoClick"/>
+                    </Grid>
+                    <Slider x:Name="HeatmapCutoffSlider" Style="{StaticResource TacticalSlider}" Minimum="15" Maximum="85" Value="36"
+                            TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,10" ValueChanged="OnHeatmapCutoffChanged"/>
+
+                    <Border Height="1" Background="#252E2A" Margin="0,0,0,10"/>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="Рамки и номера целей" FontSize="12" Foreground="#E6EBE8"/>
+                            <TextBlock Text="Скрыть боксы для чистого обзора" FontSize="10.5" Foreground="#6B7771"/>
+                        </StackPanel>
+                        <controls:SparkSwitch x:Name="CandidatesLayerSwitch" Grid.Column="1" IsChecked="True" VerticalAlignment="Center"
+                                              Checked="OnCandidatesLayerSwitchChanged" Unchecked="OnCandidatesLayerSwitchChanged"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="Отсканированные зоны" FontSize="12" Foreground="#E6EBE8"/>
+                            <TextBlock Text="Голубой контур проверенных квадратов" FontSize="10.5" Foreground="#6B7771"/>
+                        </StackPanel>
+                        <controls:SparkSwitch x:Name="ScannedZonesLayerSwitch" Grid.Column="1" IsChecked="True" VerticalAlignment="Center"
+                                              Checked="OnZonesLayerSwitchChanged" Unchecked="OnZonesLayerSwitchChanged"/>
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="Известные объекты базы" FontSize="12" Foreground="#E6EBE8"/>
+                            <TextBlock Text="Зелёные метки сохранённых точек" FontSize="10.5" Foreground="#6B7771"/>
+                        </StackPanel>
+                        <controls:SparkSwitch x:Name="KnownLayerSwitch" Grid.Column="1" IsChecked="True" VerticalAlignment="Center"
+                                              Checked="OnKnownLayerSwitchChanged" Unchecked="OnKnownLayerSwitchChanged"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Top-Right Map Tool Capsules -->
             <StackPanel x:Name="MapToolsCard" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14" Panel.ZIndex="20">
                 <Border Width="44" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Margin="0,0,0,8" Padding="3">
@@ -134,9 +245,14 @@
                 <Border Width="44" Background="#E6131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="3">
                     <StackPanel>
                         <Button x:Name="HeatmapToggleBtn" Width="36" Height="32" Style="{StaticResource FilterPillActiveButton}" Padding="0" Margin="0,0,0,4"
-                                Click="OnToggleHeatmapClick" ToolTip="Показать / скрыть теплокарту аномалий">
+                                Click="OnToggleHeatmapClick" ToolTip="Быстро включить / отключить теплокарту аномалий">
                             <Path x:Name="HeatmapToggleIcon" Data="{StaticResource IconGridGeom}" Stroke="#6DB386" StrokeThickness="1.8"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="LayersToggleBtn" Width="36" Height="32" Style="{StaticResource FilterPillButton}" Padding="0" Margin="0,0,0,4"
+                                Click="OnToggleLayersClick" ToolTip="Настройка прозрачности, отсечки теплокарты и видимости слоёв">
+                            <Path x:Name="LayersToggleIcon" Data="{StaticResource IconLayersGeom}" Stroke="#98A49E" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform"/>
                         </Button>
                         <Button x:Name="KnownToggleBtn" Width="36" Height="32" Style="{StaticResource FilterPillActiveButton}" Padding="0"
                                 Click="OnToggleKnownClick" ToolTip="Показывать известные объекты базы на карте">
@@ -364,6 +480,17 @@
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="14" Height="14" Stretch="Uniform"/>
                             </Button>
                         </Grid>
+
+                        <Button x:Name="ExportScanBtn" Style="{StaticResource TacticalButton}" Margin="0,6,0,0" Padding="10,6" IsEnabled="False"
+                                ToolTip="Выгружает в папку фото кропов и отчёт без ИИ (REPORT.md + report.json) для разбора точности на GitHub"
+                                Click="OnExportScanClick">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Path Data="{StaticResource IconDownloadGeom}" Stroke="#DF9E43" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock x:Name="ExportScanBtnLabel" Text="Выгрузить фото и отчёт CV (без ИИ)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 
@@ -377,6 +504,9 @@
                 <Grid Grid.Row="2">
                     <ListBox x:Name="CandidatesList" Background="Transparent" BorderThickness="0" Padding="0"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.CanContentScroll="True"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
                              SelectionChanged="OnCandidateSelected">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">

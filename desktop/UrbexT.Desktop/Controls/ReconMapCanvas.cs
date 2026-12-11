@@ -15,6 +15,18 @@ namespace UrbexT.Desktop.Controls;
 
 public sealed class ReconMapCanvas : FrameworkElement
 {
+    private readonly struct ConfidenceTierStyle(Color baseColor)
+    {
+        public SolidColorBrush TextBrush { get; } = CreateFrozenBrush(baseColor);
+        public SolidColorBrush BoxFillNormal { get; } = CreateFrozenBrush(Color.FromArgb(28, baseColor.R, baseColor.G, baseColor.B));
+        public SolidColorBrush BoxFillSelected { get; } = CreateFrozenBrush(Color.FromArgb(55, baseColor.R, baseColor.G, baseColor.B));
+        public Pen BoxPenNormal { get; } = CreateFrozenPen(Color.FromArgb(175, baseColor.R, baseColor.G, baseColor.B), 1.3);
+        public Pen BoxPenSelected { get; } = CreateFrozenPen(Color.FromArgb(245, baseColor.R, baseColor.G, baseColor.B), 2.1);
+        public Pen RingPenNormal { get; } = CreateFrozenPen(baseColor, 1.8);
+        public Pen RingPenSelected { get; } = CreateFrozenPen(baseColor, 2.4);
+        public Pen PillPen { get; } = CreateFrozenPen(Color.FromArgb(180, baseColor.R, baseColor.G, baseColor.B), 1.0);
+    }
+
     private TileCacheService? _tiles;
     private IReadOnlyList<UrbexObject> _knownObjects = [];
     private IReadOnlyList<ReconHeatCell> _heatCells = [];
@@ -30,13 +42,25 @@ public sealed class ReconMapCanvas : FrameworkElement
     private int _scanZoom = 18;
     private int _scanGridSize = 15;
     private double _minThreshold = 0.60;
+    private double _heatmapOpacity = 0.75;
+    private double? _heatmapCustomCutoff;
     private bool _showHeatmap = true;
+    private bool _showCandidates = true;
     private bool _showKnownObjects = true;
     private bool _showScannedZones = true;
     private bool _isScanning;
     private double _scanSweepPhase;
     private double _scanPulsePhase;
     private long _scanStartTicks;
+
+    private IReadOnlyList<ReconHeatCell>? _cachedHeatSourceRef;
+    private int _cachedHeatSourceCount = -1;
+    private double _cachedHeatVisMin = -1.0;
+    private BitmapSource? _cachedHeatmapBitmap;
+    private double _heatBoundsLatMin;
+    private double _heatBoundsLatMax;
+    private double _heatBoundsLonMin;
+    private double _heatBoundsLonMax;
 
     private string _scanPhase = string.Empty;
     private string _scanPhaseLabel = "ПОДГОТОВКА";
@@ -95,7 +119,21 @@ public sealed class ReconMapCanvas : FrameworkElement
     private static readonly Pen SelOuterRingPen = CreateFrozenPen(Color.FromArgb(230, 230, 235, 232), 2.2);
     private static readonly SolidColorBrush CandidateFillBrush = CreateFrozenBrush(Color.FromRgb(19, 24, 22));
     private static readonly SolidColorBrush CandidatePillBgBrush = CreateFrozenBrush(Color.FromArgb(228, 12, 15, 14));
-    private static readonly RadialGradientBrush[,] HeatCloudPalette = BuildHeatCloudPalette();
+
+    private static readonly Pen IdleSectorDashedPen = CreateFrozenPen(Color.FromArgb(150, 109, 179, 134), 1.3, new DashStyle([6, 4], 0));
+    private static readonly Pen IdleSectorCornerPen = CreateFrozenRoundPen(Color.FromRgb(109, 179, 134), 2.2);
+    private static readonly Pen ChunkCornerPen = CreateFrozenRoundPen(Color.FromRgb(125, 211, 252), 2.0);
+    private static readonly Pen DlTileBorderPen = CreateFrozenPen(Color.FromArgb(225, 252, 211, 77), 1.25);
+
+    private static readonly Pen[] ScanSectorDashedPens = BuildScanDashedPens();
+    private static readonly Pen[] ScanCornerPens = BuildScanCornerPens();
+    private static readonly SolidColorBrush[] DlTileFillBrushes = BuildPulseBrushes(45, 165, 223, 158, 67);
+    private static readonly Pen[] ScanRingPens = BuildAlphaPens(16, 0, 190, 109, 179, 134, 1.4);
+    private static readonly SolidColorBrush[] PulseDotBrushes = BuildPulseBrushes(140, 255, 223, 158, 67);
+
+    private static readonly ConfidenceTierStyle TierLow = new(Color.FromRgb(109, 179, 134));
+    private static readonly ConfidenceTierStyle TierMid = new(Color.FromRgb(223, 158, 67));
+    private static readonly ConfidenceTierStyle TierHigh = new(Color.FromRgb(220, 104, 96));
 
     private int _tileInvalidatePending;
 
@@ -107,7 +145,9 @@ public sealed class ReconMapCanvas : FrameworkElement
 
     private readonly Typeface _uiTypeface = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
     private readonly Typeface _monoTypeface = new(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
-    private readonly Dictionary<string, long> _tileSeenTicks = new();
+    private readonly Dictionary<(int Z, int Tx, int Ty), long> _tileSeenTicks = new();
+    private readonly Dictionary<(int Num, int Tier), FormattedText> _indexTextCache = new();
+    private double _indexTextCacheDpi = -1.0;
 
     private bool _isGliding;
     private double _glideStartLat;
@@ -322,7 +362,10 @@ public sealed class ReconMapCanvas : FrameworkElement
         bool showHeatmap,
         bool showKnownObjects,
         IReadOnlyList<ScannedZoneRecord>? scannedZones = null,
-        bool showScannedZones = true)
+        bool showScannedZones = true,
+        double heatmapOpacity = 0.75,
+        double? heatmapCustomCutoff = null,
+        bool showCandidates = true)
     {
         _knownObjects = knownObjects;
         _heatCells = heatCells;
@@ -331,7 +374,10 @@ public sealed class ReconMapCanvas : FrameworkElement
         _scanZoom = Math.Clamp(scanZoom, 15, 18);
         _scanGridSize = Math.Clamp(scanGridSize, 3, 320);
         _minThreshold = Math.Clamp(minConfidencePercent / 100.0, 0.30, 0.90);
+        _heatmapOpacity = Math.Clamp(heatmapOpacity, 0.0, 1.0);
+        _heatmapCustomCutoff = heatmapCustomCutoff.HasValue ? Math.Clamp(heatmapCustomCutoff.Value, 0.15, 0.88) : null;
         _showHeatmap = showHeatmap;
+        _showCandidates = showCandidates;
         _showKnownObjects = showKnownObjects;
         if (scannedZones is not null) _scannedZones = scannedZones;
         _showScannedZones = showScannedZones;
@@ -484,6 +530,7 @@ public sealed class ReconMapCanvas : FrameworkElement
 
     private ReconCandidate? HitTestCandidate(double x, double y)
     {
+        if (!_showCandidates) return null;
         ReconCandidate? best = null;
         var bestDist = 26.0 * 26.0;
         foreach (var cand in _candidates)
@@ -547,7 +594,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                     var sy = ty * tileSize - topLeftWorldY;
                     if (img is not null)
                     {
-                        var tileKey = $"{ZoomLevel}/{tx}/{ty}";
+                        var tileKey = (ZoomLevel, tx, ty);
                         if (!_tileSeenTicks.TryGetValue(tileKey, out var firstSeen))
                         {
                             firstSeen = nowTicks;
@@ -574,7 +621,10 @@ public sealed class ReconMapCanvas : FrameworkElement
                     }
                 }
             }
-            if (anyTileFading) Dispatcher.BeginInvoke(DispatcherPriority.Render, InvalidateVisual);
+            if (anyTileFading && !_isScanning && !_isGliding)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, InvalidateVisual);
+            }
             dc.DrawRectangle(TileDimOverlayBrush, null, new Rect(0, 0, w, h));
         }
 
@@ -645,27 +695,24 @@ public sealed class ReconMapCanvas : FrameworkElement
             }
         }
 
-        // 4. Soft Cloud Anomaly Heatmap Overlay (overlapping radial glow spots, evenly sampled on macro scans)
-        if (_showHeatmap && _heatCells.Count > 0)
+        // 4. Cached Smooth Thermal Cloud Overlay (single rasterized Pbgra32 bitmap stamp per frame)
+        if (_showHeatmap && _heatCells.Count > 0 && _heatmapOpacity > 0.01)
         {
-            const int maxRenderCells = 3600;
-            var visMin = Math.Max(0.24, _minThreshold * 0.60);
-            var stepStride = Math.Max(1, _heatCells.Count / maxRenderCells);
-            for (var hi = 0; hi < _heatCells.Count; hi += stepStride)
+            var effectiveVisMin = _heatmapCustomCutoff ?? Math.Max(0.24, _minThreshold * 0.60);
+            EnsureHeatmapBitmap(effectiveVisMin);
+            if (_cachedHeatmapBitmap is not null)
             {
-                var cell = _heatCells[hi];
-                if (cell.Score < visMin) continue;
-                var tl = GeoMath.LatLonToScreen(cell.LatMax, cell.LonMin, CenterLat, CenterLon, ZoomLevel, w, h);
-                var br = GeoMath.LatLonToScreen(cell.LatMin, cell.LonMax, CenterLat, CenterLon, ZoomLevel, w, h);
-                var cw = Math.Max(2.0, br.x - tl.x);
-                var ch = Math.Max(2.0, br.y - tl.y);
-                var rx = Math.Max(6.5, cw * 1.24);
-                var ry = Math.Max(6.5, ch * 1.24);
-                if (tl.x + rx < 0 || tl.x - rx > w || tl.y + ry < 0 || tl.y - ry > h) continue;
-
-                var intensity = Math.Clamp((cell.Score - visMin) / Math.Max(0.1, 1.0 - visMin), 0.0, 1.0);
-                var centerPt = new Point(tl.x + cw * 0.5, tl.y + ch * 0.5);
-                dc.DrawEllipse(GetHeatCloudBrush(intensity), null, centerPt, rx, ry);
+                var hTl = GeoMath.LatLonToScreen(_heatBoundsLatMax, _heatBoundsLonMin, CenterLat, CenterLon, ZoomLevel, w, h);
+                var hBr = GeoMath.LatLonToScreen(_heatBoundsLatMin, _heatBoundsLonMax, CenterLat, CenterLon, ZoomLevel, w, h);
+                var hRect = new Rect(
+                    new Point(Math.Min(hTl.x, hBr.x), Math.Min(hTl.y, hBr.y)),
+                    new Point(Math.Max(hTl.x, hBr.x), Math.Max(hTl.y, hBr.y)));
+                if (hRect.Right >= -4 && hRect.Left <= w + 4 && hRect.Bottom >= -4 && hRect.Top <= h + 4)
+                {
+                    if (_heatmapOpacity < 0.995) dc.PushOpacity(_heatmapOpacity);
+                    dc.DrawImage(_cachedHeatmapBitmap, hRect);
+                    if (_heatmapOpacity < 0.995) dc.Pop();
+                }
             }
         }
 
@@ -690,15 +737,14 @@ public sealed class ReconMapCanvas : FrameworkElement
             new Point(Math.Max(sTl.x, sBr.x), Math.Max(sTl.y, sBr.y)));
 
         var pulse01 = _isScanning ? 0.5 + 0.5 * Math.Sin(_scanPulsePhase * 4.5) : 0.0;
-        var frameColor = _isScanning ? Color.FromRgb(223, 158, 67) : Color.FromRgb(109, 179, 134);
-        var frameBrush = new SolidColorBrush(Color.FromArgb((byte)(_isScanning ? 195 : 150), frameColor.R, frameColor.G, frameColor.B));
-        frameBrush.Freeze();
-        var frameDash = new DashStyle([6, 4], _isScanning ? -_scanPulsePhase * 22.0 : 0.0);
-        frameDash.Freeze();
-        var dashedPen = new Pen(frameBrush, _isScanning ? 1.5 : 1.3) { DashStyle = frameDash };
-        dashedPen.Freeze();
+        var dashedPen = _isScanning
+            ? ScanSectorDashedPens[((int)Math.Floor((_scanPulsePhase * 2.2) % ScanSectorDashedPens.Length) + ScanSectorDashedPens.Length) % ScanSectorDashedPens.Length]
+            : IdleSectorDashedPen;
+        var cornerPen = _isScanning
+            ? ScanCornerPens[Math.Clamp((int)Math.Round(pulse01 * (ScanCornerPens.Length - 1)), 0, ScanCornerPens.Length - 1)]
+            : IdleSectorCornerPen;
         dc.DrawRectangle(null, dashedPen, sectorRect);
-        DrawCornerBrackets(dc, sectorRect, frameColor, _isScanning ? 22 : 18, _isScanning ? 2.4 + 0.7 * pulse01 : 2.2);
+        DrawCornerBrackets(dc, sectorRect, cornerPen, _isScanning ? 22 : 18);
 
         if (_isScanning && sectorRect.Width > 8 && sectorRect.Height > 8)
         {
@@ -711,9 +757,8 @@ public sealed class ReconMapCanvas : FrameworkElement
             var totalLiveTiles = _liveGridCols * _liveGridRows;
             if (tileStates is not null && totalLiveTiles > 0 && tileStates.Length >= totalLiveTiles && _liveGridCols <= 40 && _liveGridRows <= 40)
             {
-                var dlAlpha = (byte)Math.Clamp(72 + 88 * pulse01, 45, 165);
-                var dlFill = CreateFrozenBrush(Color.FromArgb(dlAlpha, 223, 158, 67));
-                var dlPen = CreateFrozenPen(Color.FromArgb(225, 252, 211, 77), 1.25);
+                var dlFill = DlTileFillBrushes[Math.Clamp((int)Math.Round(pulse01 * (DlTileFillBrushes.Length - 1)), 0, DlTileFillBrushes.Length - 1)];
+                var dlPen = DlTileBorderPen;
 
                 for (var gy = 0; gy < _liveGridRows; gy++)
                 {
@@ -771,7 +816,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                 {
                     activeRect = candActive;
                     dc.DrawRectangle(ActiveChunkFillBrush, ActiveChunkBorderPen, activeRect);
-                    DrawCornerBrackets(dc, activeRect, Color.FromRgb(125, 211, 252), 14, 2.0);
+                    DrawCornerBrackets(dc, activeRect, ChunkCornerPen, 14);
                     if (activeRect.Width >= 90 && activeRect.Height >= 28)
                     {
                         var zoneTxt = new FormattedText(
@@ -823,12 +868,8 @@ public sealed class ReconMapCanvas : FrameworkElement
             {
                 var rPhase = (_scanPulsePhase * 0.9 + ringIdx * 0.5) % 1.0;
                 var radius = 5.0 + rPhase * 26.0;
-                var rAlpha = (byte)Math.Clamp((1.0 - rPhase) * 190, 0, 190);
-                var ringBrush = new SolidColorBrush(Color.FromArgb(rAlpha, 109, 179, 134));
-                ringBrush.Freeze();
-                var ringPen = new Pen(ringBrush, 1.4);
-                ringPen.Freeze();
-                dc.DrawEllipse(null, ringPen, new Point(traceX, sweepY), radius, radius);
+                var penStep = Math.Clamp((int)Math.Round((1.0 - rPhase) * (ScanRingPens.Length - 1)), 0, ScanRingPens.Length - 1);
+                dc.DrawEllipse(null, ScanRingPens[penStep], new Point(traceX, sweepY), radius, radius);
             }
 
             // Dual-layer core laser beam
@@ -855,8 +896,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                 var sarY = sectorRect.Top + 10;
                 var sarRect = new Rect(sarX, sarY, sarW, sarH);
                 dc.DrawRoundedRectangle(SarPillBgBrush, SarPillBorderPen, sarRect, 6, 6);
-                var pulseDotBrush = new SolidColorBrush(Color.FromArgb((byte)(140 + 115 * pulse01), 223, 158, 67));
-                pulseDotBrush.Freeze();
+                var pulseDotBrush = PulseDotBrushes[Math.Clamp((int)Math.Round(pulse01 * (PulseDotBrushes.Length - 1)), 0, PulseDotBrushes.Length - 1)];
                 dc.DrawEllipse(pulseDotBrush, null, new Point(sarX + 9, sarY + sarBadge.Height / 2.0 + 3), 3.0, 3.0);
                 dc.DrawText(sarBadge, new Point(sarX + 16, sarY + 3));
 
@@ -870,64 +910,77 @@ public sealed class ReconMapCanvas : FrameworkElement
         }
 
         // 7. Detected Candidate Bounding Boxes & Numbered Markers
-        foreach (var cand in _candidates)
+        if (_showCandidates && _candidates.Count > 0)
         {
-            if (cand.IsDismissed) continue;
-            var tl = GeoMath.LatLonToScreen(cand.LatMax, cand.LonMin, CenterLat, CenterLon, ZoomLevel, w, h);
-            var br = GeoMath.LatLonToScreen(cand.LatMin, cand.LonMax, CenterLat, CenterLon, ZoomLevel, w, h);
-            var cRect = new Rect(
-                new Point(Math.Min(tl.x, br.x) - 3, Math.Min(tl.y, br.y) - 3),
-                new Point(Math.Max(tl.x, br.x) + 3, Math.Max(tl.y, br.y) + 3));
-
-            var isSel = string.Equals(cand.Id, _selectedCandidateId, StringComparison.Ordinal);
-            var col = ConfidenceColor(cand.ConfidencePercent);
-            var colBrush = CreateFrozenBrush(col);
-
-            if (cRect.Right >= -40 && cRect.Left <= w + 40 && cRect.Bottom >= -40 && cRect.Top <= h + 40)
+            if (Math.Abs(_indexTextCacheDpi - dpi) > 0.01)
             {
-                var boxFill = CreateFrozenBrush(Color.FromArgb(isSel ? (byte)55 : (byte)28, col.R, col.G, col.B));
-                var boxPen = CreateFrozenPen(Color.FromArgb(isSel ? (byte)245 : (byte)175, col.R, col.G, col.B), isSel ? 2.1 : 1.3);
-                dc.DrawRectangle(boxFill, boxPen, cRect);
+                _indexTextCache.Clear();
+                _indexTextCacheDpi = dpi;
             }
 
-            var (mx, my) = GeoMath.LatLonToScreen(cand.Lat, cand.Lon, CenterLat, CenterLon, ZoomLevel, w, h);
-            if (mx < -40 || mx > w + 40 || my < -40 || my > h + 40) continue;
-
-            if (isSel)
+            foreach (var cand in _candidates)
             {
-                dc.DrawEllipse(null, SelOuterRingPen, new Point(mx, my), 17, 17);
-            }
+                if (cand.IsDismissed) continue;
+                var tl = GeoMath.LatLonToScreen(cand.LatMax, cand.LonMin, CenterLat, CenterLon, ZoomLevel, w, h);
+                var br = GeoMath.LatLonToScreen(cand.LatMin, cand.LonMax, CenterLat, CenterLon, ZoomLevel, w, h);
+                var cRect = new Rect(
+                    new Point(Math.Min(tl.x, br.x) - 3, Math.Min(tl.y, br.y) - 3),
+                    new Point(Math.Max(tl.x, br.x) + 3, Math.Max(tl.y, br.y) + 3));
 
-            var ringBorder = new Pen(colBrush, isSel ? 2.4 : 1.8);
-            ringBorder.Freeze();
-            dc.DrawEllipse(CandidateFillBrush, ringBorder, new Point(mx, my), 11.5, 11.5);
+                var isSel = string.Equals(cand.Id, _selectedCandidateId, StringComparison.Ordinal);
+                var tierIdx = cand.ConfidencePercent >= 75 ? 2 : (cand.ConfidencePercent >= 60 ? 1 : 0);
+                var tier = tierIdx == 2 ? TierHigh : (tierIdx == 1 ? TierMid : TierLow);
 
-            var numTxt = new FormattedText(
-                cand.Index.ToString(CultureInfo.InvariantCulture),
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                _monoTypeface,
-                10.5,
-                colBrush,
-                dpi);
-            dc.DrawText(numTxt, new Point(mx - numTxt.Width / 2.0, my - numTxt.Height / 2.0));
+                if (cRect.Right >= -40 && cRect.Left <= w + 40 && cRect.Bottom >= -40 && cRect.Top <= h + 40)
+                {
+                    dc.DrawRectangle(
+                        isSel ? tier.BoxFillSelected : tier.BoxFillNormal,
+                        isSel ? tier.BoxPenSelected : tier.BoxPenNormal,
+                        cRect);
+                }
 
-            if (ZoomLevel >= 14 || isSel)
-            {
-                var badgeText = new FormattedText(
-                    $"#{cand.Index} · {cand.ConfidencePercent}%",
-                    CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    _monoTypeface,
-                    10.5,
-                    ScaleTextBrush,
-                    dpi);
-                var pill = new Rect(mx + 14, my - 10, badgeText.Width + 12, badgeText.Height + 4);
-                dc.DrawRoundedRectangle(
-                    CandidatePillBgBrush,
-                    CreateFrozenPen(Color.FromArgb(180, col.R, col.G, col.B), 1),
-                    pill, 6, 6);
-                dc.DrawText(badgeText, new Point(pill.X + 6, pill.Y + 2));
+                var (mx, my) = GeoMath.LatLonToScreen(cand.Lat, cand.Lon, CenterLat, CenterLon, ZoomLevel, w, h);
+                if (mx < -40 || mx > w + 40 || my < -40 || my > h + 40) continue;
+
+                if (isSel)
+                {
+                    dc.DrawEllipse(null, SelOuterRingPen, new Point(mx, my), 17, 17);
+                }
+
+                dc.DrawEllipse(
+                    CandidateFillBrush,
+                    isSel ? tier.RingPenSelected : tier.RingPenNormal,
+                    new Point(mx, my), 11.5, 11.5);
+
+                var cacheKey = (cand.Index, tierIdx);
+                if (!_indexTextCache.TryGetValue(cacheKey, out var numTxt))
+                {
+                    numTxt = new FormattedText(
+                        cand.Index.ToString(CultureInfo.InvariantCulture),
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        _monoTypeface,
+                        10.5,
+                        tier.TextBrush,
+                        dpi);
+                    if (_indexTextCache.Count < 400) _indexTextCache[cacheKey] = numTxt;
+                }
+                dc.DrawText(numTxt, new Point(mx - numTxt.Width / 2.0, my - numTxt.Height / 2.0));
+
+                if (ZoomLevel >= 14 || isSel)
+                {
+                    var badgeText = new FormattedText(
+                        $"#{cand.Index} · {cand.ConfidencePercent}%",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        _monoTypeface,
+                        10.5,
+                        ScaleTextBrush,
+                        dpi);
+                    var pill = new Rect(mx + 14, my - 10, badgeText.Width + 12, badgeText.Height + 4);
+                    dc.DrawRoundedRectangle(CandidatePillBgBrush, tier.PillPen, pill, 6, 6);
+                    dc.DrawText(badgeText, new Point(pill.X + 6, pill.Y + 2));
+                }
             }
         }
 
@@ -963,14 +1016,8 @@ public sealed class ReconMapCanvas : FrameworkElement
         dc.DrawText(scaleText, new Point(pillRect.X + 9, pillRect.Y + 5));
     }
 
-    private static void DrawCornerBrackets(DrawingContext dc, Rect r, Color c, double len, double thickness)
+    private static void DrawCornerBrackets(DrawingContext dc, Rect r, Pen pen, double len)
     {
-        var pen = new Pen(CreateFrozenBrush(c), thickness)
-        {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
-        };
-        pen.Freeze();
         var l = Math.Min(len, Math.Min(r.Width, r.Height) * 0.35);
         dc.DrawLine(pen, new Point(r.Left, r.Top + l), new Point(r.Left, r.Top));
         dc.DrawLine(pen, new Point(r.Left, r.Top), new Point(r.Left + l, r.Top));
@@ -982,11 +1029,155 @@ public sealed class ReconMapCanvas : FrameworkElement
         dc.DrawLine(pen, new Point(r.Right, r.Bottom), new Point(r.Right, r.Bottom - l));
     }
 
-    private static Color HeatColor(double t)
+    private void EnsureHeatmapBitmap(double visMin)
     {
-        if (t < 0.45) return Color.FromRgb(91, 157, 114);   // emerald
-        if (t < 0.78) return Color.FromRgb(223, 158, 67);   // amber
-        return Color.FromRgb(220, 104, 96);                 // coral red
+        if (ReferenceEquals(_cachedHeatSourceRef, _heatCells) &&
+            _cachedHeatSourceCount == _heatCells.Count &&
+            Math.Abs(_cachedHeatVisMin - visMin) < 0.004)
+        {
+            return;
+        }
+
+        _cachedHeatSourceRef = _heatCells;
+        _cachedHeatSourceCount = _heatCells.Count;
+        _cachedHeatVisMin = visMin;
+        _cachedHeatmapBitmap = null;
+
+        if (_heatCells.Count == 0) return;
+
+        double latMin = double.MaxValue, latMax = double.MinValue;
+        double lonMin = double.MaxValue, lonMax = double.MinValue;
+        double cellLatSpanSum = 0, cellLonSpanSum = 0;
+        var activeCount = 0;
+
+        for (var i = 0; i < _heatCells.Count; i++)
+        {
+            var c = _heatCells[i];
+            if (c.Score < visMin) continue;
+            if (c.LatMin < latMin) latMin = c.LatMin;
+            if (c.LatMax > latMax) latMax = c.LatMax;
+            if (c.LonMin < lonMin) lonMin = c.LonMin;
+            if (c.LonMax > lonMax) lonMax = c.LonMax;
+            cellLatSpanSum += Math.Abs(c.LatMax - c.LatMin);
+            cellLonSpanSum += Math.Abs(c.LonMax - c.LonMin);
+            activeCount++;
+        }
+
+        if (activeCount == 0 || latMax <= latMin || lonMax <= lonMin) return;
+
+        var avgCellLat = Math.Max(0.00005, cellLatSpanSum / activeCount);
+        var avgCellLon = Math.Max(0.00005, cellLonSpanSum / activeCount);
+        _heatBoundsLatMin = Math.Max(-84.9, latMin - avgCellLat * 1.4);
+        _heatBoundsLatMax = Math.Min(84.9, latMax + avgCellLat * 1.4);
+        _heatBoundsLonMin = lonMin - avgCellLon * 1.4;
+        _heatBoundsLonMax = lonMax + avgCellLon * 1.4;
+
+        var worldXMin = GeoMath.LonToTileX(_heatBoundsLonMin, 18);
+        var worldXMax = GeoMath.LonToTileX(_heatBoundsLonMax, 18);
+        var worldYMin = GeoMath.LatToTileY(_heatBoundsLatMax, 18);
+        var worldYMax = GeoMath.LatToTileY(_heatBoundsLatMin, 18);
+        var worldW = Math.Max(0.0001, worldXMax - worldXMin);
+        var worldH = Math.Max(0.0001, worldYMax - worldYMin);
+
+        const int maxDim = 360;
+        const int minDim = 96;
+        int texW, texH;
+        if (worldW >= worldH)
+        {
+            texW = maxDim;
+            texH = Math.Clamp((int)Math.Round(maxDim * (worldH / worldW)), minDim, maxDim);
+        }
+        else
+        {
+            texH = maxDim;
+            texW = Math.Clamp((int)Math.Round(maxDim * (worldW / worldH)), minDim, maxDim);
+        }
+
+        var len = texW * texH;
+        var weightField = new float[len];
+        var intensityField = new float[len];
+        var invSpan = 1.0 / Math.Max(0.1, 1.0 - visMin);
+        var stepStride = Math.Max(1, activeCount / 3600);
+        var seenVisible = 0;
+
+        for (var i = 0; i < _heatCells.Count; i++)
+        {
+            var c = _heatCells[i];
+            if (c.Score < visMin) continue;
+            if ((seenVisible++ % stepStride) != 0) continue;
+
+            var intensity = (float)Math.Clamp((c.Score - visMin) * invSpan, 0.0, 1.0);
+            var cxNorm = (GeoMath.LonToTileX(c.Lon, 18) - worldXMin) / worldW;
+            var cyNorm = (GeoMath.LatToTileY(c.Lat, 18) - worldYMin) / worldH;
+            var cwNorm = (GeoMath.LonToTileX(c.LonMax, 18) - GeoMath.LonToTileX(c.LonMin, 18)) / worldW;
+            var chNorm = Math.Abs(GeoMath.LatToTileY(c.LatMin, 18) - GeoMath.LatToTileY(c.LatMax, 18)) / worldH;
+
+            var cx = cxNorm * (texW - 1);
+            var cy = cyNorm * (texH - 1);
+            var radX = Math.Max(3.2, cwNorm * texW * 1.25);
+            var radY = Math.Max(3.2, chNorm * texH * 1.25);
+
+            var x0 = Math.Clamp((int)Math.Floor(cx - radX), 0, texW - 1);
+            var x1 = Math.Clamp((int)Math.Ceiling(cx + radX), 0, texW - 1);
+            var y0 = Math.Clamp((int)Math.Floor(cy - radY), 0, texH - 1);
+            var y1 = Math.Clamp((int)Math.Ceiling(cy + radY), 0, texH - 1);
+            var invRx = 1.0 / radX;
+            var invRy = 1.0 / radY;
+
+            for (var py = y0; py <= y1; py++)
+            {
+                var dy = (py - cy) * invRy;
+                var dy2 = dy * dy;
+                var rowBase = py * texW;
+                for (var px = x0; px <= x1; px++)
+                {
+                    var dx = (px - cx) * invRx;
+                    var d2 = dx * dx + dy2;
+                    if (d2 >= 1.0) continue;
+                    var falloff = (float)((1.0 - d2) * (1.0 - d2));
+                    var wVal = (0.38f + 0.62f * intensity) * falloff;
+                    var idx = rowBase + px;
+                    if (wVal > weightField[idx]) weightField[idx] = wVal;
+                    if (intensity > intensityField[idx] && falloff > 0.08f) intensityField[idx] = intensity;
+                }
+            }
+        }
+
+        var pixels = new byte[len * 4];
+        for (var idx = 0; idx < len; idx++)
+        {
+            var wVal = weightField[idx];
+            if (wVal <= 0.01f) continue;
+
+            var t = intensityField[idx];
+            byte r, g, b;
+            if (t < 0.45f)
+            {
+                var u = t / 0.45f;
+                r = (byte)Math.Round(91 + (223 - 91) * u);
+                g = (byte)Math.Round(157 + (158 - 157) * u);
+                b = (byte)Math.Round(114 + (67 - 114) * u);
+            }
+            else
+            {
+                var u = (t - 0.45f) / 0.55f;
+                r = (byte)Math.Round(223 + (220 - 223) * u);
+                g = (byte)Math.Round(158 + (104 - 158) * u);
+                b = (byte)Math.Round(67 + (96 - 67) * u);
+            }
+
+            var alpha = (byte)Math.Clamp(wVal * 198.0f, 0.0f, 204.0f);
+            var aNorm = alpha / 255.0f;
+            var di = idx * 4;
+            pixels[di] = (byte)Math.Round(b * aNorm);
+            pixels[di + 1] = (byte)Math.Round(g * aNorm);
+            pixels[di + 2] = (byte)Math.Round(r * aNorm);
+            pixels[di + 3] = alpha;
+        }
+
+        var bmp = BitmapSource.Create(texW, texH, 96, 96, PixelFormats.Pbgra32, null, pixels, texW * 4);
+        bmp.Freeze();
+        _cachedHeatmapBitmap = bmp;
     }
 
     private static SolidColorBrush CreateFrozenBrush(Color c)
@@ -1015,53 +1206,64 @@ public sealed class ReconMapCanvas : FrameworkElement
         return p;
     }
 
-    private static RadialGradientBrush[,] BuildHeatCloudPalette()
+    private static Pen CreateFrozenRoundPen(Color c, double thickness)
     {
-        var palette = new RadialGradientBrush[3, 12];
-        var baseColors = new[]
+        var p = new Pen(CreateFrozenBrush(c), thickness)
         {
-            Color.FromRgb(91, 157, 114),
-            Color.FromRgb(223, 158, 67),
-            Color.FromRgb(220, 104, 96),
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
         };
-        for (var band = 0; band < 3; band++)
+        p.Freeze();
+        return p;
+    }
+
+    private static Pen[] BuildScanDashedPens()
+    {
+        var brush = CreateFrozenBrush(Color.FromArgb(195, 223, 158, 67));
+        var pens = new Pen[10];
+        for (var i = 0; i < pens.Length; i++)
         {
-            var c = baseColors[band];
-            for (var step = 0; step < 12; step++)
-            {
-                var t = step / 11.0;
-                var peakAlpha = (byte)Math.Clamp(42 + t * 88, 42, 132);
-                var midAlpha = (byte)Math.Round(peakAlpha * 0.56);
-                var outerAlpha = (byte)Math.Round(peakAlpha * 0.18);
-                var rg = new RadialGradientBrush
-                {
-                    Center = new Point(0.5, 0.5),
-                    GradientOrigin = new Point(0.5, 0.5),
-                    RadiusX = 0.5,
-                    RadiusY = 0.5,
-                };
-                rg.GradientStops.Add(new GradientStop(Color.FromArgb(peakAlpha, c.R, c.G, c.B), 0.0));
-                rg.GradientStops.Add(new GradientStop(Color.FromArgb(midAlpha, c.R, c.G, c.B), 0.42));
-                rg.GradientStops.Add(new GradientStop(Color.FromArgb(outerAlpha, c.R, c.G, c.B), 0.76));
-                rg.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0));
-                rg.Freeze();
-                palette[band, step] = rg;
-            }
+            var dash = new DashStyle([6, 4], -i);
+            dash.Freeze();
+            var p = new Pen(brush, 1.5) { DashStyle = dash };
+            p.Freeze();
+            pens[i] = p;
         }
-        return palette;
+        return pens;
     }
 
-    private static RadialGradientBrush GetHeatCloudBrush(double intensity)
+    private static Pen[] BuildScanCornerPens()
     {
-        var band = intensity < 0.45 ? 0 : (intensity < 0.78 ? 1 : 2);
-        var step = Math.Clamp((int)Math.Round(intensity * 11.0), 0, 11);
-        return HeatCloudPalette[band, step];
+        var pens = new Pen[12];
+        for (var i = 0; i < pens.Length; i++)
+        {
+            var t = i / (double)(pens.Length - 1);
+            pens[i] = CreateFrozenRoundPen(Color.FromRgb(223, 158, 67), 2.4 + 0.7 * t);
+        }
+        return pens;
     }
 
-    private static Color ConfidenceColor(int conf)
+    private static Pen[] BuildAlphaPens(int count, byte minAlpha, byte maxAlpha, byte r, byte g, byte b, double thickness)
     {
-        if (conf >= 75) return Color.FromRgb(220, 104, 96); // high anomaly / likely abandoned
-        if (conf >= 60) return Color.FromRgb(223, 158, 67); // medium-high
-        return Color.FromRgb(109, 179, 134);                // mild anomaly
+        var pens = new Pen[count];
+        for (var i = 0; i < count; i++)
+        {
+            var t = i / (double)Math.Max(1, count - 1);
+            var a = (byte)Math.Clamp(Math.Round(minAlpha + (maxAlpha - minAlpha) * t), 0, 255);
+            pens[i] = CreateFrozenPen(Color.FromArgb(a, r, g, b), thickness);
+        }
+        return pens;
+    }
+
+    private static SolidColorBrush[] BuildPulseBrushes(byte minAlpha, byte maxAlpha, byte r, byte g, byte b)
+    {
+        var brushes = new SolidColorBrush[12];
+        for (var i = 0; i < brushes.Length; i++)
+        {
+            var t = i / (double)(brushes.Length - 1);
+            var a = (byte)Math.Clamp(Math.Round(minAlpha + (maxAlpha - minAlpha) * t), 0, 255);
+            brushes[i] = CreateFrozenBrush(Color.FromArgb(a, r, g, b));
+        }
+        return brushes;
     }
 }

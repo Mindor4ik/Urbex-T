@@ -123,7 +123,8 @@ public static class ReconImageService
         byte[]? RawCropBgra,
         int RawWidth,
         int RawHeight,
-        byte[]? RawPngBytes);
+        byte[]? RawPngBytes,
+        byte[]? FramedPngBytes = null);
 
     public static (BitmapSource? Bitmap, string? DataUri) BuildCandidateCrop(
         byte[] mosaicBgra,
@@ -212,7 +213,7 @@ public static class ReconImageService
             dataUri = $"data:image/png;base64,{Convert.ToBase64String(uiPng)}";
         }
 
-        return new CandidateCropBundle(bmp, dataUri, rawCleanBgra, outW, outH, rawPngBytes);
+        return new CandidateCropBundle(bmp, dataUri, rawCleanBgra, outW, outH, rawPngBytes, uiPng);
     }
 
     private static byte[]? EncodeBgraAsPng(byte[] bgra, int width, int height)

@@ -71,6 +71,7 @@ public sealed class ReconCandidate
     public string Category { get; set; } = "ruins";
     public string IconId { get; set; } = "ruins";
     public int ConfidencePercent { get; set; }
+    public int? NonAiConfidencePercent { get; set; }
     public double RawHeuristicScore { get; set; }
     public double? MlModelScore { get; set; }
     public double Lat { get; set; }
@@ -1245,6 +1246,7 @@ public static class SatelliteAnalyzer
                             candidate.SignalRust < 0.20 && candidate.SignalDecay < 0.42 && candidate.SignalOvergrowth < 0.30)
                         {
                             candidate.ConfidencePercent = Math.Clamp(candidate.ConfidencePercent - 10, 8, 95);
+                            candidate.NonAiConfidencePercent = candidate.ConfidencePercent;
                             if (candidate.ConfidencePercent < options.MinConfidence) continue;
                         }
                     }
@@ -1473,6 +1475,7 @@ public static class SatelliteAnalyzer
             Category = category,
             IconId = iconId,
             ConfidencePercent = conf,
+            NonAiConfidencePercent = conf,
             RawHeuristicScore = Math.Round(rawHeuristicScore, 4),
             Lat = Math.Round(centerLat, 6),
             Lon = Math.Round(centerLon, 6),
@@ -1722,6 +1725,8 @@ public static class SatelliteAnalyzer
             if (nearestAbandoned is not null)
             {
                 cand.ConfidencePercent = ApplyLogitDelta(cand.ConfidencePercent, +20, 10, 99);
+                if (cand.NonAiConfidencePercent.HasValue)
+                    cand.NonAiConfidencePercent = ApplyLogitDelta(cand.NonAiConfidencePercent.Value, +20, 10, 99);
                 cand.OsmBoosted = true;
                 cand.OsmNote = $"OSM подтверждает ({Math.Round(bestAbDist)} м): {nearestAbandoned.Name} [{nearestAbandoned.TagSummary}]";
                 if (!cand.Reasons.Contains("Подтверждено тегами OSM"))
@@ -1733,6 +1738,8 @@ public static class SatelliteAnalyzer
                 var isDenseUrban = hasDenseUrbanContext || nearestActive.IsDenseUrbanCivic || nearbyActiveCount >= 5;
                 var delta = isDenseUrban ? -18 : -4;
                 cand.ConfidencePercent = ApplyLogitDelta(cand.ConfidencePercent, delta, 8, 95);
+                if (cand.NonAiConfidencePercent.HasValue)
+                    cand.NonAiConfidencePercent = ApplyLogitDelta(cand.NonAiConfidencePercent.Value, delta, 8, 95);
                 cand.OsmNote = isDenseUrban
                     ? $"OSM: городская активная застройка ({nearestActive.TagSummary})"
                     : $"OSM: сельская/одиночная постройка ({nearestActive.TagSummary}, штраф смягчён)";
@@ -1742,6 +1749,8 @@ public static class SatelliteAnalyzer
                 var isDenseResidential = hasDenseUrbanContext || nearbyActiveCount >= 5;
                 var delta = isDenseResidential ? -20 : -5;
                 cand.ConfidencePercent = ApplyLogitDelta(cand.ConfidencePercent, delta, 8, 95);
+                if (cand.NonAiConfidencePercent.HasValue)
+                    cand.NonAiConfidencePercent = ApplyLogitDelta(cand.NonAiConfidencePercent.Value, delta, 8, 95);
                 cand.OsmNote = isDenseResidential
                     ? $"OSM: плотная жилая / хоз. зона ({nearestLanduse.TagSummary})"
                     : $"OSM: сельская жилая зона ({nearestLanduse.TagSummary}, штраф смягчён)";
