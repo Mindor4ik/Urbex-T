@@ -1951,6 +1951,45 @@ var tests = new List<(string Name, Action Run)>
             if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
         }
     }),
+    ("46. WorkspaceStore safely recovers from partial or null-field local JSON files", () =>
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"urbext-ws-null-{Guid.NewGuid():N}");
+        var wsDir = Path.Combine(tmpRoot, "workspaces");
+        Directory.CreateDirectory(wsDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(wsDir, "legacy.json"), """
+            {
+              "Meta": { "Id": "legacy", "Name": null, "RegionLabel": null },
+              "Payload": {
+                "Objects": null,
+                "BaseArticles": null,
+                "ArchiveItems": null,
+                "MeshMessages": null,
+                "Profile": null,
+                "Settings": { "PowerProfile": "low_power", "RadioChannels": null, "UiScalePercent": 0 }
+              }
+            }
+            """);
+            File.WriteAllText(Path.Combine(tmpRoot, "workspace-index.json"), """{ "ActiveDbId": null, "MountedDbIds": null }""");
+
+            var store = new WorkspaceStore(tmpRoot);
+            store.Initialize();
+
+            AssertEqual(store.ActiveWorkspace.Meta.Id, "legacy", "Recovered workspace id");
+            AssertTrue(!string.IsNullOrWhiteSpace(store.ActiveWorkspace.Meta.Name), "Recovered workspace name");
+            AssertTrue(store.ActiveWorkspace.Payload.Objects is not null, "Normalized Objects list");
+            AssertTrue(store.ActiveWorkspace.Payload.Profile is not null && !string.IsNullOrWhiteSpace(store.ActiveWorkspace.Payload.Profile.NodeId), "Normalized Profile");
+            AssertTrue(store.ActiveWorkspace.Payload.Settings.RadioChannels is { Count: > 0 }, "Normalized RadioChannels");
+            AssertEqual(store.ActiveWorkspace.Payload.Settings.PowerProfile, "eco", "Legacy low_power normalized to eco");
+            AssertEqual(store.ActiveWorkspace.Payload.Settings.UiScalePercent, 100, "Zero UiScalePercent normalized to 100");
+            AssertTrue(store.Index.MountedDbIds.Contains("legacy"), "MountedDbIds recovered cleanly");
+        }
+        finally
+        {
+            if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
+        }
+    }),
 };
 
 var passed = 0;

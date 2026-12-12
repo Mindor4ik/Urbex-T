@@ -674,7 +674,7 @@
                 MouseEnter="OnBottomResultsAreaMouseEnter"
                 MouseLeave="OnBottomResultsAreaMouseLeave">
             <Border.Effect>
-                <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="-4" Direction="90" Opacity="0.55"/>
+                <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="4" Direction="90" Opacity="0.55"/>
             </Border.Effect>
             <StackPanel>
                 <!-- Drawer Header -->

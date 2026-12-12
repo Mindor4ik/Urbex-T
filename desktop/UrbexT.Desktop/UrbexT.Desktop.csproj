@@ -31,7 +31,16 @@
     </Resource>
   </ItemGroup>
 
-  <Target Name="ExcludeStaticLibsFromPublish" AfterTargets="ComputeFilesToPublish" BeforeTargets="PrepareForBundle">
+  <Target Name="ExcludeStaticLibsFromNativeAssets" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.lib'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.lib'" />
+      <ResourceCopyLocalItems Remove="@(ResourceCopyLocalItems)" Condition="'%(Extension)' == '.lib'" />
+      <ContentWithTargetPath Remove="@(ContentWithTargetPath)" Condition="'%(Extension)' == '.lib'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ExcludeStaticLibsFromPublish" BeforeTargets="GeneratePublishDependencyFile;ComputeFilesToPublish;PrepareForBundle">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.lib'" />
     </ItemGroup>

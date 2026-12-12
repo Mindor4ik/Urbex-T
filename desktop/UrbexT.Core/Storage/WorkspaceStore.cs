@@ -51,8 +51,11 @@ public sealed class WorkspaceStore
             {
                 var raw = File.ReadAllText(file);
                 var rec = JsonSerializer.Deserialize<DatabaseWorkspaceRecord>(raw, JsonOpts);
-                if (rec is not null && !string.IsNullOrWhiteSpace(rec.Meta.Id))
+                if (rec is not null && rec.Meta is not null && !string.IsNullOrWhiteSpace(rec.Meta.Id))
+                {
+                    NormalizeWorkspaceRecord(rec);
                     Workspaces.Add(rec);
+                }
             }
             catch
             {
@@ -76,6 +79,7 @@ public sealed class WorkspaceStore
                 },
                 Payload = SeedData.CreateSeedPayload(now),
             };
+            NormalizeWorkspaceRecord(def);
             Workspaces.Add(def);
             SaveWorkspace(def);
         }
@@ -96,13 +100,53 @@ public sealed class WorkspaceStore
         EnsureValidIndex();
     }
 
+    private static void NormalizeWorkspaceRecord(DatabaseWorkspaceRecord rec)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        rec.Meta ??= new DatabaseWorkspaceMeta();
+        if (string.IsNullOrWhiteSpace(rec.Meta.Id)) rec.Meta.Id = "default";
+        if (string.IsNullOrWhiteSpace(rec.Meta.Name)) rec.Meta.Name = "Основной сектор";
+        rec.Meta.RegionLabel ??= "Локальная база ПК";
+        rec.Meta.Description ??= string.Empty;
+        if (rec.Meta.CreatedAt <= 0) rec.Meta.CreatedAt = now;
+        if (rec.Meta.UpdatedAt <= 0) rec.Meta.UpdatedAt = now;
+
+        rec.Payload ??= new UrbexDbPayload();
+        rec.Payload.Schema ??= "urbex-t";
+        rec.Payload.Objects ??= [];
+        rec.Payload.BaseArticles ??= [];
+        rec.Payload.ArchiveItems ??= [];
+        rec.Payload.MeshMessages ??= [];
+        rec.Payload.Profile ??= new UserProfile();
+        if (string.IsNullOrWhiteSpace(rec.Payload.Profile.NodeId)) rec.Payload.Profile.NodeId = "!a48f20c1";
+        if (string.IsNullOrWhiteSpace(rec.Payload.Profile.Callsign)) rec.Payload.Profile.Callsign = "Сокол-1";
+
+        rec.Payload.Settings ??= new AppSettings();
+        var s = rec.Payload.Settings;
+        s.RadioChannels ??= SeedData.DefaultRadioChannels();
+        if (s.UiScalePercent <= 0) s.UiScalePercent = 100;
+        if (s.PageSize <= 0) s.PageSize = 12;
+        if (s.ImageCacheLimitMb <= 0) s.ImageCacheLimitMb = 128;
+        var normPower = (s.PowerProfile ?? string.Empty).Trim().ToLowerInvariant();
+        s.PowerProfile = normPower switch
+        {
+            "low_power" => "eco",
+            "high_accuracy" => "precision",
+            "eco" or "balanced" or "precision" or "manual" => normPower,
+            _ => "balanced",
+        };
+    }
+
     private void EnsureValidIndex()
     {
         var ids = new HashSet<string>(Workspaces.Select(w => w.Meta.Id), StringComparer.Ordinal);
-        if (!ids.Contains(Index.ActiveDbId))
+        if (string.IsNullOrWhiteSpace(Index.ActiveDbId) || !ids.Contains(Index.ActiveDbId))
             Index.ActiveDbId = Workspaces[0].Meta.Id;
 
-        Index.MountedDbIds = Index.MountedDbIds.Where(ids.Contains).Distinct(StringComparer.Ordinal).ToList();
+        Index.MountedDbIds = (Index.MountedDbIds ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id) && ids.Contains(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
         if (!Index.MountedDbIds.Contains(Index.ActiveDbId))
             Index.MountedDbIds.Insert(0, Index.ActiveDbId);
 
