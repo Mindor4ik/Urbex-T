@@ -50,7 +50,7 @@ public sealed class ReconScanOptions
     public bool PreferFreshImagery { get; set; } = true;
     public bool VerifyWithSecondarySource { get; set; } = true;
     public int ScanZoom { get; set; } = 18; // 16 | 17 | 18 (18 = max satellite resolution)
-    public int GridTilesSize { get; set; } = 15; // 5..256 Z18-equivalent grid tiles (~0.4..22 km)
+    public int GridTilesSize { get; set; } = 15; // 5..360 Z18-equivalent grid tiles (~0.4..30 km)
     public int MinConfidence { get; set; } = 60; // 40..88
     public bool ExcludeKnownObjects { get; set; } = true;
     public double KnownExclusionRadiusM { get; set; } = 75.0;

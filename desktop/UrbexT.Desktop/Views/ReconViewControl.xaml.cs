@@ -214,6 +214,7 @@ public partial class ReconViewControl : UserControl
     private bool _isLayersOpen;
     private bool _syncingLayerUi;
     private volatile bool _isScanning;
+    private volatile bool _isExporting;
     private bool _isInitializing = true;
     private string? _lastScanStatusMessage;
     private string? _lastSourceLabel;
@@ -623,9 +624,11 @@ public partial class ReconViewControl : UserControl
             TacticalMotion.AnimateCardHide(ScanMenuBody, offsetY: -6);
             ScanMenuCollapsedSummary.Visibility = Visibility.Visible;
             ScanMenuChevron.Text = "▼";
+            ControlsCard.VerticalAlignment = VerticalAlignment.Top;
         }
         else
         {
+            ControlsCard.VerticalAlignment = VerticalAlignment.Stretch;
             ScanMenuCollapsedSummary.Visibility = Visibility.Collapsed;
             TacticalMotion.AnimateCardShow(ScanMenuBody, offsetY: -6);
             ScanMenuChevron.Text = "▲";
@@ -799,6 +802,12 @@ public partial class ReconViewControl : UserControl
         UpdateAutoHeatmapCutoffUi();
         UpdateScanMenuSummary();
         UpdateOverlay();
+    }
+
+    private void OnOsmSwitchChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        ResetStagesPreviewIfIdle();
     }
 
     private void OnConfigSwitchChanged(object sender, RoutedEventArgs e)
@@ -1792,7 +1801,7 @@ public partial class ReconViewControl : UserControl
         ReconCanvas.SetScanning(scanning);
         ScanSectorBtn.IsEnabled = !scanning;
         ScanFileBtn.IsEnabled = !scanning;
-        var canExport = !scanning && _lastResult is not null;
+        var canExport = !scanning && !_isExporting && _lastResult is not null;
         if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = canExport;
         if (ResultsDrawerExportBtn is not null) ResultsDrawerExportBtn.IsEnabled = canExport;
 
@@ -1802,6 +1811,7 @@ public partial class ReconViewControl : UserControl
             {
                 _isResultsPinned = false;
                 SetResultsDrawerExpanded(false);
+                ControlsCard.VerticalAlignment = VerticalAlignment.Stretch;
                 if (WorkbenchTitleText is not null) WorkbenchTitleText.Text = "Ход сканирования";
                 if (WorkbenchSubtitleText is not null) WorkbenchSubtitleText.Text = "Этапы выполнения от начала до конца";
                 if (ScanMenuCollapsedSummary is not null) ScanMenuCollapsedSummary.Visibility = Visibility.Collapsed;
@@ -1828,6 +1838,7 @@ public partial class ReconViewControl : UserControl
             BottomProgressPanel.Visibility = Visibility.Collapsed;
             if (wasScanning)
             {
+                ControlsCard.VerticalAlignment = _isScanMenuCollapsed ? VerticalAlignment.Top : VerticalAlignment.Stretch;
                 if (WorkbenchTitleText is not null) WorkbenchTitleText.Text = "Спутниковая разведка";
                 if (WorkbenchSubtitleText is not null) WorkbenchSubtitleText.Text = "Поиск предполагаемых заброшенных объектов";
                 if (StagesStepCounterBadge is not null) StagesStepCounterBadge.Visibility = Visibility.Collapsed;
@@ -1983,7 +1994,7 @@ public partial class ReconViewControl : UserControl
                 ? "Скрыть результаты"
                 : $"Результаты ({count})";
         }
-        var canExport = !_isScanning && _lastResult is not null;
+        var canExport = !_isScanning && !_isExporting && _lastResult is not null;
         if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = canExport;
         if (ResultsDrawerExportBtn is not null) ResultsDrawerExportBtn.IsEnabled = canExport;
     }
@@ -2045,7 +2056,7 @@ public partial class ReconViewControl : UserControl
         {
             StagesModeBadgeText.Text = "Локальный файл";
             _scanStages.Add(new ScanStageItem { Key = "load", StepNumber = 1, Title = "Декодирование изображения", Subtitle = "Загрузка снимка и конвертация в BGRA32", Detail = "До 4096 пкс" });
-            _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 2, Title = "CV-анализ и Stage 2 оценка", Subtitle = hasOnnx ? "Калибровка P5–P95 + ONNX скоринг" : "Калибровка P5–P95 + геометрия", Detail = "Оценка пятен" });
+            _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 2, Title = "CV-анализ и Stage 2 оценка", Subtitle = hasOnnx ? "Калибровка P2–P98 + ONNX скоринг" : "Калибровка P2–P98 + геометрия", Detail = "Оценка пятен" });
             _scanStages.Add(new ScanStageItem { Key = "crops", StepNumber = 3, Title = "Нарезка фрагментов превью", Subtitle = "Извлечение кропов и ранжирование целей", Detail = "Ожидание" });
             _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 4, Title = "Теплокарта и выдача отчёта", Subtitle = "Построение теплокарты и списка находок", Detail = "Ожидание" });
             return;
@@ -2054,7 +2065,7 @@ public partial class ReconViewControl : UserControl
         StagesModeBadgeText.Text = $"Прямой скан {gridSize}×{gridSize} · Z{zoom}";
         _scanStages.Add(new ScanStageItem { Key = "prepare", StepNumber = 1, Title = "Подготовка сектора ИСЗ", Subtitle = "Вычисление границ тайловой матрицы", Detail = $"{gridSize}×{gridSize} Z{zoom}" });
         _scanStages.Add(new ScanStageItem { Key = "tiles", StepNumber = 2, Title = $"Загрузка тайлов ИСЗ (Z{zoom})", Subtitle = "Свежие снимки с авто-докачкой резерва", Detail = $"{gridSize * gridSize} тайл." });
-        _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 3, Title = "CV-анализ и Stage 2 оценка", Subtitle = hasOnnx ? "Калибровка + зимний фильтр + ONNX DirectML" : "Калибровка P5–P95, снег и геометрия", Detail = hasOnnx ? "CV + ONNX" : "Stage 1 CV" });
+        _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 3, Title = "CV-анализ и Stage 2 оценка", Subtitle = hasOnnx ? "Калибровка + зимний фильтр + ONNX DirectML" : "Калибровка P2–P98, снег и геометрия", Detail = hasOnnx ? "CV + ONNX" : "Stage 1 CV" });
         _scanStages.Add(new ScanStageItem { Key = "temporal", StepNumber = 4, Title = "Сверка во времени", Subtitle = "Esri Wayback (~5 лет) + резервный 2-ИСЗ", Detail = verifyDual ? "Включено" : "Отключено" });
         _scanStages.Add(new ScanStageItem { Key = "osm", StepNumber = 5, Title = "Проверка OpenStreetMap", Subtitle = "Overpass (abandoned/disused/сельский контекст)", Detail = useOsm ? "Включено" : "Отключено" });
         _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 6, Title = "Теплокарта и выдача результатов", Subtitle = "Фильтрация дублей, теплокарта и список находок", Detail = "Ожидание" });
@@ -2466,7 +2477,7 @@ public partial class ReconViewControl : UserControl
 
     private async void OnExportScanClick(object sender, RoutedEventArgs e)
     {
-        if (_lastResult is null || _isScanning) return;
+        if (_lastResult is null || _isScanning || _isExporting) return;
 
         var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         var docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -2481,7 +2492,9 @@ public partial class ReconViewControl : UserControl
         };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.FolderName)) return;
 
+        _isExporting = true;
         ExportScanBtn.IsEnabled = false;
+        if (ResultsDrawerExportBtn is not null) ResultsDrawerExportBtn.IsEnabled = false;
         ExportScanBtnLabel.Text = "Выгрузка CV...";
 
         try
@@ -2551,8 +2564,11 @@ public partial class ReconViewControl : UserControl
         }
         finally
         {
+            _isExporting = false;
             ExportScanBtnLabel.Text = "Выгрузить фото и отчёт CV (без ИИ)";
-            ExportScanBtn.IsEnabled = !_isScanning && _lastResult is not null;
+            var canExport = !_isScanning && _lastResult is not null;
+            ExportScanBtn.IsEnabled = canExport;
+            if (ResultsDrawerExportBtn is not null) ResultsDrawerExportBtn.IsEnabled = canExport;
         }
     }
 
