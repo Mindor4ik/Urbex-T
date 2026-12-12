@@ -31,12 +31,9 @@
     </Resource>
   </ItemGroup>
 
-  <Target Name="ExcludeStaticLibsFromPublish"
-          AfterTargets="ComputeFilesToPublish"
-          BeforeTargets="PrepareForBundle;GenerateSingleFileBundle">
+  <Target Name="ExcludeStaticLibsFromSingleFileBundle" BeforeTargets="ComputeFilesToBundle">
     <ItemGroup>
-      <_StaticLibToRemove Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.lib'" />
-      <ResolvedFileToPublish Remove="@(_StaticLibToRemove)" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.lib'" />
     </ItemGroup>
   </Target>
 </Project>
