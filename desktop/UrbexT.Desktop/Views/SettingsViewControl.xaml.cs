@@ -70,9 +70,10 @@ public partial class SettingsViewControl : UserControl
 
         PowerProfileBox.ItemsSource = new List<SelectItem>
         {
-            new("low_power", "Автономный (30 сек)"),
+            new("eco", "Автономный / Эко (30 сек)"),
             new("balanced", "Сбалансированный (10 сек)"),
-            new("high_accuracy", "Точный (3 сек)"),
+            new("precision", "Точный (3 сек)"),
+            new("manual", "Ручной (по запросу)"),
         };
         PowerProfileBox.DisplayMemberPath = nameof(SelectItem.Label);
         PowerProfileBox.SelectedValuePath = nameof(SelectItem.Id);
@@ -185,7 +186,7 @@ public partial class SettingsViewControl : UserControl
         var s = store.ActiveWorkspace.Payload.Settings;
         CoordFormatBox.SelectedValue = s.CoordinateFormat;
         MapLayerBox.SelectedValue = s.MapLayer;
-        PowerProfileBox.SelectedValue = s.PowerProfile;
+        PowerProfileBox.SelectedValue = NormalizePowerProfileId(s.PowerProfile);
         DefaultObjectsViewBox.SelectedValue = string.Equals(s.DefaultObjectsView, "list", StringComparison.OrdinalIgnoreCase) ? "list" : "cards";
         PageSizeBox.SelectedValue = MatchOrNearestOption([8, 12, 16, 24, 50], s.PageSize).ToString(CultureInfo.InvariantCulture);
         ImageCacheLimitBox.SelectedValue = MatchOrNearestOption([32, 64, 128, 256], s.ImageCacheLimitMb).ToString(CultureInfo.InvariantCulture);
@@ -240,6 +241,18 @@ public partial class SettingsViewControl : UserControl
 
     private static int MatchOrNearestOption(int[] allowed, int val) =>
         allowed.OrderBy(a => Math.Abs(a - val)).First();
+
+    private static string NormalizePowerProfileId(string? raw)
+    {
+        var norm = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return norm switch
+        {
+            "low_power" => "eco",
+            "high_accuracy" => "precision",
+            "eco" or "balanced" or "precision" or "manual" => norm,
+            _ => "balanced",
+        };
+    }
 
     private void UpdateUiScaleVisuals(int scalePercent)
     {
@@ -343,12 +356,13 @@ public partial class SettingsViewControl : UserControl
         var s = _store.ActiveWorkspace.Payload.Settings;
         s.CoordinateFormat = CoordFormatBox.SelectedValue as string ?? "dd";
         s.MapLayer = MapLayerBox.SelectedValue as string ?? "satellite";
-        var power = PowerProfileBox.SelectedValue as string ?? "balanced";
+        var power = NormalizePowerProfileId(PowerProfileBox.SelectedValue as string);
         s.PowerProfile = power;
         s.GpsIntervalMs = power switch
         {
-            "low_power" => 30_000,
-            "high_accuracy" => 3_000,
+            "eco" => 30_000,
+            "precision" => 3_000,
+            "manual" => 0,
             _ => 10_000,
         };
         s.DefaultObjectsView = DefaultObjectsViewBox.SelectedValue as string ?? "cards";

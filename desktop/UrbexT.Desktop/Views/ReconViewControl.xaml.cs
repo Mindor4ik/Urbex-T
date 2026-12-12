@@ -978,6 +978,32 @@ public partial class ReconViewControl : UserControl
             ct.ThrowIfCancellationRequested();
         }
 
+        // Load current-epoch primary tiles (from cache when already fetched) for direct pixel/gradient Wayback change detection
+        var currTileMap = new ConcurrentDictionary<(int tx, int ty), byte[]>();
+        if (!histTileMap.IsEmpty)
+        {
+            var currCoords = histTileMap.Keys.ToList();
+            await Parallel.ForEachAsync(
+                currCoords,
+                new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
+                async (coord, token) =>
+                {
+                    var fetched = await _tiles.GetLatestTileBytesForSourceAsync(
+                        primarySource, verifyZoom, coord.tx, coord.ty, preferFresh: false, token, populateUiCache: false)
+                        .ConfigureAwait(false);
+                    if (fetched.Bytes is not null)
+                    {
+                        var dec = ReconImageService.DecodeBgra32(fetched.Bytes);
+                        if (dec is not null && dec.Value.Width == 256 && dec.Value.Height == 256 &&
+                            !SatelliteAnalyzer.IsPlaceholderTileBgra(dec.Value.BgraPixels, 256, 256))
+                        {
+                            currTileMap[coord] = dec.Value.BgraPixels;
+                        }
+                    }
+                }).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+        }
+
         // Secondary current-epoch satellite only fetched for coordinates missing Wayback coverage
         var missingCoords = uniqueCoords.Where(c => !histTileMap.ContainsKey(c)).ToList();
         var altTileMap = new ConcurrentDictionary<(int tx, int ty), byte[]>();
@@ -1017,15 +1043,22 @@ public partial class ReconViewControl : UserControl
                     var wRows = win.maxTy - win.minTy + 1;
 
                     var localHist = new Dictionary<(int tx, int ty), byte[]>(wCols * wRows);
+                    var localCurr = new Dictionary<(int tx, int ty), byte[]>(wCols * wRows);
                     var localAlt = new Dictionary<(int tx, int ty), byte[]>(wCols * wRows);
                     for (var ty = win.minTy; ty <= win.maxTy; ty++)
                     {
                         for (var tx = win.minTx; tx <= win.maxTx; tx++)
                         {
                             if (histTileMap.TryGetValue((tx, ty), out var hb))
+                            {
                                 localHist[(tx, ty)] = hb;
+                                if (currTileMap.TryGetValue((tx, ty), out var cb))
+                                    localCurr[(tx, ty)] = cb;
+                            }
                             else if (altTileMap.TryGetValue((tx, ty), out var ab))
+                            {
                                 localAlt[(tx, ty)] = ab;
+                            }
                         }
                     }
 
@@ -1033,7 +1066,8 @@ public partial class ReconViewControl : UserControl
                     {
                         var (delta, note, confirmed) = SatelliteAnalyzer.VerifyCandidateAcrossTime(
                             cand, localHist, win.minTx, win.minTy, wCols, wRows, verifyZoom,
-                            baseOptions, waybackRel?.ReleaseDateLabel);
+                            baseOptions, waybackRel?.ReleaseDateLabel,
+                            localCurr.Count > 0 ? localCurr : null);
                         if (confirmed)
                         {
                             cand.TemporalVerified = true;
@@ -1092,6 +1126,7 @@ public partial class ReconViewControl : UserControl
         }
         finally
         {
+            currTileMap.Clear();
             histTileMap.Clear();
             altTileMap.Clear();
         }

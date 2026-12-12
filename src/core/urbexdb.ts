@@ -150,6 +150,8 @@ function normalizeOperatorRole(raw?: unknown): UrbexDbPayload['profile']['role']
 
 function normalizePowerProfile(raw?: unknown): UrbexDbPayload['settings']['powerProfile'] {
   const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (norm === 'low_power') return 'eco';
+  if (norm === 'high_accuracy') return 'precision';
   if (norm === 'eco' || norm === 'balanced' || norm === 'precision' || norm === 'manual') {
     return norm;
   }

@@ -1705,6 +1705,252 @@ var tests = new List<(string Name, Action Run)>
             bigRes.Candidates[0].Lat, bigRes.Candidates[0].Lon);
         AssertTrue(distM < 15.0, $"Chunked detection must localize same ruin as small scan (dist={distM:0.0} m)");
     }),
+    ("41. Overpass OSM penalizes warehouse, railway yard, and power tower while keeping abandoned ruins boosted", () =>
+    {
+        var q = SatelliteAnalyzer.BuildOverpassQuery(57.08, 65.70, 57.12, 65.76);
+        AssertTrue(q.Contains("warehouse") && q.Contains("railway") && q.Contains("power"), "Overpass query should include warehouse, railway & power");
+
+        var json = """
+        {
+          "elements": [
+            { "type": "way", "id": 101, "center": { "lat": 57.0980, "lon": 65.7195 }, "tags": { "name": "Логистический терминал", "building": "warehouse" } },
+            { "type": "way", "id": 102, "center": { "lat": 57.0950, "lon": 65.7240 }, "tags": { "railway": "yard" } },
+            { "type": "node", "id": 103, "lat": 57.0920, "lon": 65.7300, "tags": { "power": "tower" } },
+            { "type": "way", "id": 104, "center": { "lat": 57.1050, "lon": 65.7100 }, "tags": { "name": "Заброшенный цех", "abandoned:building": "industrial" } }
+          ]
+        }
+        """;
+        var hints = SatelliteAnalyzer.ParseOverpassJson(json);
+        AssertEqual(hints.Count, 4, "Parsed 4 OSM elements");
+        AssertTrue(hints[0].IsActiveCivicOrResidential && hints[0].IsDenseUrbanCivic, "Warehouse flagged as dense active urban/logistics");
+        AssertTrue(hints[1].IsActiveInfrastructure && hints[2].IsActiveInfrastructure, "Railway yard & power tower flagged as active infra");
+        AssertTrue(hints[3].IsAbandonedOrRuins, "Abandoned industrial building stays abandoned");
+
+        var whCand = new ReconCandidate { Id = "w1", Lat = 57.0981, Lon = 65.7195, ConfidencePercent = 72, NonAiConfidencePercent = 72 };
+        var ryCand = new ReconCandidate { Id = "r1", Lat = 57.0951, Lon = 65.7241, ConfidencePercent = 74, NonAiConfidencePercent = 74 };
+        var ptCand = new ReconCandidate { Id = "p1", Lat = 57.0921, Lon = 65.7301, ConfidencePercent = 74, NonAiConfidencePercent = 74 };
+        var abCand = new ReconCandidate { Id = "a1", Lat = 57.1051, Lon = 65.7101, ConfidencePercent = 66, NonAiConfidencePercent = 66 };
+        SatelliteAnalyzer.ApplyOsmCrossCheck([whCand, ryCand, ptCand, abCand], hints);
+
+        AssertTrue(whCand.ConfidencePercent <= 56, $"Active warehouse penalty expected <=56, got {whCand.ConfidencePercent}");
+        AssertTrue(ryCand.ConfidencePercent <= 52, $"Active railway yard penalty expected <=52, got {ryCand.ConfidencePercent}");
+        AssertTrue(ptCand.ConfidencePercent <= 54, $"Power tower penalty expected <=54, got {ptCand.ConfidencePercent}");
+        AssertTrue(abCand.OsmBoosted && abCand.ConfidencePercent >= 80, $"Abandoned industrial should boost >=80, got {abCand.ConfidencePercent}");
+    }),
+    ("42. Rejects diagonal 45-degree forest dirt road via PCA corridor continuation", () =>
+    {
+        const int w = 256, h = 256;
+        var diagTrack = new byte[w * h * 4];
+        var rng = new Random(420);
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var n = rng.Next(-6, 7);
+                // Diagonal corridor spanning top-left to bottom-right (~18 px wide pale compacted sandy-gravel track with canopy shadow edges)
+                var distFromDiag = Math.Abs(x - y);
+                if (distFromDiag <= 7)
+                {
+                    diagTrack[bi] = (byte)Math.Clamp(132 + n, 0, 255);
+                    diagTrack[bi + 1] = (byte)Math.Clamp(142 + n, 0, 255);
+                    diagTrack[bi + 2] = (byte)Math.Clamp(152 + n, 0, 255);
+                }
+                else if (distFromDiag <= 11)
+                {
+                    diagTrack[bi] = 28; diagTrack[bi + 1] = 36; diagTrack[bi + 2] = 30; // treeline shadow bordering track
+                }
+                else
+                {
+                    diagTrack[bi] = (byte)Math.Clamp(40 + n, 0, 255);
+                    diagTrack[bi + 1] = (byte)Math.Clamp(96 + n, 0, 255);
+                    diagTrack[bi + 2] = (byte)Math.Clamp(38 + n, 0, 255);
+                }
+                diagTrack[bi + 3] = 255;
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 58, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, diagTrack)], 178788, 80108, 1, 18, opts);
+        AssertEqual(res.Candidates.Count, 0, $"Diagonal dirt track yielded {res.Candidates.Count} false hits");
+    }),
+    ("43. Rejects sterile white/grey semi-trailer parking rows and verifies score calibration spread", () =>
+    {
+        const int w = 256, h = 256;
+        var trailerYard = new byte[w * h * 4];
+        var rng = new Random(430);
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var n = rng.Next(-2, 3);
+                // Smooth asphalt yard base
+                trailerYard[bi] = (byte)(84 + n);
+                trailerYard[bi + 1] = (byte)(86 + n);
+                trailerYard[bi + 2] = (byte)(88 + n);
+                trailerYard[bi + 3] = 255;
+
+                // Row of parked white/light-grey semi-trailers separated by narrow 3px dark shadow alleys (triggers 1D holeH/holeV)
+                if (y is >= 64 and < 176 && x is >= 56 and < 200)
+                {
+                    var slot = (x - 56) % 12;
+                    if (slot < 9)
+                    {
+                        trailerYard[bi] = 204; trailerYard[bi + 1] = 206; trailerYard[bi + 2] = 208;
+                    }
+                    else
+                    {
+                        trailerYard[bi] = 26; trailerYard[bi + 1] = 28; trailerYard[bi + 2] = 30;
+                    }
+                }
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 60, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, trailerYard)], 178788, 80108, 1, 18, opts);
+        AssertEqual(res.Candidates.Count, 0, $"Sterile semi-trailer parking yard yielded {res.Candidates.Count} false hits");
+
+        var lowCal = SatelliteAnalyzer.CalibrateScore01(0.55);
+        var highCal = SatelliteAnalyzer.CalibrateScore01(0.92);
+        AssertTrue(lowCal < 0.56, $"Borderline raw=0.55 must calibrate below 56%, got {lowCal:P1}");
+        AssertTrue(highCal > 0.80 && highCal - lowCal >= 0.28, $"Calibrated spread must separate borderline vs strong ruins ({lowCal:P1} vs {highCal:P1})");
+    }),
+    ("44. Direct patch-level Wayback change detection catches shifted decay & active truck turnover", () =>
+    {
+        const int w = 256, h = 256, tx = 178788, ty = 80108;
+        var latMin = GeoMath.TileYToLat(ty + 188.0 / 256.0, 18);
+        var latMax = GeoMath.TileYToLat(ty + 68.0 / 256.0, 18);
+        var lonMin = GeoMath.TileXToLon(tx + 68.0 / 256.0, 18);
+        var lonMax = GeoMath.TileXToLon(tx + 188.0 / 256.0, 18);
+        var cand = new ReconCandidate
+        {
+            Id = "t44",
+            Lat = (latMin + latMax) / 2.0,
+            Lon = (lonMin + lonMax) / 2.0,
+            LatMin = latMin,
+            LatMax = latMax,
+            LonMin = lonMin,
+            LonMax = lonMax,
+            ConfidencePercent = 72,
+            SignalEdges = 0.55,
+            SignalDecay = 0.48,
+            SignalRust = 0.14,
+            SignalOvergrowth = 0.12,
+        };
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 55 };
+
+        // Scenario A: Active yard turnover (bright trailers shifted stalls across dates -> two-way change -> penalized)
+        var histYard = new byte[w * h * 4];
+        var currYard = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                histYard[bi] = 86; histYard[bi + 1] = 88; histYard[bi + 2] = 90; histYard[bi + 3] = 255;
+                currYard[bi] = 86; currYard[bi + 1] = 88; currYard[bi + 2] = 90; currYard[bi + 3] = 255;
+                if (x is >= 72 and < 184 && y is >= 72 and < 184)
+                {
+                    if ((x == 72 || x == 183 || y == 72 || y == 183))
+                    {
+                        histYard[bi] = 170; histYard[bi + 1] = 172; histYard[bi + 2] = 174;
+                        currYard[bi] = 170; currYard[bi + 1] = 172; currYard[bi + 2] = 174;
+                    }
+                    // Row A parked on top half in hist, bottom half in curr
+                    else if (y is >= 84 and < 114 && ((x - 80) % 18) < 10)
+                    {
+                        histYard[bi] = 216; histYard[bi + 1] = 218; histYard[bi + 2] = 220;
+                    }
+                    else if (y is >= 134 and < 164 && ((x - 80) % 18) < 10)
+                    {
+                        currYard[bi] = 216; currYard[bi + 1] = 218; currYard[bi + 2] = 220;
+                    }
+                }
+            }
+        }
+        var resTurnover = SatelliteAnalyzer.VerifyCandidateAcrossTime(
+            cand,
+            new Dictionary<(int, int), byte[]> { [(tx, ty)] = histYard },
+            tx, ty, 1, 1, 18, opts, "2021-05-20",
+            new Dictionary<(int, int), byte[]> { [(tx, ty)] = currYard });
+        AssertTrue(!resTurnover.Confirmed && resTurnover.ConfidenceDelta <= -10,
+            $"Active vehicle turnover should penalize >=10, got delta={resTurnover.ConfidenceDelta} ({resTurnover.Note})");
+
+        // Scenario B: Progressive roof collapse + 2px alignment shift between Google & Wayback
+        var histIntact = new byte[w * h * 4];
+        var currCollapsed = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                histIntact[bi] = 38; histIntact[bi + 1] = 94; histIntact[bi + 2] = 36; histIntact[bi + 3] = 255;
+                currCollapsed[bi] = 38; currCollapsed[bi + 1] = 94; currCollapsed[bi + 2] = 36; currCollapsed[bi + 3] = 255;
+
+                // Shifted +2px right in historical snapshot
+                var hx = x - 2;
+                if (hx is >= 72 and < 184 && y is >= 72 and < 184)
+                {
+                    histIntact[bi] = 166; histIntact[bi + 1] = 168; histIntact[bi + 2] = 170;
+                }
+                if (x is >= 72 and < 184 && y is >= 72 and < 184)
+                {
+                    var collapsedHole = ((x - 72) % 24) is >= 6 and < 16 && ((y - 72) % 24) is >= 6 and < 16;
+                    if (collapsedHole)
+                    {
+                        currCollapsed[bi] = 24; currCollapsed[bi + 1] = 26; currCollapsed[bi + 2] = 26;
+                    }
+                    else
+                    {
+                        currCollapsed[bi] = 166; currCollapsed[bi + 1] = 168; currCollapsed[bi + 2] = 170;
+                    }
+                }
+            }
+        }
+        var resCollapse = SatelliteAnalyzer.VerifyCandidateAcrossTime(
+            cand,
+            new Dictionary<(int, int), byte[]> { [(tx, ty)] = histIntact },
+            tx, ty, 1, 1, 18, opts, "2021-05-20",
+            new Dictionary<(int, int), byte[]> { [(tx, ty)] = currCollapsed });
+        AssertTrue(resCollapse.Confirmed && resCollapse.ConfidenceDelta >= 10,
+            $"Shifted progressive collapse should confirm >=+10, got delta={resCollapse.ConfidenceDelta} ({resCollapse.Note})");
+    }),
+    ("45. PowerProfile legacy/canonical normalization & WorkspaceStore cloning isolation", () =>
+    {
+        var basePayload = SeedData.CreateSeedPayload(1_700_000_000_000);
+        basePayload.Settings.PowerProfile = "low_power";
+        var jsonLow = UrbexDbCodec.SerializeUrbexDb(basePayload, "!a48f20c1");
+        var parsedLow = UrbexDbCodec.ParseAndVerify(jsonLow);
+        AssertTrue(parsedLow.Ok && parsedLow.Bundle is not null, "Parsed low_power bundle");
+        AssertEqual(parsedLow.Bundle!.Payload.Settings.PowerProfile, "eco", "Legacy low_power normalizes to eco");
+
+        basePayload.Settings.PowerProfile = "high_accuracy";
+        var parsedHigh = UrbexDbCodec.ParseAndVerify(UrbexDbCodec.SerializeUrbexDb(basePayload, "!a48f20c1"));
+        AssertTrue(parsedHigh.Ok && parsedHigh.Bundle is not null, "Parsed high_accuracy bundle");
+        AssertEqual(parsedHigh.Bundle!.Payload.Settings.PowerProfile, "precision", "Legacy high_accuracy normalizes to precision");
+
+        basePayload.Settings.PowerProfile = "manual";
+        var parsedManual = UrbexDbCodec.ParseAndVerify(UrbexDbCodec.SerializeUrbexDb(basePayload, "!a48f20c1"));
+        AssertEqual(parsedManual.Bundle!.Payload.Settings.PowerProfile, "manual", "Canonical manual preserves roundtrip");
+
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"urbext-ws-iso-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new WorkspaceStore(tmpRoot);
+            store.Initialize();
+            var first = store.ActiveWorkspace;
+            var second = store.CreateWorkspace("Сектор 2", "Восток");
+            second.Payload.Settings.PowerProfile = "precision";
+            second.Payload.Profile.Callsign = "Беркут-2";
+            AssertEqual(first.Payload.Settings.PowerProfile, "balanced", "Mutating new workspace settings must not mutate previous workspace");
+            AssertEqual(first.Payload.Profile.Callsign, "Сокол-1", "Mutating new workspace profile must not mutate previous workspace");
+        }
+        finally
+        {
+            if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
+        }
+    }),
 };
 
 var passed = 0;

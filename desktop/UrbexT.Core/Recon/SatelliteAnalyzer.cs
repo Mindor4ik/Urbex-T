@@ -144,7 +144,8 @@ public sealed record OsmFeatureHint(
     bool IsActiveCivicOrResidential,
     string TagSummary,
     bool IsNonAbandonedLanduse = false,
-    bool IsDenseUrbanCivic = false);
+    bool IsDenseUrbanCivic = false,
+    bool IsActiveInfrastructure = false);
 
 public static class SatelliteAnalyzer
 {
@@ -429,11 +430,13 @@ public static class SatelliteAnalyzer
         public double DecayScore;
         public double SubBlockCollapse;
         public double HoleScore;
+        public double HoleAsymmetry;
         public double Str8Frac;
         public double OffAxisRatio;
         public double OvergrowthInterleave;
         public double UniformRoofPenalty;
         public double CanopyContrast;
+        public double SurroundVeg;
         public double SurroundWater;
         public double SurroundVivid;
         public double SurroundWhiteLine;
@@ -789,12 +792,7 @@ public static class SatelliteAnalyzer
             }
 
             // Vegetation: classic green deciduous + northern cool-teal conifer crowns + foliage shadow
-            var isVeg = (exg > 11 && g >= r + 1 && g >= b + 4 && l > 24f && l < 218f)
-                || (g > r && g > b + 10 && exg > 8 && l > 26f && l < 178f)
-                || (g >= r + 12 && b >= r + 8 && g >= b - 8 && l > 24f && l < 170f);
-            var isFoliageShadow = !isVeg && lRaw < 68f
-                && ((g >= r + 5 && g >= b - 3 && exg >= 7) || (g >= r + 12 && (b - g) <= 12));
-            if (isVeg || isFoliageShadow)
+            if (IsVegetationOrShadowPixel(b, g, r, l, lRaw))
             {
                 pClass[i] = 1;
                 continue;
@@ -1116,7 +1114,9 @@ public static class SatelliteAnalyzer
                 var chaoticScatter = domPairSum > 10 && offAxisRatio > 0.68;
 
                 double holeEff = holeH + holeV;
-                if (Math.Max(holeH, holeV) > 5 && Math.Min(holeH, holeV) < Math.Max(holeH, holeV) * 0.20 && rustFrac < 0.06)
+                var holeTotal = holeH + holeV;
+                var holeAsymmetry = holeTotal > 4 ? Math.Abs(holeH - holeV) / (double)holeTotal : 0.0;
+                if (Math.Max(holeH, holeV) > 5 && Math.Min(holeH, holeV) < Math.Max(holeH, holeV) * 0.24 && rustFrac < 0.12)
                 {
                     holeEff *= 0.30;
                 }
@@ -1216,6 +1216,7 @@ public static class SatelliteAnalyzer
                     DecayScore = decayScore,
                     SubBlockCollapse = subBlockCollapse,
                     HoleScore = holeScore,
+                    HoleAsymmetry = holeAsymmetry,
                     Str8Frac = str8Frac,
                     OffAxisRatio = offAxisRatio,
                     OvergrowthInterleave = overgrowth,
@@ -1282,6 +1283,7 @@ public static class SatelliteAnalyzer
                 var surroundViv3 = ring3Count > 0 ? ringViv3Sum / ring3Count : 0.0;
                 var surroundWl3 = ring3Count > 0 ? ringWl3Sum / ring3Count : 0.0;
 
+                c.SurroundVeg = surroundVeg;
                 c.SurroundWater = surroundWat;
                 c.SurroundVivid = surroundViv;
                 c.SurroundWhiteLine = surroundWl;
@@ -1511,7 +1513,7 @@ public static class SatelliteAnalyzer
                 if (avgMineral < 0.14 && (avgVeg > 0.30 || avgCorner < 0.30) && options.Profile != "forest_bunker")
                     continue;
 
-                // Multi-signal evidence gate & forest/sand/active-logistics rejection
+                // Multi-signal evidence gate & forest/sand/linear-corridor/active-logistics rejection
                 var cAvgEdge = cluster.Average(c => c.EdgeDensity);
                 var cAvgRust = cluster.Average(c => c.RustFrac);
                 var cAvgDecay = cluster.Average(c => c.DecayScore);
@@ -1519,19 +1521,113 @@ public static class SatelliteAnalyzer
                 var cAvgConc = cluster.Average(c => c.ConcreteFrac);
                 var cAvgBrightConc = cluster.Average(c => c.BrightConcreteFrac);
                 var cAvgWarmConc = cluster.Average(c => c.WarmConcreteFrac);
+                var cAvgHiConc = cluster.Average(c => c.HiConcreteFrac);
                 var cAvgCanopy = cluster.Average(c => c.CanopyContrast);
                 var cAvgHole = cluster.Average(c => c.HoleScore);
+                var cAvgHoleAsym = cluster.Average(c => c.HoleAsymmetry);
                 var cAvgStr8 = cluster.Average(c => c.Str8Frac);
                 var cAvgOff = cluster.Average(c => c.OffAxisRatio);
+                var cAvgBright = cluster.Average(c => c.BrightFrac);
                 var cAvgViv = cluster.Average(c => c.VividFrac);
                 var cAvgWl = cluster.Average(c => c.WhiteLineFrac);
                 var cAvgSm = cluster.Average(c => c.SmoothFlatFrac);
                 var cAvgStd = cluster.Average(c => c.StdDev);
+                var cAvgSveg = cluster.Average(c => c.SurroundVeg);
                 var cAvgSviv = cluster.Average(c => c.SurroundVivid);
                 var cAvgSwl = cluster.Average(c => c.SurroundWhiteLine);
                 var cAvgSviv3 = cluster.Average(c => c.SurroundVivid3);
                 var cAvgSwl3 = cluster.Average(c => c.SurroundWhiteLine3);
                 var cAvgSwat = cluster.Average(c => c.SurroundWater);
+
+                // Orientation-invariant PCA elongation & corridor continuation guard (catches diagonal dirt tracks, shorelines & rail corridors)
+                if (cluster.Count >= 3)
+                {
+                    double meanGx = 0, meanGy = 0;
+                    foreach (var cl in cluster) { meanGx += cl.Gx; meanGy += cl.Gy; }
+                    meanGx /= cluster.Count;
+                    meanGy /= cluster.Count;
+
+                    double varX = 0, varY = 0, covXY = 0;
+                    foreach (var cl in cluster)
+                    {
+                        var dx = cl.Gx - meanGx;
+                        var dy = cl.Gy - meanGy;
+                        varX += dx * dx;
+                        varY += dy * dy;
+                        covXY += dx * dy;
+                    }
+                    varX /= cluster.Count;
+                    varY /= cluster.Count;
+                    covXY /= cluster.Count;
+
+                    var trace = varX + varY;
+                    var diff = varX - varY;
+                    var disc = Math.Sqrt(diff * diff + 4.0 * covXY * covXY);
+                    var lambda1 = 0.5 * (trace + disc);
+                    var lambda2 = Math.Max(0.08, 0.5 * (trace - disc));
+                    var pcaRatio = Math.Sqrt(lambda1 / lambda2);
+
+                    var corridorContinuity = 0;
+                    if (pcaRatio >= 2.05)
+                    {
+                        double ux, uy;
+                        if (Math.Abs(covXY) > 1e-6)
+                        {
+                            ux = lambda1 - varY;
+                            uy = covXY;
+                        }
+                        else if (varX >= varY)
+                        {
+                            ux = 1.0;
+                            uy = 0.0;
+                        }
+                        else
+                        {
+                            ux = 0.0;
+                            uy = 1.0;
+                        }
+                        var uLen = Math.Sqrt(ux * ux + uy * uy);
+                        if (uLen > 1e-6)
+                        {
+                            ux /= uLen;
+                            uy /= uLen;
+                        }
+
+                        double minProj = double.MaxValue, maxProj = double.MinValue;
+                        foreach (var cl in cluster)
+                        {
+                            var proj = (cl.Gx - meanGx) * ux + (cl.Gy - meanGy) * uy;
+                            if (proj < minProj) minProj = proj;
+                            if (proj > maxProj) maxProj = proj;
+                        }
+
+                        var checkedPts = new HashSet<(int, int)>();
+                        for (var stepOut = 1; stepOut <= 3; stepOut++)
+                        {
+                            foreach (var targetProj in new[] { minProj - stepOut, maxProj + stepOut })
+                            {
+                                var pgx = (int)Math.Round(meanGx + ux * targetProj);
+                                var pgy = (int)Math.Round(meanGy + uy * targetProj);
+                                if (pgx < 0 || pgx >= cols || pgy < 0 || pgy >= rows) continue;
+                                if (cellSet.Contains((pgx, pgy)) || !checkedPts.Add((pgx, pgy))) continue;
+                                var ext = grid[pgx, pgy];
+                                if (ext.WaterFrac >= 0.08
+                                    || (ext.MineralFrac >= 0.14 && ext.DecayScore < 0.30 && ext.RustFrac < 0.10)
+                                    || (ext.EdgeDensity >= 0.22 && ext.DecayScore < 0.28 && ext.RustFrac < 0.10))
+                                {
+                                    corridorContinuity++;
+                                }
+                            }
+                        }
+                    }
+
+                    var isCorridorRibbon = (pcaRatio >= 2.55 || (pcaRatio >= 2.15 && corridorContinuity >= 2))
+                        && cAvgRust < 0.12
+                        && cAvgHole < 0.32
+                        && (corridorContinuity >= 2 || cAvgWarmConc >= 0.14 || cAvgSwat >= 0.03 || (cAvgConc < 0.35 && avgVeg < 0.22));
+                    if (isCorridorRibbon)
+                        continue;
+                }
 
                 if (options.Profile != "forest_bunker")
                 {
@@ -1547,6 +1643,13 @@ public static class SatelliteAnalyzer
                         && cAvgHole < 0.65 && cAvgRust < 0.18)
                         continue;
                     if (cAvgSwl3 >= 0.004 && avgVeg < 0.05)
+                        continue;
+                    // Reject sterile semi-trailer rows, container yards & aligned parking alleys (1D dark shadow gaps between bright trailers)
+                    if (avgVeg < 0.05 && cAvgCanopy < 0.10 && cAvgSveg < 0.24
+                        && (cAvgHiConc >= 0.22 || cAvgBright >= 0.16)
+                        && (cAvgSm >= 0.24 || cAvgSviv3 >= 0.008 || cAvgSwl3 >= 0.0015 || (cAvgHoleAsym >= 0.44 && cAvgRust < 0.45)))
+                        continue;
+                    if (cAvgHoleAsym >= 0.62 && avgVeg < 0.08 && cAvgRust < 0.18 && cAvgDecay < 0.58)
                         continue;
                     if (cAvgSwat >= 0.05 && cAvgRust < 0.10)
                         continue;
@@ -1805,10 +1908,10 @@ public static class SatelliteAnalyzer
         if (reasons.Count == 0) reasons.Add("Спектральная аномалия поверхности");
 
         // Calibrated logistic confidence over normalized evidence cues (avoids uncalibrated score saturation)
-        var sizeBonus = Math.Min(0.08, count * 0.011);
+        var sizeBonus = Math.Min(0.04, Math.Max(0, count - 2) * 0.006);
         var activeSignals = (avgEdge >= 0.34 ? 1 : 0) + (avgRust >= 0.24 ? 1 : 0) + (avgOvergrowth >= 0.26 ? 1 : 0) + (avgDecay >= 0.40 ? 1 : 0);
-        var synergyBonus = activeSignals >= 3 ? 0.05 : (activeSignals == 2 ? 0.02 : 0.0);
-        var rawHeuristicScore = Math.Clamp(avgScore * 0.54 + maxScore * 0.46 + sizeBonus + synergyBonus, 0.0, 1.0);
+        var synergyBonus = activeSignals >= 3 ? 0.04 : 0.0;
+        var rawHeuristicScore = Math.Clamp(avgScore * 0.62 + maxScore * 0.38 + sizeBonus + synergyBonus, 0.0, 1.0);
         var calibrated01 = CalibrateScore01(rawHeuristicScore, usedUpscaled);
         var conf = Score01ToPercent(calibrated01, 10, 96);
 
@@ -1867,7 +1970,7 @@ public static class SatelliteAnalyzer
 
     public static double CalibrateScore01(double rawEvidenceScore, bool usedUpscaledFallback = false)
     {
-        var logit = (rawEvidenceScore - 0.49) * 5.0 - (usedUpscaledFallback ? 0.28 : 0.0);
+        var logit = (rawEvidenceScore - 0.52) * 4.6 - (usedUpscaledFallback ? 0.36 : 0.0);
         return Math.Clamp(1.0 / (1.0 + Math.Exp(-logit)), 0.06, 0.97);
     }
 
@@ -1942,9 +2045,11 @@ public static class SatelliteAnalyzer
         sb.Append($"nwr[\"landuse\"=\"brownfield\"]({bbox});");
         sb.Append($"nwr[\"military\"=\"bunker\"]({bbox});");
         sb.Append($"nwr[\"historic\"=\"ruins\"]({bbox});");
-        sb.Append($"way[\"building\"~\"apartments|school|hospital|commercial|retail|office|university|supermarket|mall|house|detached|residential|garage|garages|warehouse|greenhouse|civic|kindergarten\"]({bbox});");
-        sb.Append($"nwr[\"landuse\"~\"residential|allotments|cemetery|farmland|orchard\"]({bbox});");
+        sb.Append($"way[\"building\"~\"apartments|school|hospital|commercial|retail|office|university|supermarket|mall|house|detached|residential|garage|garages|warehouse|logistics|greenhouse|civic|kindergarten\"]({bbox});");
+        sb.Append($"nwr[\"landuse\"~\"residential|allotments|cemetery|farmland|orchard|commercial|retail|railway\"]({bbox});");
         sb.Append($"way[\"amenity\"~\"parking|school|hospital|kindergarten|university\"]({bbox});");
+        sb.Append($"nwr[\"railway\"~\"yard|station|turntable\"]({bbox});");
+        sb.Append($"nwr[\"power\"~\"tower|substation\"]({bbox});");
         sb.Append(");out center tags 1200;");
         return sb.ToString();
     }
@@ -2005,30 +2110,35 @@ public static class SatelliteAnalyzer
                 var isDenseUrbanCivic = !isAbandoned && (
                     (tags.TryGetValue("building", out var ub) &&
                      ub is "apartments" or "school" or "hospital" or "commercial" or "retail"
-                         or "civic" or "kindergarten" or "office" or "university" or "supermarket" or "mall")
+                         or "civic" or "kindergarten" or "office" or "university" or "supermarket" or "mall"
+                         or "warehouse" or "logistics")
                     || (tags.TryGetValue("amenity", out var uam) && uam is "school" or "hospital" or "kindergarten" or "university"));
 
                 var isActiveCivic = !isAbandoned && tags.TryGetValue("building", out var ab) &&
                     ab is "apartments" or "school" or "hospital" or "commercial" or "retail" or "office" or "university" or "supermarket" or "mall"
                         or "house" or "detached" or "residential" or "garage" or "garages"
-                        or "greenhouse" or "civic" or "kindergarten";
+                        or "warehouse" or "logistics" or "greenhouse" or "civic" or "kindergarten";
 
                 var isNonAbandonedLanduse = !isAbandoned && (
-                    (tags.TryGetValue("landuse", out var lu) && lu is "residential" or "allotments" or "cemetery" or "farmland" or "orchard")
+                    (tags.TryGetValue("landuse", out var lu) && lu is "residential" or "allotments" or "cemetery" or "farmland" or "orchard" or "commercial" or "retail" or "railway")
                     || (tags.TryGetValue("amenity", out var am) && am is "parking" or "school" or "hospital" or "kindergarten" or "university"));
+
+                var isActiveInfra = !isAbandoned && (
+                    (tags.TryGetValue("railway", out var rw) && rw is "yard" or "station" or "turntable")
+                    || (tags.TryGetValue("power", out var pw) && pw is "tower" or "substation"));
 
                 var name = tags.TryGetValue("name", out var n) && !string.IsNullOrWhiteSpace(n)
                     ? n.Trim()
-                    : (isAbandoned ? "Объект OSM (забр./руины)" : (isNonAbandonedLanduse ? "Жилая/хоз. зона OSM" : "Активное здание OSM"));
+                    : (isAbandoned ? "Объект OSM (забр./руины)" : (isActiveInfra ? "Ж/Д или энергообъект OSM" : (isNonAbandonedLanduse ? "Жилая/хоз. зона OSM" : "Активное здание OSM")));
 
                 var summary = string.Join(", ", tags
-                    .Where(kv => kv.Key is "abandoned" or "disused" or "ruins" or "building" or "landuse" or "military" or "historic" or "amenity"
+                    .Where(kv => kv.Key is "abandoned" or "disused" or "ruins" or "building" or "landuse" or "military" or "historic" or "amenity" or "railway" or "power"
                                  || kv.Key.StartsWith("abandoned:", StringComparison.OrdinalIgnoreCase)
                                  || kv.Key.StartsWith("disused:", StringComparison.OrdinalIgnoreCase)
                                  || kv.Key.StartsWith("ruins:", StringComparison.OrdinalIgnoreCase))
                     .Select(kv => $"{kv.Key}={kv.Value}"));
 
-                list.Add(new OsmFeatureHint(name, lat, lon, isAbandoned, isActiveCivic, summary, isNonAbandonedLanduse, isDenseUrbanCivic));
+                list.Add(new OsmFeatureHint(name, lat, lon, isAbandoned, isActiveCivic, summary, isNonAbandonedLanduse, isDenseUrbanCivic, isActiveInfra));
             }
         }
         catch
@@ -2049,6 +2159,8 @@ public static class SatelliteAnalyzer
         {
             OsmFeatureHint? nearestAbandoned = null;
             double bestAbDist = 90.0;
+            OsmFeatureHint? nearestInfra = null;
+            double bestInfraDist = 65.0;
             OsmFeatureHint? nearestActive = null;
             double bestActDist = 55.0;
             OsmFeatureHint? nearestLanduse = null;
@@ -2071,6 +2183,11 @@ public static class SatelliteAnalyzer
                     bestAbDist = d;
                     nearestAbandoned = f;
                 }
+                else if (f.IsActiveInfrastructure && d < bestInfraDist)
+                {
+                    bestInfraDist = d;
+                    nearestInfra = f;
+                }
                 else if (f.IsActiveCivicOrResidential && d < bestActDist)
                 {
                     bestActDist = d;
@@ -2092,6 +2209,14 @@ public static class SatelliteAnalyzer
                 cand.OsmNote = $"OSM подтверждает ({Math.Round(bestAbDist)} м): {nearestAbandoned.Name} [{nearestAbandoned.TagSummary}]";
                 if (!cand.Reasons.Contains("Подтверждено тегами OSM"))
                     cand.Reasons.Insert(0, "Подтверждено тегами OSM");
+            }
+            else if (nearestInfra is not null)
+            {
+                var delta = nearestInfra.TagSummary.Contains("railway", StringComparison.OrdinalIgnoreCase) ? -24 : -22;
+                cand.ConfidencePercent = ApplyLogitDelta(cand.ConfidencePercent, delta, 8, 95);
+                if (cand.NonAiConfidencePercent.HasValue)
+                    cand.NonAiConfidencePercent = ApplyLogitDelta(cand.NonAiConfidencePercent.Value, delta, 8, 95);
+                cand.OsmNote = $"OSM: ж/д или энергоинфраструктура ({nearestInfra.TagSummary})";
             }
             else if (nearestActive is not null)
             {
@@ -2226,6 +2351,60 @@ public static class SatelliteAnalyzer
             .Replace("{x}", wrappedX.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool IsVegetationOrShadowPixel(int b, int g, int r, float l, float lRaw)
+    {
+        var exg = (2 * g) - r - b;
+        var isVeg = (exg > 11 && g >= r + 1 && g >= b + 4 && l > 24f && l < 218f)
+            || (g > r && g > b + 10 && exg > 8 && l > 26f && l < 178f)
+            || (g >= r + 12 && b >= r + 8 && g >= b - 8 && l > 24f && l < 170f);
+        if (isVeg) return true;
+        return lRaw < 68f && ((g >= r + 5 && g >= b - 3 && exg >= 7) || (g >= r + 12 && (b - g) <= 12));
+    }
+
+    private static bool TrySampleMosaicPixel(
+        IReadOnlyDictionary<(int tx, int ty), byte[]> tiles,
+        int minTx,
+        int minTy,
+        int cols,
+        int rows,
+        int px,
+        int py,
+        out byte b,
+        out byte g,
+        out byte r,
+        out float lum)
+    {
+        b = 0; g = 0; r = 0; lum = 0f;
+        if (px < 0 || py < 0 || px >= cols * 256 || py >= rows * 256) return false;
+        var tx = minTx + (px >> 8);
+        var ty = minTy + (py >> 8);
+        if (!tiles.TryGetValue((tx, ty), out var buf) || buf.Length < 256 * 256 * 4) return false;
+        var lx = px & 255;
+        var ly = py & 255;
+        var bi = ((ly << 8) + lx) * 4;
+        b = buf[bi];
+        g = buf[bi + 1];
+        r = buf[bi + 2];
+        lum = 0.114f * b + 0.587f * g + 0.299f * r;
+        return true;
+    }
+
+    private static double SampleGradientMag(
+        IReadOnlyDictionary<(int tx, int ty), byte[]> tiles,
+        int minTx,
+        int minTy,
+        int cols,
+        int rows,
+        int px,
+        int py)
+    {
+        if (!TrySampleMosaicPixel(tiles, minTx, minTy, cols, rows, px - 1, py, out _, out _, out _, out var lL)) return -1.0;
+        if (!TrySampleMosaicPixel(tiles, minTx, minTy, cols, rows, px + 1, py, out _, out _, out _, out var lR)) return -1.0;
+        if (!TrySampleMosaicPixel(tiles, minTx, minTy, cols, rows, px, py - 1, out _, out _, out _, out var lT)) return -1.0;
+        if (!TrySampleMosaicPixel(tiles, minTx, minTy, cols, rows, px, py + 1, out _, out _, out _, out var lB)) return -1.0;
+        return Math.Abs(lR - lL) + Math.Abs(lB - lT);
+    }
+
     public static (int ConfidenceDelta, string? Note, bool Confirmed) VerifyCandidateAcrossTime(
         ReconCandidate currentCandidate,
         IReadOnlyDictionary<(int tx, int ty), byte[]> historicalTiles,
@@ -2235,10 +2414,245 @@ public static class SatelliteAnalyzer
         int rows,
         int zoom,
         ReconScanOptions baseOptions,
-        string? releaseLabel = null)
+        string? releaseLabel = null,
+        IReadOnlyDictionary<(int tx, int ty), byte[]>? currentTiles = null)
     {
         if (historicalTiles.Count == 0) return (0, null, false);
+        var tagDate = string.IsNullOrWhiteSpace(releaseLabel) ? "Wayback" : $"Wayback {releaseLabel}";
 
+        // Direct shift-tolerant pixel & gradient patch change detection when current tiles are available
+        if (currentTiles is { Count: > 0 } &&
+            GeoMath.IsValidCoordinate(currentCandidate.LatMin, currentCandidate.LonMin) &&
+            GeoMath.IsValidCoordinate(currentCandidate.LatMax, currentCandidate.LonMax))
+        {
+            var mosaicW = cols * 256;
+            var mosaicH = rows * 256;
+            var rawLeft = (int)Math.Floor((GeoMath.LonToTileX(currentCandidate.LonMin, zoom) - minTx) * 256.0);
+            var rawRight = (int)Math.Ceiling((GeoMath.LonToTileX(currentCandidate.LonMax, zoom) - minTx) * 256.0);
+            var rawTop = (int)Math.Floor((GeoMath.LatToTileY(currentCandidate.LatMax, zoom) - minTy) * 256.0);
+            var rawBot = (int)Math.Ceiling((GeoMath.LatToTileY(currentCandidate.LatMin, zoom) - minTy) * 256.0);
+
+            if (rawRight < rawLeft) (rawLeft, rawRight) = (rawRight, rawLeft);
+            if (rawBot < rawTop) (rawTop, rawBot) = (rawBot, rawTop);
+
+            // Pad slightly so registration captures perimeter walls cleanly
+            var cx = (rawLeft + rawRight) / 2;
+            var cy = (rawTop + rawBot) / 2;
+            var halfW = Math.Clamp(((rawRight - rawLeft) / 2) + 8, 16, 128);
+            var halfH = Math.Clamp(((rawBot - rawTop) / 2) + 8, 16, 128);
+            var x0 = Math.Clamp(cx - halfW, 5, Math.Max(5, mosaicW - 6));
+            var x1 = Math.Clamp(cx + halfW, x0 + 1, Math.Max(x0 + 1, mosaicW - 6));
+            var y0 = Math.Clamp(cy - halfH, 5, Math.Max(5, mosaicH - 6));
+            var y1 = Math.Clamp(cy + halfH, y0 + 1, Math.Max(y0 + 1, mosaicH - 6));
+
+            var areaPx = (x1 - x0) * (y1 - y0);
+            var regStep = areaPx > 12000 ? 4 : 2;
+
+            // 1. Find alignment shift (bestDx, bestDy) in [-4..+4] px via gradient magnitude similarity
+            int bestDx = 0, bestDy = 0;
+            var bestAlignScore = -1.0;
+            for (var dy = -4; dy <= 4; dy += 2)
+            {
+                for (var dx = -4; dx <= 4; dx += 2)
+                {
+                    double sumDot = 0, sumA2 = 0, sumB2 = 0;
+                    var valid = 0;
+                    for (var y = y0; y <= y1; y += regStep)
+                    {
+                        for (var x = x0; x <= x1; x += regStep)
+                        {
+                            var gc = SampleGradientMag(currentTiles, minTx, minTy, cols, rows, x, y);
+                            if (gc < 0) continue;
+                            var gh = SampleGradientMag(historicalTiles, minTx, minTy, cols, rows, x + dx, y + dy);
+                            if (gh < 0) continue;
+                            sumDot += gc * gh;
+                            sumA2 += gc * gc;
+                            sumB2 += gh * gh;
+                            valid++;
+                        }
+                    }
+                    if (valid < 16) continue;
+                    var denom = Math.Sqrt(sumA2 * sumB2);
+                    var sim = denom > 1e-3 ? sumDot / denom : 0.0;
+                    if (sim > bestAlignScore)
+                    {
+                        bestAlignScore = sim;
+                        bestDx = dx;
+                        bestDy = dy;
+                    }
+                }
+            }
+
+            // Refine +/-1 px around coarse shift
+            var coarseDx = bestDx;
+            var coarseDy = bestDy;
+            for (var dy = coarseDy - 1; dy <= coarseDy + 1; dy++)
+            {
+                for (var dx = coarseDx - 1; dx <= coarseDx + 1; dx++)
+                {
+                    if (dx < -4 || dx > 4 || dy < -4 || dy > 4) continue;
+                    if (dx == coarseDx && dy == coarseDy) continue;
+                    double sumDot = 0, sumA2 = 0, sumB2 = 0;
+                    var valid = 0;
+                    for (var y = y0; y <= y1; y += regStep)
+                    {
+                        for (var x = x0; x <= x1; x += regStep)
+                        {
+                            var gc = SampleGradientMag(currentTiles, minTx, minTy, cols, rows, x, y);
+                            if (gc < 0) continue;
+                            var gh = SampleGradientMag(historicalTiles, minTx, minTy, cols, rows, x + dx, y + dy);
+                            if (gh < 0) continue;
+                            sumDot += gc * gh;
+                            sumA2 += gc * gc;
+                            sumB2 += gh * gh;
+                            valid++;
+                        }
+                    }
+                    if (valid < 16) continue;
+                    var denom = Math.Sqrt(sumA2 * sumB2);
+                    var sim = denom > 1e-3 ? sumDot / denom : 0.0;
+                    if (sim > bestAlignScore)
+                    {
+                        bestAlignScore = sim;
+                        bestDx = dx;
+                        bestDy = dy;
+                    }
+                }
+            }
+
+            // 2. Collect paired patch statistics at aligned offset (bestDx, bestDy)
+            var evalStep = areaPx > 22000 ? 2 : 1;
+            var expectedSamples = Math.Max(1, ((x1 - x0) / evalStep + 1) * ((y1 - y0) / evalStep + 1));
+            var samples = new List<(float Lc, float Lh, bool VegC, bool VegH)>(Math.Min(expectedSamples, 16384));
+            double sumLc = 0, sumLc2 = 0, sumLh = 0, sumLh2 = 0;
+            double sumGc = 0, sumGh = 0, sumGcGh = 0, sumGc2 = 0, sumGh2 = 0;
+            int vegC = 0, vegH = 0, darkC = 0, darkH = 0, nonVegC = 0, nonVegH = 0, histStrongEdge = 0;
+
+            for (var y = y0; y <= y1; y += evalStep)
+            {
+                for (var x = x0; x <= x1; x += evalStep)
+                {
+                    if (!TrySampleMosaicPixel(currentTiles, minTx, minTy, cols, rows, x, y, out var bc, out var gcPx, out var rc, out var lc))
+                        continue;
+                    if (!TrySampleMosaicPixel(historicalTiles, minTx, minTy, cols, rows, x + bestDx, y + bestDy, out var bh, out var ghPx, out var rh, out var lh))
+                        continue;
+
+                    var isVegC = IsVegetationOrShadowPixel(bc, gcPx, rc, lc, lc);
+                    var isVegH = IsVegetationOrShadowPixel(bh, ghPx, rh, lh, lh);
+                    if (isVegC) vegC++; else { nonVegC++; if (lc < 72f) darkC++; }
+                    if (isVegH) vegH++; else { nonVegH++; if (lh < 72f) darkH++; }
+
+                    var gradC = SampleGradientMag(currentTiles, minTx, minTy, cols, rows, x, y);
+                    var gradH = SampleGradientMag(historicalTiles, minTx, minTy, cols, rows, x + bestDx, y + bestDy);
+                    if (gradC >= 0 && gradH >= 0)
+                    {
+                        sumGc += gradC;
+                        sumGh += gradH;
+                        sumGcGh += gradC * gradH;
+                        sumGc2 += gradC * gradC;
+                        sumGh2 += gradH * gradH;
+                        if (gradH > 68.0) histStrongEdge++;
+                    }
+
+                    sumLc += lc;
+                    sumLc2 += lc * lc;
+                    sumLh += lh;
+                    sumLh2 += lh * lh;
+                    samples.Add((lc, lh, isVegC, isVegH));
+                }
+            }
+
+            if (samples.Count >= Math.Max(48, expectedSamples / 3))
+            {
+                var n = samples.Count;
+                var meanLc = sumLc / n;
+                var meanLh = sumLh / n;
+                var stdC = Math.Sqrt(Math.Max(1.0, (sumLc2 / n) - meanLc * meanLc));
+                var stdH = Math.Sqrt(Math.Max(1.0, (sumLh2 / n) - meanLh * meanLh));
+
+                var meanGc = sumGc / n;
+                var meanGh = sumGh / n;
+                var varGc = Math.Max(1e-3, (sumGc2 / n) - meanGc * meanGc);
+                var varGh = Math.Max(1e-3, (sumGh2 / n) - meanGh * meanGh);
+                var structCorr = ((sumGcGh / n) - meanGc * meanGh) / Math.Sqrt(varGc * varGh);
+
+                var vegFracC = (double)vegC / n;
+                var vegFracH = (double)vegH / n;
+                var vegGain = vegFracC - vegFracH;
+
+                var darkFracC = nonVegC > 0 ? (double)darkC / nonVegC : 0.0;
+                var darkFracH = nonVegH > 0 ? (double)darkH / nonVegH : 0.0;
+                var darkGain = darkFracC - darkFracH;
+                var histEdgeFrac = (double)histStrongEdge / n;
+
+                // Measure two-way object turnover on non-vegetation pixels (moving semi-trailers / containers / railcars)
+                int appearedBright = 0, disappearedBright = 0, bothNonVeg = 0;
+                foreach (var s in samples)
+                {
+                    if (s.VegC || s.VegH) continue;
+                    bothNonVeg++;
+                    var zc = (s.Lc - meanLc) / stdC;
+                    var zh = (s.Lh - meanLh) / stdH;
+                    var dz = zc - zh;
+                    if (dz > 1.05) appearedBright++;
+                    else if (dz < -1.05) disappearedBright++;
+                }
+                var appFrac = bothNonVeg >= 24 ? (double)appearedBright / bothNonVeg : 0.0;
+                var disFrac = bothNonVeg >= 24 ? (double)disappearedBright / bothNonVeg : 0.0;
+                var twoWayTurnover = Math.Min(appFrac, disFrac);
+
+                // Case A: Active vehicle/container yard turnover (objects moved both in and out while vegetation stayed low)
+                if (twoWayTurnover >= 0.065
+                    && vegGain < 0.05
+                    && vegFracC < 0.14
+                    && currentCandidate.SignalOvergrowth < 0.35
+                    && currentCandidate.SignalRust < 0.55)
+                {
+                    return (-14, $"Динамика {tagDate}: смена техники/грузов на площадке (активный двор)", false);
+                }
+
+                // Case B: Brand-new structure built over historical forest / bare field
+                if ((vegFracH >= 0.42 && vegGain <= -0.16 && currentCandidate.SignalDecay < 0.55)
+                    || (histEdgeFrac < 0.10 && structCorr < 0.24 && vegFracH >= 0.25 && currentCandidate.SignalDecay < 0.48 && currentCandidate.SignalRust < 0.18))
+                {
+                    return (-12, $"Динамика {tagDate}: свежая застройка (в архиве был лес/пустырь)", false);
+                }
+
+                // Case C: Progressive roof collapse / hole formation on aligned structural walls
+                if ((structCorr >= 0.26 || histEdgeFrac >= 0.14)
+                    && (darkGain >= 0.065 || (stdC - stdH >= 9.0 && darkFracC >= 0.06))
+                    && twoWayTurnover < 0.065)
+                {
+                    var pctBump = Math.Max(5, (int)Math.Round(Math.Max(darkGain * 100.0, (stdC - stdH) * 1.4)));
+                    return (+12, $"Динамика {tagDate}: прогресс разрушений (+{pctBump}%)", true);
+                }
+
+                // Case D: Progressive vegetation encroachment on persistent walls
+                if ((structCorr >= 0.24 || histEdgeFrac >= 0.14) && vegGain >= 0.065 && twoWayTurnover < 0.065)
+                {
+                    return (+10, $"Динамика {tagDate}: контур зарос на +{Math.Round(vegGain * 100.0)}%", true);
+                }
+
+                // Case E: Persistent long-term ruins with aligned geometry across dates
+                if ((structCorr >= 0.34 || (histEdgeFrac >= 0.18 && darkFracH >= 0.06))
+                    && twoWayTurnover < 0.055
+                    && (currentCandidate.SignalDecay >= 0.34 || currentCandidate.SignalOvergrowth >= 0.28 || currentCandidate.SignalRust >= 0.22))
+                {
+                    return (+8, $"{tagDate}: стационарные руины подтверждены по снимкам", true);
+                }
+
+                // Case F: Smooth intact roof unchanged across 5 years
+                if (structCorr >= 0.42 && Math.Abs(vegGain) < 0.05 && Math.Abs(darkGain) < 0.04
+                    && stdC < 28.0 && currentCandidate.SignalDecay < 0.34 && currentCandidate.SignalRust < 0.14)
+                {
+                    return (-8, $"{tagDate}: целая кровля без признаков разрушения за ~5 лет", false);
+                }
+
+                return (0, $"{tagDate}: попиксельная сверка без явных изменений", false);
+            }
+        }
+
+        // Fallback when paired currentTiles mosaic is not provided or incomplete
         var patches = new List<ReconTilePatch>(historicalTiles.Count);
         foreach (var kv in historicalTiles)
         {
@@ -2275,7 +2689,6 @@ public static class SatelliteAnalyzer
 
         var hasMatchingHistCand = histRes.Candidates.Any(c =>
             GeoMath.HaversineDistanceM(currentCandidate.Lat, currentCandidate.Lon, c.Lat, c.Lon) <= 68.0);
-        var tagDate = string.IsNullOrWhiteSpace(releaseLabel) ? "Wayback" : $"Wayback {releaseLabel}";
 
         // Case 1: Progressive structural decay / roof collapse since baseline year
         if ((bestHistStruct >= 0.20 || hasMatchingHistCand) && currentCandidate.SignalDecay >= bestHistDecay + 0.12)

@@ -1006,3 +1006,26 @@ test('urbexdb: imports real Android Тюменьv2.urbexdb export and legacy cro
     assert.ok(legacyRes.warnings.length >= 2);
   }
 });
+
+test('urbexdb: normalizes legacy desktop powerProfile aliases (low_power -> eco, high_accuracy -> precision)', () => {
+  const mk = (powerProfile: string) =>
+    JSON.stringify({
+      manifest: { format: 'urbex-t-db', version: '1.0.0', checksum: 'manual' },
+      payload: {
+        objects: [],
+        settings: { powerProfile },
+      },
+    });
+
+  const low = parseAndVerifyUrbexDb(mk('low_power'));
+  assert.equal(low.ok, true);
+  if (low.ok) assert.equal(low.bundle.payload.settings.powerProfile, 'eco');
+
+  const high = parseAndVerifyUrbexDb(mk('high_accuracy'));
+  assert.equal(high.ok, true);
+  if (high.ok) assert.equal(high.bundle.payload.settings.powerProfile, 'precision');
+
+  const manual = parseAndVerifyUrbexDb(mk('MANUAL'));
+  assert.equal(manual.ok, true);
+  if (manual.ok) assert.equal(manual.bundle.payload.settings.powerProfile, 'manual');
+});

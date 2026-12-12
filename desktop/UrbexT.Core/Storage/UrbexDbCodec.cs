@@ -556,8 +556,14 @@ public static class UrbexDbCodec
 
     private static AppSettings NormalizeSettings(JsonElement el, AppSettings fallback, long now)
     {
-        var power = (GetString(el, "powerProfile") ?? fallback.PowerProfile).Trim().ToLowerInvariant();
-        if (power is not ("eco" or "balanced" or "precision" or "manual")) power = "balanced";
+        var rawPower = (GetString(el, "powerProfile") ?? fallback.PowerProfile).Trim().ToLowerInvariant();
+        var power = rawPower switch
+        {
+            "low_power" => "eco",
+            "high_accuracy" => "precision",
+            "eco" or "balanced" or "precision" or "manual" => rawPower,
+            _ => "balanced",
+        };
 
         var fmt = (GetString(el, "coordinateFormat") ?? fallback.CoordinateFormat).Trim().ToLowerInvariant();
         if (fmt is not ("dd" or "dms" or "utm")) fmt = "dd";

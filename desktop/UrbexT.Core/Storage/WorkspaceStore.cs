@@ -167,8 +167,8 @@ public sealed class WorkspaceStore
             },
             Payload = initialPayload ?? new UrbexDbPayload
             {
-                Profile = ActiveWorkspace.Payload.Profile,
-                Settings = ActiveWorkspace.Payload.Settings,
+                Profile = CloneJson(ActiveWorkspace.Payload.Profile),
+                Settings = CloneJson(ActiveWorkspace.Payload.Settings),
             },
         };
         Workspaces.Add(ws);
@@ -176,6 +176,9 @@ public sealed class WorkspaceStore
         SwitchWorkspace(id);
         return ws;
     }
+
+    private static T CloneJson<T>(T value) where T : new() =>
+        JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, JsonOpts), JsonOpts) ?? new T();
 
     public bool DeleteWorkspace(string dbId)
     {
