@@ -30,4 +30,13 @@
       <Link>Assets\icon.ico</Link>
     </Resource>
   </ItemGroup>
+
+  <Target Name="ExcludeStaticLibsFromPublish"
+          AfterTargets="ComputeFilesToPublish"
+          BeforeTargets="PrepareForBundle;GenerateSingleFileBundle">
+    <ItemGroup>
+      <_StaticLibToRemove Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.lib'" />
+      <ResolvedFileToPublish Remove="@(_StaticLibToRemove)" />
+    </ItemGroup>
+  </Target>
 </Project>
