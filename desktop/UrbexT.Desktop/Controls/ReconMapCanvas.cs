@@ -76,6 +76,8 @@ public sealed class ReconMapCanvas : FrameworkElement
     private int _liveGridCols;
     private int _liveGridRows;
     private byte[]? _liveTileStates;
+    private IReadOnlyList<SubZoneChunk>? _liveSubZoneChunks;
+    private byte[]? _liveSubZoneStates;
     private bool _hasActiveChunk;
     private int _activeChunkMinTx;
     private int _activeChunkMinTy;
@@ -101,12 +103,10 @@ public sealed class ReconMapCanvas : FrameworkElement
     private static readonly Pen ScannedZoneBadgePen = CreateFrozenPen(Color.FromArgb(165, 56, 189, 248), 1.0);
     private static readonly SolidColorBrush ScannedZoneLabelBrush = CreateFrozenBrush(Color.FromRgb(125, 211, 252));
     private static readonly Pen ScanMeshPen = CreateFrozenPen(Color.FromArgb(36, 109, 179, 134), 1.0);
-    private static readonly Pen ScanTracePen = CreateFrozenPen(Color.FromArgb(85, 109, 179, 134), 1.1, new DashStyle([3, 3], 0));
     private static readonly LinearGradientBrush ScanSweepBrush = CreateFrozenGradientBrush(Color.FromArgb(0, 223, 158, 67), Color.FromArgb(72, 223, 158, 67));
     private static readonly Pen ScanLaserAuraPen = CreateFrozenPen(Color.FromArgb(95, 223, 158, 67), 6.0);
     private static readonly Pen ScanLaserCorePen = CreateFrozenPen(Color.FromArgb(245, 252, 211, 77), 2.0);
     private static readonly SolidColorBrush ScanLaserDotBrush = CreateFrozenBrush(Color.FromRgb(252, 211, 77));
-    private static readonly Pen ScanLaserDotBorderPen = CreateFrozenPen(Color.FromRgb(12, 15, 14), 1.4);
     private static readonly SolidColorBrush SarPillBgBrush = CreateFrozenBrush(Color.FromArgb(228, 12, 15, 14));
     private static readonly Pen SarPillBorderPen = CreateFrozenPen(Color.FromArgb(205, 223, 158, 67), 1.1);
     private static readonly SolidColorBrush SarTrackBgBrush = CreateFrozenBrush(Color.FromArgb(180, 26, 34, 30));
@@ -133,7 +133,6 @@ public sealed class ReconMapCanvas : FrameworkElement
     private static readonly Pen[] ScanSectorDashedPens = BuildScanDashedPens();
     private static readonly Pen[] ScanCornerPens = BuildScanCornerPens();
     private static readonly SolidColorBrush[] DlTileFillBrushes = BuildPulseBrushes(45, 165, 223, 158, 67);
-    private static readonly Pen[] ScanRingPens = BuildAlphaPens(16, 0, 190, 109, 179, 134, 1.4);
     private static readonly SolidColorBrush[] PulseDotBrushes = BuildPulseBrushes(140, 255, 223, 158, 67);
 
     private static readonly ConfidenceTierStyle TierLow = new(Color.FromRgb(109, 179, 134));
@@ -298,7 +297,9 @@ public sealed class ReconMapCanvas : FrameworkElement
         int activeChunkMinTx = 0,
         int activeChunkMinTy = 0,
         int activeChunkCols = 0,
-        int activeChunkRows = 0)
+        int activeChunkRows = 0,
+        IReadOnlyList<SubZoneChunk>? subZoneChunks = null,
+        byte[]? subZoneStates = null)
     {
         _scanPhase = phase ?? string.Empty;
         _scanPhaseLabel = string.IsNullOrWhiteSpace(phaseLabel) ? "СКАН" : phaseLabel;
@@ -309,6 +310,8 @@ public sealed class ReconMapCanvas : FrameworkElement
         _liveGridCols = Math.Max(0, cols);
         _liveGridRows = Math.Max(0, rows);
         _liveTileStates = tileStates;
+        _liveSubZoneChunks = subZoneChunks;
+        _liveSubZoneStates = subZoneStates;
         _hasActiveChunk = activeChunkCols > 0 && activeChunkRows > 0;
         _activeChunkMinTx = activeChunkMinTx;
         _activeChunkMinTy = activeChunkMinTy;
@@ -325,6 +328,8 @@ public sealed class ReconMapCanvas : FrameworkElement
         _liveGridCols = 0;
         _liveGridRows = 0;
         _liveTileStates = null;
+        _liveSubZoneChunks = null;
+        _liveSubZoneStates = null;
         _hasActiveChunk = false;
         _activeChunkCols = 0;
         _activeChunkRows = 0;
@@ -397,7 +402,7 @@ public sealed class ReconMapCanvas : FrameworkElement
         _candidates = candidates;
         _selectedCandidateId = selectedCandidateId;
         _scanZoom = Math.Clamp(scanZoom, 15, 18);
-        _scanGridSize = Math.Clamp(scanGridSize, 3, 320);
+        _scanGridSize = Math.Clamp(scanGridSize, 3, SatelliteAnalyzer.MaxGridTilesSize);
         _minThreshold = Math.Clamp(minConfidencePercent / 100.0, 0.30, 0.90);
         _heatmapOpacity = Math.Clamp(heatmapOpacity, 0.0, 1.0);
         _heatmapCustomCutoff = heatmapCustomCutoff.HasValue ? Math.Clamp(heatmapCustomCutoff.Value, 0.15, 0.88) : null;
@@ -422,58 +427,28 @@ public sealed class ReconMapCanvas : FrameworkElement
 
     public (int overviewZoom, int minTx, int maxTx, int minTy, int maxTy, double latMin, double latMax, double lonMin, double lonMax) GetOverviewScanBounds()
     {
-        if (SatelliteAnalyzer.IsMacroSectorGrid(_scanGridSize))
-        {
-            var (ovZoom, macroSide) = SatelliteAnalyzer.GetMacroOverviewConfig(_scanGridSize);
-            var maxTile = 1 << ovZoom;
-            var ctx = (int)Math.Floor(GeoMath.LonToTileX(CenterLon, ovZoom));
-            var cty = (int)Math.Floor(GeoMath.LatToTileY(CenterLat, ovZoom));
-            var half = macroSide / 2;
-
-            var minTx = ctx - half;
-            var maxTx = minTx + macroSide - 1;
-            var minTy = Math.Clamp(cty - half, 0, Math.Max(0, maxTile - macroSide));
-            var maxTy = Math.Min(maxTile - 1, minTy + macroSide - 1);
-
-            var lonMin = GeoMath.TileXToLon(minTx, ovZoom);
-            var lonMax = GeoMath.TileXToLon(maxTx + 1, ovZoom);
-            var latMax = GeoMath.TileYToLat(minTy, ovZoom);
-            var latMin = GeoMath.TileYToLat(maxTy + 1, ovZoom);
-            return (ovZoom, minTx, maxTx, minTy, maxTy, latMin, latMax, lonMin, lonMax);
-        }
-
-        var directMaxTile = 1 << _scanZoom;
-        var dCtx = (int)Math.Floor(GeoMath.LonToTileX(CenterLon, _scanZoom));
-        var dCty = (int)Math.Floor(GeoMath.LatToTileY(CenterLat, _scanZoom));
-        var dHalf = _scanGridSize / 2;
-
-        var dMinTx = dCtx - dHalf;
-        var dMaxTx = dMinTx + _scanGridSize - 1;
-        var dMinTy = Math.Clamp(dCty - dHalf, 0, Math.Max(0, directMaxTile - _scanGridSize));
-        var dMaxTy = Math.Min(directMaxTile - 1, dMinTy + _scanGridSize - 1);
-
-        var dLonMin = GeoMath.TileXToLon(dMinTx, _scanZoom);
-        var dLonMax = GeoMath.TileXToLon(dMaxTx + 1, _scanZoom);
-        var dLatMax = GeoMath.TileYToLat(dMinTy, _scanZoom);
-        var dLatMin = GeoMath.TileYToLat(dMaxTy + 1, _scanZoom);
-        return (_scanZoom, dMinTx, dMaxTx, dMinTy, dMaxTy, dLatMin, dLatMax, dLonMin, dLonMax);
+        var b = GetCurrentScanBounds();
+        return (_scanZoom, b.minTx, b.maxTx, b.minTy, b.maxTy, b.latMin, b.latMax, b.lonMin, b.lonMax);
     }
 
     public (int minTx, int maxTx, int minTy, int maxTy, double latMin, double latMax, double lonMin, double lonMax) GetCurrentScanBounds()
     {
-        var ov = GetOverviewScanBounds();
-        if (ov.overviewZoom == _scanZoom)
-        {
-            return (ov.minTx, ov.maxTx, ov.minTy, ov.maxTy, ov.latMin, ov.latMax, ov.lonMin, ov.lonMax);
-        }
+        var tilesSide = SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(_scanGridSize, _scanZoom);
+        var maxTile = 1 << _scanZoom;
+        var ctx = (int)Math.Floor(GeoMath.LonToTileX(CenterLon, _scanZoom));
+        var cty = (int)Math.Floor(GeoMath.LatToTileY(CenterLat, _scanZoom));
+        var half = tilesSide / 2;
 
-        // Map Z15 super-tile bounds directly to equivalent Z18/Z17/Z16 tile range
-        var shift = Math.Max(0, _scanZoom - ov.overviewZoom);
-        var minTx = ov.minTx << shift;
-        var maxTx = ((ov.maxTx + 1) << shift) - 1;
-        var minTy = ov.minTy << shift;
-        var maxTy = ((ov.maxTy + 1) << shift) - 1;
-        return (minTx, maxTx, minTy, maxTy, ov.latMin, ov.latMax, ov.lonMin, ov.lonMax);
+        var minTx = ctx - half;
+        var maxTx = minTx + tilesSide - 1;
+        var minTy = Math.Clamp(cty - half, 0, Math.Max(0, maxTile - tilesSide));
+        var maxTy = Math.Min(maxTile - 1, minTy + tilesSide - 1);
+
+        var lonMin = GeoMath.TileXToLon(minTx, _scanZoom);
+        var lonMax = GeoMath.TileXToLon(maxTx + 1, _scanZoom);
+        var latMax = GeoMath.TileYToLat(minTy, _scanZoom);
+        var latMin = GeoMath.TileYToLat(maxTy + 1, _scanZoom);
+        return (minTx, maxTx, minTy, maxTy, latMin, latMax, lonMin, lonMax);
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -836,6 +811,41 @@ public sealed class ReconMapCanvas : FrameworkElement
                     }
                 }
             }
+            else if (_liveSubZoneChunks is { Count: > 1 } subChunks && _liveSubZoneStates is not null)
+            {
+                var count = Math.Min(subChunks.Count, _liveSubZoneStates.Length);
+                for (var si = 0; si < count; si++)
+                {
+                    var st = _liveSubZoneStates[si];
+                    var ch = subChunks[si];
+                    var cTl = GeoMath.LatLonToScreen(
+                        GeoMath.TileYToLat(ch.MinTileY, _liveGridZoom),
+                        GeoMath.TileXToLon(ch.MinTileX, _liveGridZoom),
+                        CenterLat, CenterLon, ZoomLevel, w, h);
+                    var cBr = GeoMath.LatLonToScreen(
+                        GeoMath.TileYToLat(ch.MinTileY + ch.Rows, _liveGridZoom),
+                        GeoMath.TileXToLon(ch.MinTileX + ch.Cols, _liveGridZoom),
+                        CenterLat, CenterLon, ZoomLevel, w, h);
+                    var chRect = new Rect(
+                        new Point(Math.Min(cTl.x, cBr.x), Math.Min(cTl.y, cBr.y)),
+                        new Point(Math.Max(cTl.x, cBr.x), Math.Max(cTl.y, cBr.y)));
+                    if (chRect.Right < -10 || chRect.Left > w + 10 || chRect.Bottom < -10 || chRect.Top > h + 10)
+                        continue;
+
+                    if (st == 2)
+                    {
+                        dc.DrawRectangle(TileAnalyzedFillBrush, TileAnalyzedPen, chRect);
+                    }
+                    else if (st == 1)
+                    {
+                        dc.DrawRectangle(TileReadyFillBrush, TileReadyPen, chRect);
+                    }
+                    else if (chRect.Width >= 8 && chRect.Height >= 8)
+                    {
+                        dc.DrawRectangle(TilePendingFillBrush, TilePendingPen, chRect);
+                    }
+                }
+            }
 
             // Highlight exact active zone/chunk or Z18 ROI currently under CV analysis
             var activeRect = sectorRect;
@@ -900,22 +910,9 @@ public sealed class ReconMapCanvas : FrameworkElement
                 }
             }
 
-            // Cross-axis telemetry tracer & locking diamond inside active zone
-            var traceX = activeRect.Left + activeRect.Width * (0.5 + 0.40 * Math.Sin(_scanPulsePhase * 1.65));
-            dc.DrawLine(ScanTracePen, new Point(traceX, activeRect.Top), new Point(traceX, activeRect.Bottom));
-
-            for (var ringIdx = 0; ringIdx < 2; ringIdx++)
-            {
-                var rPhase = (_scanPulsePhase * 0.9 + ringIdx * 0.5) % 1.0;
-                var radius = 5.0 + rPhase * 26.0;
-                var penStep = Math.Clamp((int)Math.Round((1.0 - rPhase) * (ScanRingPens.Length - 1)), 0, ScanRingPens.Length - 1);
-                dc.DrawEllipse(null, ScanRingPens[penStep], new Point(traceX, sweepY), radius, radius);
-            }
-
-            // Dual-layer core laser beam
+            // Dual-layer core laser sweep bar (without back-and-forth dot)
             dc.DrawLine(ScanLaserAuraPen, new Point(activeRect.Left, sweepY), new Point(activeRect.Right, sweepY));
             dc.DrawLine(ScanLaserCorePen, new Point(activeRect.Left, sweepY), new Point(activeRect.Right, sweepY));
-            dc.DrawEllipse(ScanLaserDotBrush, ScanLaserDotBorderPen, new Point(traceX, sweepY), 4.0, 4.0);
 
             // Real telemetry HUD pill + live progress track bound directly to current scan phase & percentage
             if (sectorRect.Width >= 140 && sectorRect.Height >= 56)
@@ -1279,18 +1276,6 @@ public sealed class ReconMapCanvas : FrameworkElement
         {
             var t = i / (double)(pens.Length - 1);
             pens[i] = CreateFrozenRoundPen(Color.FromRgb(223, 158, 67), 2.4 + 0.7 * t);
-        }
-        return pens;
-    }
-
-    private static Pen[] BuildAlphaPens(int count, byte minAlpha, byte maxAlpha, byte r, byte g, byte b, double thickness)
-    {
-        var pens = new Pen[count];
-        for (var i = 0; i < count; i++)
-        {
-            var t = i / (double)Math.Max(1, count - 1);
-            var a = (byte)Math.Clamp(Math.Round(minAlpha + (maxAlpha - minAlpha) * t), 0, 255);
-            pens[i] = CreateFrozenPen(Color.FromArgb(a, r, g, b), thickness);
         }
         return pens;
     }

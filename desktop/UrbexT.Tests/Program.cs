@@ -1425,6 +1425,286 @@ var tests = new List<(string Name, Action Run)>
         AssertTrue(cand.OsmBoosted, "OSM boosted");
         AssertEqual(cand.NonAiConfidencePercent ?? 0, cand.ConfidencePercent, "NonAiConfidencePercent keeps OSM adjustment without AI");
     }),
+    ("35. Rejects cool-teal circular bushes on pale sand clearings and calm murky canal shoreline", () =>
+    {
+        const int w = 256, h = 256;
+        var buf = new byte[w * h * 4];
+        var rng = new Random(35);
+
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                if (y < 54)
+                {
+                    buf[bi] = 110; buf[bi + 1] = 122; buf[bi + 2] = 82;
+                }
+                else
+                {
+                    var n = rng.Next(-4, 5);
+                    buf[bi] = (byte)Math.Clamp(126 + n, 0, 255);
+                    buf[bi + 1] = (byte)Math.Clamp(128 + n, 0, 255);
+                    buf[bi + 2] = (byte)Math.Clamp(130 + n, 0, 255);
+                }
+                buf[bi + 3] = 255;
+            }
+        }
+
+        for (var by = 72; by < h - 12; by += 18)
+        {
+            for (var bx = 12 + ((by / 18) % 2) * 8; bx < w - 12; bx += 18)
+            {
+                for (var dy = -5; dy <= 10; dy++)
+                {
+                    for (var dx = -6; dx <= 6; dx++)
+                    {
+                        var px = bx + dx;
+                        var py = by + dy;
+                        if (px < 0 || px >= w || py < 54 || py >= h) continue;
+                        var bi = (py * w + px) * 4;
+                        if (dx * dx + dy * dy <= 22)
+                        {
+                            buf[bi] = 66; buf[bi + 1] = 96; buf[bi + 2] = 54;
+                        }
+                        else if ((dx + 2) * (dx + 2) + (dy - 6) * (dy - 6) <= 14)
+                        {
+                            buf[bi] = 34; buf[bi + 1] = 46; buf[bi + 2] = 30;
+                        }
+                    }
+                }
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 60, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, buf)], 178788, 80108, 1, 18, opts);
+        AssertEqual(res.Candidates.Count, 0, $"Sand/bushes/canal produced {res.Candidates.Count} false hits");
+    }),
+    ("36. Rejects active logistics yard with crimson roof, blue semis, orange pallets, and white parking stripes", () =>
+    {
+        const int w = 256, h = 256;
+        var buf = new byte[w * h * 4];
+        var rng = new Random(36);
+
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                var n = rng.Next(-1, 2);
+                buf[bi] = (byte)(86 + n);
+                buf[bi + 1] = (byte)(88 + n);
+                buf[bi + 2] = (byte)(90 + n);
+                buf[bi + 3] = 255;
+
+                // Smooth vivid crimson commercial roof
+                if (x is >= 24 and < 108 && y is >= 24 and < 92)
+                {
+                    buf[bi] = 64; buf[bi + 1] = 62; buf[bi + 2] = 186;
+                }
+                // Bright cobalt-blue semi-trailers
+                else if (x is >= 136 and < 196 && (y is >= 34 and < 52 || y is >= 64 and < 82))
+                {
+                    buf[bi] = 208; buf[bi + 1] = 118; buf[bi + 2] = 44;
+                }
+                // Vivid orange pallets
+                else if (x is >= 148 and < 190 && y is >= 104 and < 140)
+                {
+                    buf[bi] = 34; buf[bi + 1] = 124; buf[bi + 2] = 212;
+                }
+                // Crisp white parking stripes
+                else if (y is >= 168 and < 216 && (x % 24) < 2 && x is >= 120 and < 224)
+                {
+                    buf[bi] = 232; buf[bi + 1] = 234; buf[bi + 2] = 236;
+                }
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 60, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, buf)], 178788, 80108, 1, 18, opts);
+        AssertEqual(res.Candidates.Count, 0, $"Active logistics yard produced {res.Candidates.Count} false hits");
+    }),
+    ("37. Bounds connected ruin growth in large 512x512 multi-wing complex mosaic instead of creating a mega-blob", () =>
+    {
+        const int tw = 256, th = 256;
+        var patches = new List<ReconTilePatch>(4);
+        for (var ty = 0; ty < 2; ty++)
+        {
+            for (var tx = 0; tx < 2; tx++)
+            {
+                var buf = new byte[tw * th * 4];
+                for (var y = 0; y < th; y++)
+                {
+                    for (var x = 0; x < tw; x++)
+                    {
+                        var gx = tx * tw + x;
+                        var gy = ty * th + y;
+                        var bi = (y * tw + x) * 4;
+                        if (gx is >= 56 and < 456 && gy is >= 56 and < 456)
+                        {
+                            var pat = ((gx / 8) + (gy / 8)) % 4;
+                            if (pat == 0) { buf[bi] = 44; buf[bi + 1] = 74; buf[bi + 2] = 154; }
+                            else if (pat == 1) { buf[bi] = 24; buf[bi + 1] = 26; buf[bi + 2] = 26; }
+                            else if (pat == 2) { buf[bi] = 154; buf[bi + 1] = 156; buf[bi + 2] = 158; }
+                            else { buf[bi] = 42; buf[bi + 1] = 108; buf[bi + 2] = 42; }
+                        }
+                        else
+                        {
+                            buf[bi] = 38; buf[bi + 1] = 92; buf[bi + 2] = 38;
+                        }
+                        buf[bi + 3] = 255;
+                    }
+                }
+                patches.Add(new ReconTilePatch(178788 + tx, 80108 + ty, tw, th, buf));
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 2, MinConfidence = 50, ExcludeKnownObjects = false };
+        var res = SatelliteAnalyzer.AnalyzeTileMosaic(patches, 178788, 80108, 2, 18, opts);
+        AssertTrue(res.Candidates.Count >= 2, $"Expected multi-wing complex to split into >=2 bounded targets, got {res.Candidates.Count}");
+        AssertTrue(res.Candidates.Max(c => c.EstimatedAreaM2) < 25000,
+            $"Bounded ruin area must stay < 25000 m2, got {res.Candidates.Max(c => c.EstimatedAreaM2):0}");
+    }),
+    ("38. Rejects pine forest understory shadows while preserving concrete truss ruins inside cool-teal conifer canopy", () =>
+    {
+        const int w = 256, h = 256;
+        var understory = new byte[w * h * 4];
+        var rng = new Random(38);
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                if ((x % 14) < 4 && (y % 18) < 12)
+                {
+                    understory[bi] = 28; understory[bi + 1] = 36; understory[bi + 2] = 34;
+                }
+                else
+                {
+                    var n = rng.Next(-3, 4);
+                    understory[bi] = (byte)(48 + n);
+                    understory[bi + 1] = (byte)(72 + n);
+                    understory[bi + 2] = (byte)(88 + n);
+                }
+                understory[bi + 3] = 255;
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 60, ExcludeKnownObjects = false };
+        var negRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, understory)], 178788, 80108, 1, 18, opts);
+        AssertEqual(negRes.Candidates.Count, 0, $"Pine forest understory produced {negRes.Candidates.Count} false hits");
+
+        var canopyRuin = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                if (x is >= 74 and < 182 && y is >= 74 and < 182)
+                {
+                    var pat = ((x / 6) + (y / 6)) % 4;
+                    if (pat == 0) { canopyRuin[bi] = 26; canopyRuin[bi + 1] = 28; canopyRuin[bi + 2] = 28; }
+                    else if (pat == 1) { canopyRuin[bi] = 162; canopyRuin[bi + 1] = 164; canopyRuin[bi + 2] = 166; }
+                    else if (pat == 2) { canopyRuin[bi] = 46; canopyRuin[bi + 1] = 78; canopyRuin[bi + 2] = 158; }
+                    else { canopyRuin[bi] = 48; canopyRuin[bi + 1] = 96; canopyRuin[bi + 2] = 46; }
+                }
+                else
+                {
+                    var n = rng.Next(-3, 4);
+                    canopyRuin[bi] = (byte)(52 + n);
+                    canopyRuin[bi + 1] = (byte)(88 + n);
+                    canopyRuin[bi + 2] = (byte)(44 + n);
+                }
+                canopyRuin[bi + 3] = 255;
+            }
+        }
+
+        var posRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, canopyRuin)], 178788, 80108, 1, 18, opts);
+        AssertTrue(posRes.Candidates.Count >= 1, $"Expected concrete truss ruin in cool-teal pine canopy to be detected, got {posRes.Candidates.Count}");
+    }),
+    ("39. Continuous zone slider maps [0..100] monotonically to [5..360] and preserves area across zooms", () =>
+    {
+        AssertEqual(SatelliteAnalyzer.SliderPosToGridSize(0), SatelliteAnalyzer.MinGridTilesSize, "Slider 0 -> min 5 tiles");
+        AssertEqual(SatelliteAnalyzer.SliderPosToGridSize(100), SatelliteAnalyzer.MaxGridTilesSize, "Slider 100 -> max 360 tiles");
+        AssertEqual(SatelliteAnalyzer.MaxGridTilesSize, 360, "MaxGridTilesSize is 360 (~30x30 km at Z18)");
+        var prev = 0;
+        for (var p = 0; p <= 100; p++)
+        {
+            var g = SatelliteAnalyzer.SliderPosToGridSize(p);
+            AssertTrue(g >= prev, $"Slider must be non-decreasing at pos={p}: {g} < {prev}");
+            prev = g;
+        }
+        var defPos = SatelliteAnalyzer.GridSizeToSliderPos(15);
+        AssertEqual(SatelliteAnalyzer.SliderPosToGridSize(defPos), 15, "Default 15 tiles roundtrips via slider");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(360, 18), 360, "Z18 uses full 360 tiles");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(360, 17), 180, "Z17 halves tile side to keep area");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(360, 16), 90, "Z16 quarters tile side to keep area");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(5, 16), 3, "Small zone clamps >= 3 tiles at Z16");
+    }),
+    ("40. BuildSubZoneChunks splits large grids into overlapping 10x10 sub-zones and preserves ruin detection", () =>
+    {
+        var single = SatelliteAnalyzer.BuildSubZoneChunks(100, 200, 9, 9);
+        AssertEqual(single.Count, 1, "9x9 uses single direct zone");
+
+        var medium = SatelliteAnalyzer.BuildSubZoneChunks(100, 200, 15, 15);
+        AssertEqual(medium.Count, 4, "15x15 splits into 4 overlapping 10x10 sub-zones");
+        AssertTrue(medium.All(c => c.Cols == 10 && c.Rows == 10), "Snapped border chunks retain full 10x10 context");
+
+        var maxSector = SatelliteAnalyzer.BuildSubZoneChunks(100, 200, 360, 360);
+        AssertEqual(maxSector.Count, 2025, "360x360 splits into 45x45 = 2025 overlapping 10x10 sub-zones");
+        AssertEqual(maxSector[0].MinTileX, 100, "First chunk starts at minTileX");
+        AssertEqual(maxSector[^1].MinTileX + maxSector[^1].Cols, 460, "Last chunk reaches right edge");
+        AssertEqual(maxSector[^1].MinTileY + maxSector[^1].Rows, 560, "Last chunk reaches bottom edge");
+        AssertTrue(maxSector.All(c => c.Cols == 10 && c.Rows == 10), "No tiny context-starved edge slivers");
+
+        // Accuracy parity: ruin placed inside a chunked 20x20 sector vs isolated 9x9 sector
+        const int w = 256, h = 256;
+        var forest = new byte[w * h * 4];
+        var ruin = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                forest[bi] = 36; forest[bi + 1] = 94; forest[bi + 2] = 36; forest[bi + 3] = 255;
+                if (x is >= 64 and < 192 && y is >= 64 and < 192)
+                {
+                    var pat = ((x / 8) + (y / 8)) % 3;
+                    if (pat == 0) { ruin[bi] = 44; ruin[bi + 1] = 74; ruin[bi + 2] = 152; }
+                    else if (pat == 1) { ruin[bi] = 28; ruin[bi + 1] = 30; ruin[bi + 2] = 30; }
+                    else { ruin[bi] = 160; ruin[bi + 1] = 162; ruin[bi + 2] = 164; }
+                }
+                else
+                {
+                    ruin[bi] = 36; ruin[bi + 1] = 94; ruin[bi + 2] = 36;
+                }
+                ruin[bi + 3] = 255;
+            }
+        }
+
+        const int txBase = 178700, tyBase = 80100;
+        var smallDict = new Dictionary<(int, int), byte[]>(81);
+        for (var ty = tyBase; ty < tyBase + 9; ty++)
+            for (var tx = txBase; tx < txBase + 9; tx++)
+                smallDict[(tx, ty)] = (tx == txBase + 4 && ty == tyBase + 4) ? ruin : forest;
+
+        var bigDict = new Dictionary<(int, int), byte[]>(400);
+        for (var ty = tyBase; ty < tyBase + 20; ty++)
+            for (var tx = txBase; tx < txBase + 20; tx++)
+                bigDict[(tx, ty)] = (tx == txBase + 4 && ty == tyBase + 4) ? ruin : forest;
+
+        var optsSmall = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 9, MinConfidence = 50, ExcludeKnownObjects = false };
+        var optsBig = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 20, MinConfidence = 50, ExcludeKnownObjects = false };
+
+        var smallRes = SatelliteAnalyzer.AnalyzeLargeTileGrid(smallDict, txBase, tyBase, 9, 9, 18, optsSmall);
+        var bigRes = SatelliteAnalyzer.AnalyzeLargeTileGrid(bigDict, txBase, tyBase, 20, 20, 18, optsBig);
+        AssertTrue(smallRes.Candidates.Count >= 1 && bigRes.Candidates.Count >= 1,
+            $"Both small ({smallRes.Candidates.Count}) and chunked large ({bigRes.Candidates.Count}) zones must detect the target");
+        var distM = GeoMath.HaversineDistanceM(
+            smallRes.Candidates[0].Lat, smallRes.Candidates[0].Lon,
+            bigRes.Candidates[0].Lat, bigRes.Candidates[0].Lon);
+        AssertTrue(distM < 15.0, $"Chunked detection must localize same ruin as small scan (dist={distM:0.0} m)");
+    }),
 };
 
 var passed = 0;

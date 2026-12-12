@@ -9,6 +9,7 @@ on:
       - '.github/workflows/build-apk.yml'
       - 'app/**'
       - 'settings.gradle.kts'
+      - 'PATCHNOTES.md'
   workflow_dispatch:
 
 permissions:
@@ -219,6 +220,14 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      - name: Upload Patch Notes Artifact
+        if: hashFiles('PATCHNOTES.md') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: urbex-t-patchnotes
+          path: PATCHNOTES.md
+          if-no-files-found: ignore
+
   verify-artifact:
     needs: build-apk
     runs-on: ubuntu-latest
@@ -280,15 +289,42 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
       - name: Download APK & native Windows EXE artifacts
         uses: actions/download-artifact@v8
         with:
           path: release-assets
 
-      - name: Publish combined APK + native Windows EXE to GitHub Releases (latest)
+      - name: Publish combined APK + native Windows EXE + Patch Notes to GitHub Releases (latest)
         run: |
           APK_FILE="release-assets/urbex-t-release-apk/${{ needs.build-apk.outputs.apk_filename }}"
           EXE_FILE="release-assets/urbex-t-windows-exe/${{ needs.build-exe.outputs.exe_filename }}"
+          PATCHNOTES_SRC=""
+          if [ -f "release-assets/urbex-t-patchnotes/PATCHNOTES.md" ]; then
+            PATCHNOTES_SRC="release-assets/urbex-t-patchnotes/PATCHNOTES.md"
+          elif [ -f "PATCHNOTES.md" ]; then
+            PATCHNOTES_SRC="PATCHNOTES.md"
+          fi
+
+          {
+            echo "## Сборка Urbex-T v${{ needs.build-apk.outputs.version_name }}"
+            echo "- **Коммит:** \`${GITHUB_SHA}\`"
+            echo "- **Android APK:** \`${{ needs.build-apk.outputs.apk_filename }}\` (\`${{ needs.build-apk.outputs.apk_bytes }}\` байт, SHA-256: \`${{ needs.build-apk.outputs.apk_sha256 }}\`)"
+            echo "- **Windows x64 EXE:** \`${{ needs.build-exe.outputs.exe_filename }}\` (\`${{ needs.build-exe.outputs.exe_bytes }}\` байт, SHA-256: \`${{ needs.build-exe.outputs.exe_sha256 }}\`)"
+            echo ""
+            if [ -n "$PATCHNOTES_SRC" ]; then
+              cat "$PATCHNOTES_SRC"
+            fi
+          } > release-notes.md
+
+          RELEASE_FILES=("$APK_FILE" "$EXE_FILE")
+          PATCHNOTES_ASSET_NAME="Urbex-T-v${{ needs.build-apk.outputs.version_name }}-PATCHNOTES.md"
+          if [ -n "$PATCHNOTES_SRC" ]; then
+            cp "$PATCHNOTES_SRC" "$PATCHNOTES_ASSET_NAME"
+            RELEASE_FILES+=("$PATCHNOTES_ASSET_NAME")
+          fi
 
           gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || true
           git push origin --delete latest || true
@@ -297,8 +333,8 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Urbex-T v${{ needs.build-apk.outputs.version_name }} (Android APK + Native Windows EXE)" \
-            --notes "Автосборка v${{ needs.build-apk.outputs.version_name }} (коммит ${GITHUB_SHA}): Android APK (${{ needs.build-apk.outputs.apk_filename }}) и нативная программа для Windows (.NET 8 WPF, ${EXE_FILE##*/})." \
-            "$APK_FILE" "$EXE_FILE"
+            --notes-file release-notes.md \
+            "${RELEASE_FILES[@]}"
 
           mkdir -p /tmp/release-verify
           gh release download latest --repo "$GITHUB_REPOSITORY" --dir /tmp/release-verify
@@ -317,9 +353,18 @@ jobs:
 
           check_sha "${{ needs.build-apk.outputs.apk_filename }}" "${{ needs.build-apk.outputs.apk_sha256 }}"
           check_sha "${{ needs.build-exe.outputs.exe_filename }}" "${{ needs.build-exe.outputs.exe_sha256 }}"
+          if [ -n "$PATCHNOTES_SRC" ]; then
+            PATCHNOTES_SHA256=$(sha256sum "$PATCHNOTES_ASSET_NAME" | awk '{print $1}')
+            check_sha "$PATCHNOTES_ASSET_NAME" "$PATCHNOTES_SHA256"
+          fi
 
           {
             echo "### GitHub Releases (прямые ссылки)"
             echo "- Android APK: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-apk.outputs.apk_filename }}"
             echo "- Windows Native EXE: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${{ needs.build-exe.outputs.exe_filename }}"
+            if [ -n "$PATCHNOTES_SRC" ]; then
+              echo "- Patch Notes: https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${PATCHNOTES_ASSET_NAME}"
+            fi
+            echo ""
+            cat release-notes.md
           } >> "$GITHUB_STEP_SUMMARY"

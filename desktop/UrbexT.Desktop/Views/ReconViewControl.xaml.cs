@@ -234,8 +234,10 @@ public partial class ReconViewControl : UserControl
     private double _previewPanStartX;
     private double _previewPanStartY;
     private readonly ObservableCollection<ScanStageItem> _scanStages = new();
-    private readonly DispatcherTimer _stagesCollapseTimer;
-    private bool _isStagesDrawerOpen;
+    private readonly DispatcherTimer _resultsCollapseTimer;
+    private bool _isResultsDrawerOpen;
+    private bool _isResultsPinned;
+    private bool _suppressResultsHoverUntilLeave;
     private bool _hasCompletedStageRun;
     private bool _isScanMenuCollapsed;
     private volatile bool _cachedOnnxLoaded;
@@ -248,13 +250,13 @@ public partial class ReconViewControl : UserControl
         InitializeComponent();
 
         ScanStagesItemsControl.ItemsSource = _scanStages;
-        _stagesCollapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(95) };
-        _stagesCollapseTimer.Tick += (_, _) =>
+        _resultsCollapseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
+        _resultsCollapseTimer.Tick += (_, _) =>
         {
-            _stagesCollapseTimer.Stop();
-            if (!BottomScanStatusBar.IsMouseOver && !ScanStagesDrawer.IsMouseOver)
+            _resultsCollapseTimer.Stop();
+            if (!_isResultsPinned && !BottomScanStatusBar.IsMouseOver && !BottomResultsDrawer.IsMouseOver)
             {
-                SetStagesDrawerExpanded(false);
+                SetResultsDrawerExpanded(false);
             }
         };
 
@@ -275,12 +277,17 @@ public partial class ReconViewControl : UserControl
         ReconCanvas.CursorMoved += (lat, lon) => UpdateHudCoords(lat, lon);
         ReconCanvas.CandidateClicked += OnCanvasCandidateClicked;
 
+        if (ZoneSizeSlider is not null)
+        {
+            ZoneSizeSlider.Value = SatelliteAnalyzer.GridSizeToSliderPos(_options.GridTilesSize);
+        }
         _isInitializing = false;
         UpdateGridAndZoomPills();
         UpdateAutoHeatmapCutoffUi();
         SyncLayerToggleUi();
         UpdateHud();
         UpdateBottomIdleStatus();
+        UpdateResultsChrome(0);
         ResetStagesPreviewIfIdle();
         Dispatcher.BeginInvoke(DispatcherPriority.Background, StartBackgroundStatusProbe);
     }
@@ -468,13 +475,13 @@ public partial class ReconViewControl : UserControl
     private void UpdateHud()
     {
         UpdateHudCoords(ReconCanvas.CursorLat, ReconCanvas.CursorLon);
-        var bounds = ReconCanvas.GetOverviewScanBounds();
+        var bounds = ReconCanvas.GetCurrentScanBounds();
+        var cols = bounds.maxTx - bounds.minTx + 1;
         var covW = GeoMath.HaversineDistanceM(ReconCanvas.CenterLat, bounds.lonMin, ReconCanvas.CenterLat, bounds.lonMax);
         var kmStr = covW >= 1000 ? $"{covW / 1000.0:0.#} км" : $"{Math.Round(covW)} м";
-        var modeTag = SatelliteAnalyzer.IsMacroSectorGrid(_options.GridTilesSize)
-            ? $"Макро ~{kmStr} · Z18 цели"
-            : $"Сектор {_options.GridTilesSize}×{_options.GridTilesSize} (~{kmStr}) · Z{_options.ScanZoom}";
-        HudSectorInfoText.Text = modeTag;
+        var chunksCount = SatelliteAnalyzer.BuildSubZoneChunks(bounds.minTx, bounds.minTy, cols, cols).Count;
+        var subTag = chunksCount > 1 ? $" · {chunksCount} зон" : "";
+        HudSectorInfoText.Text = $"Сектор {cols}×{cols} (~{kmStr}) · Z{_options.ScanZoom}{subTag}";
         if (!_isScanning)
         {
             UpdateCacheCounter(force: false);
@@ -507,27 +514,48 @@ public partial class ReconViewControl : UserControl
         var ovH = ov.maxTy - ov.minTy + 1;
         var totalEstimate = ovW * ovH;
         var nowMs = Environment.TickCount64;
-        if (!force && totalEstimate > 225 && (nowMs - _lastCacheCheckTicksMs) < 400)
+        if (!force && totalEstimate > 225 && (nowMs - _lastCacheCheckTicksMs) < 350)
         {
             return;
         }
         _lastCacheCheckTicksMs = nowMs;
 
-        int cached = 0, total = 0;
-        for (var ty = ov.minTy; ty <= ov.maxTy; ty++)
+        int estCached;
+        bool isSampled = totalEstimate > 625;
+        if (!isSampled)
         {
-            for (var tx = ov.minTx; tx <= ov.maxTx; tx++)
+            int cached = 0;
+            for (var ty = ov.minTy; ty <= ov.maxTy; ty++)
             {
-                total++;
-                if (_tiles.IsTileCached(ov.overviewZoom, tx, ty)) cached++;
+                for (var tx = ov.minTx; tx <= ov.maxTx; tx++)
+                {
+                    if (_tiles.IsTileCached(ov.overviewZoom, tx, ty)) cached++;
+                }
             }
+            estCached = cached;
         }
-        var cacheBrush = cached == total ? GreenTextBrush : AmberTextBrush;
-        HudCacheStatusText.Text = $"Кэш: {cached}/{total}";
+        else
+        {
+            var step = Math.Max(2, (int)Math.Ceiling(Math.Max(ovW, ovH) / 20.0));
+            int sampled = 0, sampledCached = 0;
+            for (var ty = ov.minTy; ty <= ov.maxTy; ty += step)
+            {
+                for (var tx = ov.minTx; tx <= ov.maxTx; tx += step)
+                {
+                    sampled++;
+                    if (_tiles.IsTileCached(ov.overviewZoom, tx, ty)) sampledCached++;
+                }
+            }
+            estCached = sampled > 0 ? (int)Math.Round((double)sampledCached / sampled * totalEstimate) : 0;
+        }
+
+        var prefix = isSampled && estCached > 0 && estCached < totalEstimate ? "~" : "";
+        var cacheBrush = estCached >= totalEstimate ? GreenTextBrush : AmberTextBrush;
+        HudCacheStatusText.Text = $"Кэш: {prefix}{estCached}/{totalEstimate}";
         HudCacheStatusText.Foreground = cacheBrush;
         if (BottomCacheMetricText is not null)
         {
-            BottomCacheMetricText.Text = $"Кэш ИСЗ: {cached}/{total}";
+            BottomCacheMetricText.Text = $"Кэш ИСЗ: {prefix}{estCached}/{totalEstimate}";
             BottomCacheMetricText.Foreground = cacheBrush;
         }
     }
@@ -537,49 +565,39 @@ public partial class ReconViewControl : UserControl
         var activeStyle = (Style)FindResource("FilterPillActiveButton");
         var normalStyle = (Style)FindResource("FilterPillButton");
 
-        Grid9Btn.Style = _options.GridTilesSize == 9 ? activeStyle : normalStyle;
-        Grid15Btn.Style = _options.GridTilesSize == 15 ? activeStyle : normalStyle;
-        Grid25Btn.Style = _options.GridTilesSize == 25 ? activeStyle : normalStyle;
-        Grid64Btn.Style = _options.GridTilesSize == 64 ? activeStyle : normalStyle;
-        Grid128Btn.Style = _options.GridTilesSize == 128 ? activeStyle : normalStyle;
-        Grid192Btn.Style = _options.GridTilesSize == 192 ? activeStyle : normalStyle;
-        Grid256Btn.Style = _options.GridTilesSize == 256 ? activeStyle : normalStyle;
-
         Zoom16Btn.Style = _options.ScanZoom == 16 ? activeStyle : normalStyle;
         Zoom17Btn.Style = _options.ScanZoom == 17 ? activeStyle : normalStyle;
         Zoom18Btn.Style = _options.ScanZoom == 18 ? activeStyle : normalStyle;
 
+        var effSide = SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(_options.GridTilesSize, _options.ScanZoom);
+        var chunksCount = SatelliteAnalyzer.BuildSubZoneChunks(0, 0, effSide, effSide).Count;
+        var bounds = ReconCanvas.GetCurrentScanBounds();
+        var covW = GeoMath.HaversineDistanceM(ReconCanvas.CenterLat, bounds.lonMin, ReconCanvas.CenterLat, bounds.lonMax);
+        var kmStr = covW >= 1000 ? $"~{covW / 1000.0:0.#} км" : $"~{Math.Round(covW)} м";
+
         if (GridTilesHintText is not null)
         {
-            if (SatelliteAnalyzer.IsMacroSectorGrid(_options.GridTilesSize))
-            {
-                var (_, macroSide) = SatelliteAnalyzer.GetMacroOverviewConfig(_options.GridTilesSize);
-                var kmApprox = _options.GridTilesSize switch
-                {
-                    64 => "~5.5×5.5 км",
-                    128 => "~11×11 км",
-                    192 => "~16.5×16.5 км",
-                    _ => "~22×22 км",
-                };
-                GridTilesHintText.Text = $"{kmApprox} · {macroSide * macroSide} обзор + Z18";
-                GridTilesHintText.Foreground = AmberTextBrush;
-            }
-            else
-            {
-                var tileCount = _options.GridTilesSize * _options.GridTilesSize;
-                GridTilesHintText.Text = $"{tileCount} тайл. Z{_options.ScanZoom}";
-                GridTilesHintText.Foreground = tileCount > 225 ? AmberTextBrush : GreenTextBrush;
-            }
+            GridTilesHintText.Text = chunksCount > 1
+                ? $"{effSide}×{effSide} ({kmStr}) · {chunksCount} мал. зон"
+                : $"{effSide}×{effSide} ({kmStr}) · {effSide * effSide} тайл.";
+            GridTilesHintText.Foreground = chunksCount > 4 ? AmberTextBrush : GreenTextBrush;
+        }
+
+        if (ZoneSubzonesHintText is not null)
+        {
+            ZoneSubzonesHintText.Text = chunksCount <= 1
+                ? "Прямая малая зона"
+                : $"Разбиение: {chunksCount}×10×10 (Z{_options.ScanZoom})";
+            ZoneSubzonesHintText.Foreground = chunksCount > 1 ? GreenTextBrush : MutedTextBrush;
         }
 
         if (ZoomGsdHintText is not null)
         {
-            var isMacro = SatelliteAnalyzer.IsMacroSectorGrid(_options.GridTilesSize);
             ZoomGsdHintText.Text = _options.ScanZoom switch
             {
-                18 => isMacro ? "~0.6 м/пикс · Z18 проверка всех целей" : "~0.6 м/пикс · макс. качество (авто Z17)",
-                17 => isMacro ? "~1.2 м/пикс · Z17/Z18 проверка целей" : "~1.2 м/пикс · высокая детальность",
-                _ => isMacro ? "~0.6 м/пикс · Z18 дозагрузка по целям" : "~2.4 м/пикс · обзорный режим",
+                18 => "~0.6 м/пикс · макс. точность",
+                17 => "~1.2 м/пикс · высокая детальность",
+                _ => "~2.4 м/пикс · ускоренный обзор",
             };
             ZoomGsdHintText.Foreground = _options.ScanZoom >= 18 ? GreenTextBrush : MutedTextBrush;
         }
@@ -590,16 +608,11 @@ public partial class ReconViewControl : UserControl
     private void UpdateScanMenuSummary()
     {
         if (ScanMenuSummaryText is null) return;
-        var gridLabel = SatelliteAnalyzer.IsMacroSectorGrid(_options.GridTilesSize)
-            ? _options.GridTilesSize switch
-            {
-                64 => "5.5 км",
-                128 => "11 км",
-                192 => "16.5 км",
-                _ => "22 км",
-            }
-            : $"{_options.GridTilesSize}×{_options.GridTilesSize}";
-        ScanMenuSummaryText.Text = $"Z{_options.ScanZoom} · {gridLabel} · {_options.MinConfidence}%";
+        var effSide = SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(_options.GridTilesSize, _options.ScanZoom);
+        var bounds = ReconCanvas.GetCurrentScanBounds();
+        var covW = GeoMath.HaversineDistanceM(ReconCanvas.CenterLat, bounds.lonMin, ReconCanvas.CenterLat, bounds.lonMax);
+        var kmShort = covW >= 1000 ? $"{covW / 1000.0:0.#} км" : $"{Math.Round(covW)} м";
+        ScanMenuSummaryText.Text = $"Z{_options.ScanZoom} · {effSide}×{effSide} ({kmShort}) · {_options.MinConfidence}%";
     }
 
     private void OnToggleScanMenuClick(object sender, RoutedEventArgs e)
@@ -631,19 +644,20 @@ public partial class ReconViewControl : UserControl
             return;
         }
 
-        var bounds = ReconCanvas.GetOverviewScanBounds();
+        var bounds = ReconCanvas.GetCurrentScanBounds();
+        var effSide = bounds.maxTx - bounds.minTx + 1;
+        var chunksCount = SatelliteAnalyzer.BuildSubZoneChunks(bounds.minTx, bounds.minTy, effSide, effSide).Count;
         var covW = GeoMath.HaversineDistanceM(ReconCanvas.CenterLat, bounds.lonMin, ReconCanvas.CenterLat, bounds.lonMax);
         var covLabel = covW >= 1000 ? $"{covW / 1000.0:0.#}×{covW / 1000.0:0.#} км" : $"{Math.Round(covW)}×{Math.Round(covW)} м";
+        var qualityLabel = _options.ScanZoom >= 18 ? "Z18 (макс. качество)" : $"Z{_options.ScanZoom}";
 
-        if (SatelliteAnalyzer.IsMacroSectorGrid(_options.GridTilesSize))
+        if (chunksCount > 1)
         {
-            BottomStatusText.Text = $"Готов · Макро-сектор {covLabel} · Обзор Z15 + проверка целей в Z18";
+            BottomStatusText.Text = $"Готов · Сектор {covLabel} ({effSide}×{effSide}) · разбит на {chunksCount} мал. зон 10×10 · {qualityLabel}";
         }
         else
         {
-            var tileTotal = _options.GridTilesSize * _options.GridTilesSize;
-            var qualityLabel = _options.ScanZoom >= 18 ? "Z18 (макс. качество)" : $"Z{_options.ScanZoom}";
-            BottomStatusText.Text = $"Готов · Сектор {covLabel} ({tileTotal} тайл.) · {qualityLabel}";
+            BottomStatusText.Text = $"Готов · Малая зона {covLabel} ({effSide * effSide} тайл.) · {qualityLabel}";
         }
         BottomStatusDot.Background = GreenTextBrush;
     }
@@ -732,37 +746,35 @@ public partial class ReconViewControl : UserControl
         ResetStagesPreviewIfIdle();
     }
 
-    private void OnGridSizeClick(object sender, RoutedEventArgs e)
+    private void OnZoneSizeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out var size))
+        if (_isInitializing) return;
+        var nextSize = SatelliteAnalyzer.SliderPosToGridSize(e.NewValue);
+        if (_options.GridTilesSize == nextSize) return;
+
+        _options.GridTilesSize = nextSize;
+        _lastScanStatusMessage = null;
+        UpdateGridAndZoomPills();
+        UpdateOverlay();
+
+        // Zoom out gently if expanding zone so the active sector frame fits cleanly inside the viewport
+        var desiredMaxZoom = nextSize switch
         {
-            _options.GridTilesSize = size;
-            _lastScanStatusMessage = null;
-            UpdateGridAndZoomPills();
-            UpdateOverlay();
-
-            // Adjust map zoom smoothly so massive 5-22 km sector frames fit comfortably inside viewport
-            var desiredMaxZoom = size switch
-            {
-                >= 192 => 10,
-                >= 128 => 11,
-                >= 64 => 12,
-                >= 25 => 13,
-                _ => 15,
-            };
-            if (size >= 64 && ReconCanvas.ZoomLevel > desiredMaxZoom)
-            {
-                ReconCanvas.SetCamera(ReconCanvas.CenterLat, ReconCanvas.CenterLon, desiredMaxZoom);
-            }
-            else if (size <= 15 && ReconCanvas.ZoomLevel < 12)
-            {
-                ReconCanvas.SetCamera(ReconCanvas.CenterLat, ReconCanvas.CenterLon, 14);
-            }
-
-            UpdateHud();
-            UpdateBottomIdleStatus();
-            ResetStagesPreviewIfIdle();
+            >= 192 => 10,
+            >= 128 => 11,
+            >= 64 => 12,
+            >= 28 => 13,
+            >= 16 => 14,
+            _ => 15,
+        };
+        if (ReconCanvas.ZoomLevel > desiredMaxZoom && nextSize >= 18)
+        {
+            ReconCanvas.SetCamera(ReconCanvas.CenterLat, ReconCanvas.CenterLon, desiredMaxZoom);
         }
+
+        UpdateHud();
+        UpdateBottomIdleStatus();
+        ResetStagesPreviewIfIdle();
     }
 
     private void OnScanZoomClick(object sender, RoutedEventArgs e)
@@ -1104,662 +1116,450 @@ public partial class ReconViewControl : UserControl
             var verifyDual = _options.VerifyWithSecondarySource;
             var knownSnapshot = _knownObjects.ToList();
             var parentCache = new ConcurrentDictionary<(int z, int ptx, int pty), Task<byte[]?>>();
-
-            var isMacro = SatelliteAnalyzer.IsMacroSectorGrid(gridSize);
             var hasOnnx = SafeIsOnnxLoaded();
             _cachedOnnxLoaded = hasOnnx;
             var useOsm = OsmCheckSwitch.IsChecked;
+
+            // Lock exact scan region immediately and split into overlapping native-resolution small sub-zones
+            var bounds = ReconCanvas.GetCurrentScanBounds();
+            ReconCanvas.LockScanBounds(bounds.latMin, bounds.latMax, bounds.lonMin, bounds.lonMax);
+            var cols = bounds.maxTx - bounds.minTx + 1;
+            var rows = bounds.maxTy - bounds.minTy + 1;
+            var totalTiles = cols * rows;
+            var subChunks = SatelliteAnalyzer.BuildSubZoneChunks(bounds.minTx, bounds.minTy, cols, rows);
+            var effGridSize = Math.Max(cols, rows);
+            var isMultiSubZone = subChunks.Count > 1;
+
             BeginStagePipeline(
-                isMacro ? "macro" : "direct",
+                isMultiSubZone ? "subzones" : "direct",
                 zoom,
-                gridSize,
+                effGridSize,
                 verifyDual,
                 useOsm,
-                hasOnnx);
+                hasOnnx,
+                subChunks.Count);
 
-            if (!isMacro)
-            {
-                // PATH A: Direct Z18 (or selected zoom) chunked full-sector analysis
-                SetStageActive("prepare", $"Сетка {gridSize}×{gridSize} · Z{zoom}");
-                var bounds = ReconCanvas.GetCurrentScanBounds();
-                ReconCanvas.LockScanBounds(bounds.latMin, bounds.latMax, bounds.lonMin, bounds.lonMax);
-                var cols = bounds.maxTx - bounds.minTx + 1;
-                var rows = bounds.maxTy - bounds.minTy + 1;
-                var coords = new List<(int tx, int ty)>(cols * rows);
-                for (var ty = bounds.minTy; ty <= bounds.maxTy; ty++)
-                {
-                    for (var tx = bounds.minTx; tx <= bounds.maxTx; tx++)
-                    {
-                        coords.Add((tx, ty));
-                    }
-                }
+            SetStageActive("prepare", $"{cols}×{rows} тайл. Z{zoom} → {subChunks.Count} мал. зон");
+            var swTotal = System.Diagnostics.Stopwatch.StartNew();
 
-                var totalTiles = coords.Count;
-                SetStageDone("prepare", $"{cols}×{rows} ({totalTiles} тайл.)");
-                SetStageActive("tiles", $"0/{totalTiles} тайл. Z{zoom}");
-
-                var liveTileStates = new byte[cols * rows];
-                ReconCanvas.UpdateLiveScanProgress(
-                    "tiles",
-                    preferFresh ? $"ЗАГРУЗКА ИСЗ (0/{totalTiles})" : $"ЧТЕНИЕ ТАЙЛОВ (0/{totalTiles})",
-                    0.05, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates);
-
-                var tileMap = new ConcurrentDictionary<(int tx, int ty), byte[]>();
-                var upscaledMap = new ConcurrentDictionary<(int tx, int ty), bool>();
-                var done = 0;
-                var fallbackCount = 0;
-                var refreshedNetCount = 0;
-                var allowUiCache = totalTiles <= 225;
-
-                await Parallel.ForEachAsync(
-                    coords,
-                    new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct },
-                    async (coord, token) =>
-                    {
-                        var tileIdx = (coord.ty - bounds.minTy) * cols + (coord.tx - bounds.minTx);
-                        if ((uint)tileIdx < (uint)liveTileStates.Length) liveTileStates[tileIdx] = 1;
-
-                        var resTile = await FetchTileBgraWithFallbackAsync(
-                            zoom, coord.tx, coord.ty, parentCache, preferFresh, populateUiCache: allowUiCache, token)
-                            .ConfigureAwait(false);
-                        if (resTile.Bgra is not null)
-                        {
-                            tileMap[coord] = resTile.Bgra;
-                            if (resTile.UsedFallback) upscaledMap[coord] = true;
-                            if (resTile.FromNetworkFresh) Interlocked.Increment(ref refreshedNetCount);
-                            if (resTile.UsedFallback) Interlocked.Increment(ref fallbackCount);
-                            if ((uint)tileIdx < (uint)liveTileStates.Length) liveTileStates[tileIdx] = 2;
-                        }
-                        else if ((uint)tileIdx < (uint)liveTileStates.Length)
-                        {
-                            liveTileStates[tileIdx] = 0;
-                        }
-
-                        var finished = Interlocked.Increment(ref done);
-                        if (finished == totalTiles || finished == 1 || finished % 4 == 0)
-                        {
-                            var progress = 0.05 + 0.60 * ((double)finished / Math.Max(1, totalTiles));
-                            _ = Dispatcher.BeginInvoke(() =>
-                            {
-                                if (!ct.IsCancellationRequested && _isScanning && Volatile.Read(ref _activeScanSeq) == scanSeq)
-                                {
-                                    var actionVerb = preferFresh ? "ЗАГРУЗКА ИСЗ" : "ТАЙЛЫ ИСЗ";
-                                    SetScanningUi(true, $"{(preferFresh ? "Актуальные ИСЗ" : "Тайлы ИСЗ")} Z{zoom} ({finished}/{totalTiles})...", progress);
-                                    UpdateStageDetail("tiles", $"{finished}/{totalTiles} тайл. Z{zoom}");
-                                    ReconCanvas.UpdateLiveScanProgress(
-                                        "tiles",
-                                        $"{actionVerb} {finished}/{totalTiles}",
-                                        progress, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates);
-                                }
-                            });
-                        }
-                    });
-                ct.ThrowIfCancellationRequested();
-
-                if (tileMap.IsEmpty)
-                {
-                    const string errMsg = "Ошибка: не удалось загрузить тайлы спутника (проверьте сеть или кэш).";
-                    SetStageError("tiles", "Тайлы не загружены");
-                    SummaryText.Text = errMsg;
-                    UpdateBottomIdleStatus(errMsg, Color.FromRgb(0xDC, 0x68, 0x60));
-                    return;
-                }
-
-                var tileSummary = fallbackCount > 0
-                    ? $"{tileMap.Count}/{totalTiles} тайл. (апскейл {fallbackCount})"
-                    : $"{tileMap.Count}/{totalTiles} тайл. Z{zoom}";
-                SetStageDone("tiles", tileSummary);
-
-                SetStageActive("cv", hasOnnx ? $"Ячейки + Stage2 ONNX ({tileMap.Count} тайл.)" : $"Калибровка + CV ({tileMap.Count} тайл.)");
-                SetScanningUi(true, $"CV-анализ сектора Z{zoom} ({tileMap.Count} тайл.)...", 0.68);
-                ReconCanvas.UpdateLiveScanProgress(
-                    "analyze", "АНАЛИЗ CV", 0.68, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates);
-                var scanOptions = new ReconScanOptions
-                {
-                    Profile = _options.Profile,
-                    SatelliteSource = _options.SatelliteSource,
-                    PreferFreshImagery = preferFresh,
-                    VerifyWithSecondarySource = verifyDual,
-                    ScanZoom = zoom,
-                    GridTilesSize = gridSize,
-                    MinConfidence = _options.MinConfidence,
-                    ExcludeKnownObjects = _options.ExcludeKnownObjects,
-                    KnownExclusionRadiusM = _options.KnownExclusionRadiusM,
-                };
-
-                var (result, directPrebuiltCrops) = await Task.Run(() =>
-                {
-                    var scanRes = SatelliteAnalyzer.AnalyzeLargeTileGrid(
-                        tileMap, bounds.minTx, bounds.minTy, cols, rows, zoom, scanOptions, knownSnapshot,
-                        maxCandidates: 65, upscaledTileFlags: upscaledMap,
-                        onChunkProgress: (cMinTx, cMinTy, cCols, cRows, chunkIdx, totalChunks) =>
-                        {
-                            var cvProg = 0.67 + 0.16 * ((double)chunkIdx / Math.Max(1, totalChunks));
-                            for (var ry = cMinTy - bounds.minTy; ry < cMinTy - bounds.minTy + cRows; ry++)
-                            {
-                                for (var rx = cMinTx - bounds.minTx; rx < cMinTx - bounds.minTx + cCols; rx++)
-                                {
-                                    if (rx >= 0 && rx < cols && ry >= 0 && ry < rows)
-                                    {
-                                        var idx = ry * cols + rx;
-                                        if (liveTileStates[idx] == 2) liveTileStates[idx] = 3;
-                                    }
-                                }
-                            }
-                            _ = Dispatcher.BeginInvoke(() =>
-                            {
-                                if (!ct.IsCancellationRequested && _isScanning && Volatile.Read(ref _activeScanSeq) == scanSeq)
-                                {
-                                    SetScanningUi(true, $"CV-анализ зоны {chunkIdx}/{totalChunks} (Z{zoom})...", cvProg);
-                                    UpdateStageDetail("cv", $"Зона {chunkIdx}/{totalChunks} ({cCols}×{cRows})");
-                                    ReconCanvas.UpdateLiveScanProgress(
-                                        "analyze",
-                                        $"АНАЛИЗ CV · {chunkIdx}/{totalChunks}",
-                                        cvProg, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates,
-                                        cMinTx, cMinTy, cCols, cRows);
-                                }
-                            });
-                        });
-                    Array.Fill(liveTileStates, (byte)3);
-                    var built = new Dictionary<string, ReconImageService.CandidateCropBundle>(scanRes.Candidates.Count);
-                    foreach (var cand in scanRes.Candidates)
-                    {
-                        var crop = SatelliteAnalyzer.ExtractTilePatchCrop(
-                            tileMap, bounds.minTx, bounds.minTy, cols, rows,
-                            cand.CropX, cand.CropY, cand.CropW, cand.CropH);
-                        if (crop is not null)
-                        {
-                            var bundle = BuildAndScoreCandidateCrop(
-                                cand, crop.Value.Bgra, crop.Value.Width, crop.Value.Height,
-                                0, 0, crop.Value.Width, crop.Value.Height);
-                            if (bundle is not null) built[cand.Id] = bundle;
-                        }
-                    }
-                    scanRes.Candidates = scanRes.Candidates
-                        .OrderByDescending(c => c.ConfidencePercent)
-                        .ThenByDescending(c => c.EstimatedAreaM2)
-                        .ToList();
-                    for (var i = 0; i < scanRes.Candidates.Count; i++) scanRes.Candidates[i].Index = i + 1;
-                    return (scanRes, built);
-                }, ct);
-
-                var snowInfo = result.IsWinterScene ? $" · снег {Math.Round(result.SnowCoverageFrac * 100)}%" : "";
-                var onxInfo = hasOnnx ? " · ONNX" : "";
-                SetStageDone("cv", $"{result.Candidates.Count} целей{onxInfo}{snowInfo}");
-
-                // Release large raw BGRA buffers immediately before secondary/temporal verification
-                tileMap.Clear();
-                upscaledMap.Clear();
-                parentCache.Clear();
-                if (totalTiles > 225)
-                {
-                    GC.Collect(1, GCCollectionMode.Optimized);
-                }
-
-                string? waybackDate = null;
-                if (verifyDual && result.Candidates.Count > 0)
-                {
-                    SetStageActive("temporal", $"Wayback ~5 лет + 2-ИСЗ ({result.Candidates.Count} целей)");
-                    SetScanningUi(true, "Сверка во времени (Esri Wayback) и 2-ИСЗ...", 0.85);
-                    ReconCanvas.UpdateLiveScanProgress(
-                        "verify", "СВЕРКА WAYBACK / 2-ИСЗ", 0.85, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates);
-                    (result.Candidates, waybackDate) = await RunTemporalAndSecondaryVerificationAsync(
-                        result.Candidates, _options.SatelliteSource, Math.Max(18, zoom), scanOptions, preferFresh, ct);
-                    SetStageDone("temporal", !string.IsNullOrEmpty(waybackDate)
-                        ? $"Wayback {waybackDate} · осталось {result.Candidates.Count}"
-                        : $"2-ИСЗ · осталось {result.Candidates.Count}");
-                }
-                else
-                {
-                    SetStageSkipped("temporal", verifyDual ? "Нет целей для сверки" : "Отключено в настройках");
-                }
-
-                if (useOsm && result.Candidates.Count > 0)
-                {
-                    SetStageActive("osm", $"Overpass API ({result.Candidates.Count} целей)");
-                    SetScanningUi(true, "Перекрёстная проверка OpenStreetMap...", 0.94);
-                    ReconCanvas.UpdateLiveScanProgress(
-                        "osm", "ПРОВЕРКА OSM", 0.94, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates);
-                    var osmHints = await SatelliteAnalyzer.QueryOverpassAsync(
-                        bounds.latMin, bounds.lonMin, bounds.latMax, bounds.lonMax, _http, ct);
-                    SatelliteAnalyzer.ApplyOsmCrossCheck(result.Candidates, osmHints);
-                    result.Candidates = result.Candidates
-                        .Where(c => c.OsmBoosted || c.ConfidencePercent >= _options.MinConfidence)
-                        .OrderByDescending(c => c.ConfidencePercent)
-                        .ToList();
-                    for (var i = 0; i < result.Candidates.Count; i++) result.Candidates[i].Index = i + 1;
-                    SetStageDone("osm", $"{osmHints.Count} объектов OSM · итог {result.Candidates.Count}");
-                }
-                else
-                {
-                    SetStageSkipped("osm", useOsm ? "Нет целей для OSM" : "Отключено в настройках");
-                }
-
-                SetStageActive("done", "Построение теплокарты и списка...");
-                ReconCanvas.UpdateLiveScanProgress(
-                    "done", "ФИНАЛИЗАЦИЯ", 1.0, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates);
-                RecordScannedZone(bounds.latMin, bounds.latMax, bounds.lonMin, bounds.lonMax, zoom, gridSize, result.Candidates.Count);
-                var freshTag = refreshedNetCount > 0 ? $" · свежих {refreshedNetCount}" : "";
-                var dualTag = verifyDual
-                    ? (!string.IsNullOrEmpty(waybackDate) ? $" · Wayback {waybackDate}" : " · 2-ИСЗ")
-                    : "";
-                var sourceText = fallbackCount > 0
-                    ? $"Сектор {gridSize}×{gridSize} · Z{zoom}{dualTag}{freshTag} (резерв Z{zoom - 1}: {fallbackCount})"
-                    : $"Сектор {gridSize}×{gridSize} · Z{zoom}{dualTag}{freshTag}";
-                ApplyScanResult(result, sourceText, directPrebuiltCrops);
-                SetStageDone("done", $"Готово: {result.Candidates.Count} целей · {result.ElapsedMs} мс");
-                return;
-            }
-
-            // PATH B: Macro Sector (5.5..22 km = 30..480 km2) -> Phase 1 Z15 sweep + Batched Phase 2 Native Z18 Lock
-            SetStageActive("prepare", $"Макро-сетка {gridSize} (обзор + Z18)");
-            var ov = ReconCanvas.GetOverviewScanBounds();
-            ReconCanvas.LockScanBounds(ov.latMin, ov.latMax, ov.lonMin, ov.lonMax);
-            var ovCols = ov.maxTx - ov.minTx + 1;
-            var ovRows = ov.maxTy - ov.minTy + 1;
-            var ovCoords = new List<(int tx, int ty)>(ovCols * ovRows);
-            for (var ty = ov.minTy; ty <= ov.maxTy; ty++)
-            {
-                for (var tx = ov.minTx; tx <= ov.maxTx; tx++)
-                {
-                    ovCoords.Add((tx, ty));
-                }
-            }
-
-            var ovTotal = ovCoords.Count;
-            SetStageDone("prepare", $"{ovCols}×{ovRows} ({ovTotal} обзор. Z{ov.overviewZoom})");
-            SetStageActive("overview", $"0/{ovTotal} тайл. Z{ov.overviewZoom}");
-            var ovTileStates = new byte[ovCols * ovRows];
-            ReconCanvas.UpdateLiveScanProgress(
-                "overview", $"ОБЗОР Z{ov.overviewZoom} (0/{ovTotal})", 0.05,
-                ov.overviewZoom, ov.minTx, ov.minTy, ovCols, ovRows, ovTileStates);
-
-            var ovTileMap = new ConcurrentDictionary<(int tx, int ty), byte[]>();
-            var ovDone = 0;
-            var ovFreshCount = 0;
-
-            await Parallel.ForEachAsync(
-                ovCoords,
-                new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct },
-                async (coord, token) =>
-                {
-                    var ovIdx = (coord.ty - ov.minTy) * ovCols + (coord.tx - ov.minTx);
-                    if ((uint)ovIdx < (uint)ovTileStates.Length) ovTileStates[ovIdx] = 1;
-
-                    var resTile = await FetchTileBgraWithFallbackAsync(
-                        ov.overviewZoom, coord.tx, coord.ty, parentCache, preferFresh, populateUiCache: false, token)
-                        .ConfigureAwait(false);
-                    if (resTile.Bgra is not null)
-                    {
-                        ovTileMap[coord] = resTile.Bgra;
-                        if (resTile.FromNetworkFresh) Interlocked.Increment(ref ovFreshCount);
-                        if ((uint)ovIdx < (uint)ovTileStates.Length) ovTileStates[ovIdx] = 2;
-                    }
-                    else if ((uint)ovIdx < (uint)ovTileStates.Length)
-                    {
-                        ovTileStates[ovIdx] = 0;
-                    }
-
-                    var finished = Interlocked.Increment(ref ovDone);
-                    if (finished == ovTotal || finished == 1 || finished % 6 == 0)
-                    {
-                        var progress = 0.05 + 0.35 * ((double)finished / Math.Max(1, ovTotal));
-                        _ = Dispatcher.BeginInvoke(() =>
-                        {
-                            if (!ct.IsCancellationRequested && _isScanning && Volatile.Read(ref _activeScanSeq) == scanSeq)
-                            {
-                                SetScanningUi(true, $"Фаза 1/2: обзор макро-зоны Z{ov.overviewZoom} ({finished}/{ovTotal})...", progress);
-                                UpdateStageDetail("overview", $"{finished}/{ovTotal} тайл. Z{ov.overviewZoom}");
-                                ReconCanvas.UpdateLiveScanProgress(
-                                    "overview", $"ОБЗОР Z{ov.overviewZoom} · {finished}/{ovTotal}", progress,
-                                    ov.overviewZoom, ov.minTx, ov.minTy, ovCols, ovRows, ovTileStates);
-                            }
-                        });
-                    }
-                });
-            ct.ThrowIfCancellationRequested();
-
-            if (ovTileMap.IsEmpty)
-            {
-                const string errMsg = "Ошибка: не удалось загрузить обзорные тайлы сектора.";
-                SetStageError("overview", "Обзорные тайлы не загружены");
-                SummaryText.Text = errMsg;
-                UpdateBottomIdleStatus(errMsg, Color.FromRgb(0xDC, 0x68, 0x60));
-                return;
-            }
-
-            var ovTileCount = ovTileMap.Count;
-            SetScanningUi(true, $"Фаза 1/2: поиск аномальных зон ({ovTileCount} обзор. тайл.)...", 0.42);
-            UpdateStageDetail("overview", $"Поиск ROI в {ovTileCount} обзор. тайлах...");
-            var broadOptions = new ReconScanOptions
-            {
-                Profile = _options.Profile,
-                SatelliteSource = _options.SatelliteSource,
-                PreferFreshImagery = preferFresh,
-                VerifyWithSecondarySource = false,
-                ScanZoom = ov.overviewZoom,
-                GridTilesSize = ovCols,
-                MinConfidence = Math.Max(28, _options.MinConfidence - 24),
-                ExcludeKnownObjects = _options.ExcludeKnownObjects,
-                KnownExclusionRadiusM = _options.KnownExclusionRadiusM,
-            };
-
-            var broadResult = await Task.Run(() =>
-                SatelliteAnalyzer.AnalyzeLargeTileGrid(
-                    ovTileMap, ov.minTx, ov.minTy, ovCols, ovRows, ov.overviewZoom, broadOptions, knownSnapshot, maxCandidates: 64,
-                    onChunkProgress: (cMinTx, cMinTy, cCols, cRows, chunkIdx, totalChunks) =>
-                    {
-                        var ovCvProg = 0.40 + 0.06 * ((double)chunkIdx / Math.Max(1, totalChunks));
-                        for (var ry = cMinTy - ov.minTy; ry < cMinTy - ov.minTy + cRows; ry++)
-                        {
-                            for (var rx = cMinTx - ov.minTx; rx < cMinTx - ov.minTx + cCols; rx++)
-                            {
-                                if (rx >= 0 && rx < ovCols && ry >= 0 && ry < ovRows)
-                                {
-                                    var idx = ry * ovCols + rx;
-                                    if (ovTileStates[idx] == 2) ovTileStates[idx] = 3;
-                                }
-                            }
-                        }
-                        _ = Dispatcher.BeginInvoke(() =>
-                        {
-                            if (!ct.IsCancellationRequested && _isScanning && Volatile.Read(ref _activeScanSeq) == scanSeq)
-                            {
-                                SetScanningUi(true, $"Фаза 1/2: анализ обзорной зоны {chunkIdx}/{totalChunks}...", ovCvProg);
-                                ReconCanvas.UpdateLiveScanProgress(
-                                    "overview_cv", $"ПОИСК ROI · {chunkIdx}/{totalChunks}", ovCvProg,
-                                    ov.overviewZoom, ov.minTx, ov.minTy, ovCols, ovRows, ovTileStates,
-                                    cMinTx, cMinTy, cCols, cRows);
-                            }
-                        });
-                    }), ct);
-
-            SetStageDone("overview", $"{broadResult.Candidates.Count} ROI-зон из {ovTileCount} тайл.");
-
-            // Free ~100-300 MB of overview BGRA tiles immediately before Phase 2 starts
-            ovTileMap.Clear();
-            parentCache.Clear();
-            GC.Collect(1, GCCollectionMode.Optimized);
-
-            // Phase 2: Target lock with native Z18 tiles in bounded ROI batches to prevent RAM exhaustion
-            var verifyZoom = Math.Max(18, zoom);
-            var roiWindows = broadResult.Candidates
-                .Select(roi => (Roi: roi, Win: SatelliteAnalyzer.GetTargetZ18Window(roi, padTiles: 1)))
-                .ToList();
-
-            if (roiWindows.Count > 0)
-            {
-                SetStageActive("z18lock", $"0/{roiWindows.Count} ROI-зон в Z{verifyZoom}");
-            }
-            else
-            {
-                SetStageSkipped("z18lock", "Обзорные зоны не найдены");
-            }
-
-            var strictOptions = new ReconScanOptions
+            var scanOptions = new ReconScanOptions
             {
                 Profile = _options.Profile,
                 SatelliteSource = _options.SatelliteSource,
                 PreferFreshImagery = preferFresh,
                 VerifyWithSecondarySource = verifyDual,
-                ScanZoom = verifyZoom,
-                GridTilesSize = 3,
+                ScanZoom = zoom,
+                GridTilesSize = effGridSize,
                 MinConfidence = _options.MinConfidence,
                 ExcludeKnownObjects = _options.ExcludeKnownObjects,
                 KnownExclusionRadiusM = _options.KnownExclusionRadiusM,
             };
 
-            var rawVerified = new List<ReconCandidate>();
-            var z18Heat = new List<ReconHeatCell>(SatelliteAnalyzer.MaxHeatmapCells);
-            var prebuiltVerifiedCrops = new Dictionary<string, ReconImageService.CandidateCropBundle>();
-            var seenZ18TileKeys = new HashSet<(int tx, int ty)>();
-            var z18FreshCount = 0;
-            var z18FallbackCount = 0;
-            var roiDoneCount = 0;
-            const int roiBatchSize = 18;
+            var liveTileStates = totalTiles <= 1600 ? new byte[totalTiles] : null;
+            var subZoneStates = subChunks.Count > 1 ? new byte[subChunks.Count] : null;
+            var slidingTiles = new Dictionary<(int tx, int ty), (byte[] Bgra, bool UsedFallback)>(256);
+            var uniqueTilesSeen = new HashSet<(int tx, int ty)>();
+            var fallbackTilesSeen = new HashSet<(int tx, int ty)>();
+            var freshTilesSeen = new HashSet<(int tx, int ty)>();
+            var seenHeatKeys = new HashSet<(int tx, int ty, int gx, int gy)>();
+            var allHeat = new List<ReconHeatCell>(Math.Min(12000, subChunks.Count * 180));
+            var rawCandidates = new List<ReconCandidate>();
+            var candidateCropPool = new Dictionary<string, ReconImageService.CandidateCropBundle>(StringComparer.Ordinal);
+            var maxCandidatesBudget = Math.Clamp(65 + subChunks.Count / 6, 65, 220);
+            var allowUiTileCache = totalTiles <= 225;
+            var maxCellScore = 0.0;
+            var snowSumWeighted = 0.0;
+            var snowWeightTotal = 0;
 
-            for (var bStart = 0; bStart < roiWindows.Count; bStart += roiBatchSize)
+            SetStageDone("prepare", isMultiSubZone
+                ? $"{cols}×{rows} Z{zoom} · {subChunks.Count} мал. зон (10×10)"
+                : $"{cols}×{rows} ({totalTiles} тайл.)");
+            SetStageActive(isMultiSubZone ? "subzones" : "tiles", isMultiSubZone
+                ? $"0/{subChunks.Count} зон · Z{zoom}"
+                : $"0/{totalTiles} тайл. Z{zoom}");
+
+            for (var cIdx = 0; cIdx < subChunks.Count; cIdx++)
             {
                 ct.ThrowIfCancellationRequested();
-                var batch = roiWindows.Skip(bStart).Take(roiBatchSize).ToList();
-                var batchCoords = new HashSet<(int tx, int ty)>();
-                foreach (var item in batch)
+                var ch = subChunks[cIdx];
+                if (subZoneStates is not null) subZoneStates[cIdx] = 1;
+
+                if (cIdx > 0 && ch.MinTileY != subChunks[cIdx - 1].MinTileY)
                 {
-                    for (var bty = item.Win.minTy; bty <= item.Win.maxTy; bty++)
+                    parentCache.Clear();
+                    if (seenHeatKeys.Count > 25_000)
                     {
-                        for (var btx = item.Win.minTx; btx <= item.Win.maxTx; btx++)
+                        seenHeatKeys.RemoveWhere(k => k.ty < ch.MinTileY);
+                    }
+                }
+
+                var missingCoords = new List<(int tx, int ty)>(ch.Cols * ch.Rows);
+                for (var ry = 0; ry < ch.Rows; ry++)
+                {
+                    var ty = ch.MinTileY + ry;
+                    for (var rx = 0; rx < ch.Cols; rx++)
+                    {
+                        var tx = ch.MinTileX + rx;
+                        var key = (tx, ty);
+                        if (!slidingTiles.ContainsKey(key))
                         {
-                            batchCoords.Add((btx, bty));
-                            seenZ18TileKeys.Add((btx, bty));
+                            missingCoords.Add(key);
+                            if (liveTileStates is not null)
+                            {
+                                var gIdx = (ty - bounds.minTy) * cols + (tx - bounds.minTx);
+                                if ((uint)gIdx < (uint)liveTileStates.Length && liveTileStates[gIdx] == 0)
+                                    liveTileStates[gIdx] = 1;
+                            }
                         }
                     }
                 }
 
-                var batchTileMap = new ConcurrentDictionary<(int tx, int ty), byte[]>();
-                var batchUpscaledMap = new ConcurrentDictionary<(int tx, int ty), bool>();
-                var batchTotal = batchCoords.Count;
-                var batchDone = 0;
-
-                var bWinMinTx = batch.Min(x => x.Win.minTx);
-                var bWinMinTy = batch.Min(x => x.Win.minTy);
-                var bWinMaxTx = batch.Max(x => x.Win.maxTx);
-                var bWinMaxTy = batch.Max(x => x.Win.maxTy);
-                await Parallel.ForEachAsync(
-                    batchCoords,
-                    new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct },
-                    async (coord, token) =>
-                    {
-                        var resTile = await FetchTileBgraWithFallbackAsync(
-                            verifyZoom, coord.tx, coord.ty, parentCache, preferFresh, populateUiCache: false, token)
-                            .ConfigureAwait(false);
-                        if (resTile.Bgra is not null)
-                        {
-                            batchTileMap[coord] = resTile.Bgra;
-                            if (resTile.UsedFallback) batchUpscaledMap[coord] = true;
-                            if (resTile.FromNetworkFresh) Interlocked.Increment(ref z18FreshCount);
-                            if (resTile.UsedFallback) Interlocked.Increment(ref z18FallbackCount);
-                        }
-                        var bFin = Interlocked.Increment(ref batchDone);
-                        if (bFin == batchTotal || bFin == 1 || bFin % 6 == 0)
-                        {
-                            var baseP = 0.46 + 0.34 * ((double)roiDoneCount / Math.Max(1, roiWindows.Count));
-                            var stepSpan = 0.34 * ((double)batch.Count / Math.Max(1, roiWindows.Count));
-                            var p = baseP + stepSpan * ((double)bFin / Math.Max(1, batchTotal)) * 0.85;
-                            _ = Dispatcher.BeginInvoke(() =>
-                            {
-                                if (!ct.IsCancellationRequested && _isScanning && Volatile.Read(ref _activeScanSeq) == scanSeq)
-                                {
-                                    SetScanningUi(true, $"Фаза 2/3: Z18 цели {roiDoneCount + 1}..{Math.Min(roiWindows.Count, roiDoneCount + batch.Count)} из {roiWindows.Count} ({bFin}/{batchTotal})...", p);
-                                    UpdateStageDetail("z18lock", $"Цели {roiDoneCount + 1}..{Math.Min(roiWindows.Count, roiDoneCount + batch.Count)}/{roiWindows.Count} ({bFin}/{batchTotal})");
-                                    ReconCanvas.UpdateLiveScanProgress(
-                                        "z18_dl", $"ДОЗАГРУЗКА Z{verifyZoom} ({bFin}/{batchTotal})", p,
-                                        verifyZoom, bWinMinTx, bWinMinTy, bWinMaxTx - bWinMinTx + 1, bWinMaxTy - bWinMinTy + 1, null,
-                                        coord.tx, coord.ty, 1, 1);
-                                }
-                            });
-                        }
-                    });
-                ct.ThrowIfCancellationRequested();
-
-                var batchData = await Task.Run(() =>
+                if (missingCoords.Count > 0)
                 {
-                    var bCands = new List<ReconCandidate>();
-                    var bHeat = new List<ReconHeatCell>();
-                    var bCrops = new Dictionary<string, ReconImageService.CandidateCropBundle>();
+                    var fetchedMap = new ConcurrentDictionary<(int tx, int ty), (byte[] Bgra, bool UsedFallback, bool IsFresh)>();
+                    var dlDone = 0;
+                    var dlTotal = missingCoords.Count;
 
-                    for (var rIdx = 0; rIdx < batch.Count; rIdx++)
-                    {
-                        var (_, win) = batch[rIdx];
-                        var wCols = win.maxTx - win.minTx + 1;
-                        var wRows = win.maxTy - win.minTy + 1;
-                        var rGlobalIdx = roiDoneCount + rIdx + 1;
-                        var rProg = 0.46 + 0.34 * ((double)rGlobalIdx / Math.Max(1, roiWindows.Count));
-                        _ = Dispatcher.BeginInvoke(() =>
+                    ReconCanvas.UpdateLiveScanProgress(
+                        isMultiSubZone ? "subzones" : "tiles",
+                        isMultiSubZone ? $"ЗОНА {cIdx + 1}/{subChunks.Count} · ИСЗ 0/{dlTotal}" : $"ЗАГРУЗКА ИСЗ (0/{dlTotal})",
+                        0.05 + 0.77 * ((double)cIdx / subChunks.Count),
+                        zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates,
+                        ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows, subChunks, subZoneStates);
+
+                    await Parallel.ForEachAsync(
+                        missingCoords,
+                        new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct },
+                        async (coord, token) =>
                         {
-                            if (!ct.IsCancellationRequested && _isScanning && Volatile.Read(ref _activeScanSeq) == scanSeq)
+                            var resTile = await FetchTileBgraWithFallbackAsync(
+                                zoom, coord.tx, coord.ty, parentCache, preferFresh, populateUiCache: allowUiTileCache, token)
+                                .ConfigureAwait(false);
+
+                            var gIdx = (coord.ty - bounds.minTy) * cols + (coord.tx - bounds.minTx);
+                            if (resTile.Bgra is not null)
                             {
-                                SetScanningUi(true, $"Фаза 2/3: CV-проверка цели {rGlobalIdx}/{roiWindows.Count} (Z{verifyZoom})...", rProg);
-                                ReconCanvas.UpdateLiveScanProgress(
-                                    "z18_cv", $"ЦЕЛЬ Z{verifyZoom} · {rGlobalIdx}/{roiWindows.Count}", rProg,
-                                    verifyZoom, win.minTx, win.minTy, wCols, wRows, null,
-                                    win.minTx, win.minTy, wCols, wRows);
+                                fetchedMap[coord] = (resTile.Bgra, resTile.UsedFallback, resTile.FromNetworkFresh);
+                                if (liveTileStates is not null && (uint)gIdx < (uint)liveTileStates.Length && liveTileStates[gIdx] < 2)
+                                    liveTileStates[gIdx] = 2;
+                            }
+                            else if (liveTileStates is not null && (uint)gIdx < (uint)liveTileStates.Length && liveTileStates[gIdx] == 1)
+                            {
+                                liveTileStates[gIdx] = 0;
+                            }
+
+                            var fin = Interlocked.Increment(ref dlDone);
+                            if (fin == dlTotal || fin == 1 || fin % 6 == 0)
+                            {
+                                var chunkBase = (double)cIdx / subChunks.Count;
+                                var dlFrac = ((double)fin / Math.Max(1, dlTotal)) * (0.65 / subChunks.Count);
+                                var prog = 0.05 + 0.77 * (chunkBase + dlFrac);
+                                _ = Dispatcher.BeginInvoke(() =>
+                                {
+                                    if (!ct.IsCancellationRequested && _isScanning && Volatile.Read(ref _activeScanSeq) == scanSeq)
+                                    {
+                                        var label = isMultiSubZone
+                                            ? $"Малая зона {cIdx + 1}/{subChunks.Count}: загрузка ИСЗ ({fin}/{dlTotal})..."
+                                            : $"{(preferFresh ? "Актуальные ИСЗ" : "Тайлы ИСЗ")} Z{zoom} ({fin}/{dlTotal})...";
+                                        SetScanningUi(true, label, prog);
+                                        if (isMultiSubZone)
+                                            UpdateStageDetail("subzones", $"Зона {cIdx + 1}/{subChunks.Count} · тайлы {fin}/{dlTotal}");
+                                        else
+                                            UpdateStageDetail("tiles", $"{fin}/{dlTotal} тайл. Z{zoom}");
+
+                                        ReconCanvas.UpdateLiveScanProgress(
+                                            isMultiSubZone ? "subzones" : "tiles",
+                                            isMultiSubZone ? $"ЗОНА {cIdx + 1}/{subChunks.Count} · {fin}/{dlTotal}" : $"ИСЗ {fin}/{dlTotal}",
+                                            prog, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates,
+                                            ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows, subChunks, subZoneStates);
+                                    }
+                                });
                             }
                         });
+                    ct.ThrowIfCancellationRequested();
 
-                        var patches = new List<ReconTilePatch>(wCols * wRows);
-                        var localDict = new Dictionary<(int tx, int ty), byte[]>(wCols * wRows);
+                    foreach (var kv in fetchedMap)
+                    {
+                        slidingTiles[kv.Key] = (kv.Value.Bgra, kv.Value.UsedFallback);
+                        uniqueTilesSeen.Add(kv.Key);
+                        if (kv.Value.UsedFallback) fallbackTilesSeen.Add(kv.Key);
+                        if (kv.Value.IsFresh) freshTilesSeen.Add(kv.Key);
+                    }
+                }
 
-                        for (var rty = win.minTy; rty <= win.maxTy; rty++)
+                var chunkPatches = new List<ReconTilePatch>(ch.Cols * ch.Rows);
+                var localDict = new Dictionary<(int tx, int ty), byte[]>(ch.Cols * ch.Rows);
+                for (var ry = 0; ry < ch.Rows; ry++)
+                {
+                    var ty = ch.MinTileY + ry;
+                    for (var rx = 0; rx < ch.Cols; rx++)
+                    {
+                        var tx = ch.MinTileX + rx;
+                        var key = (tx, ty);
+                        if (slidingTiles.TryGetValue(key, out var tData))
                         {
-                            for (var rtx = win.minTx; rtx <= win.maxTx; rtx++)
-                            {
-                                if (batchTileMap.TryGetValue((rtx, rty), out var bgra))
-                                {
-                                    var isUp = batchUpscaledMap.TryGetValue((rtx, rty), out var u) && u;
-                                    patches.Add(new ReconTilePatch(rtx, rty, 256, 256, bgra, isUp));
-                                    localDict[(rtx, rty)] = bgra;
-                                }
-                            }
+                            chunkPatches.Add(new ReconTilePatch(tx, ty, 256, 256, tData.Bgra, tData.UsedFallback));
+                            localDict[key] = tData.Bgra;
+                            uniqueTilesSeen.Add(key);
                         }
-                        if (patches.Count == 0) continue;
+                    }
+                }
 
-                        var localRes = SatelliteAnalyzer.AnalyzeTileMosaicRect(
-                            patches, win.minTx, win.minTy, wCols, wRows, verifyZoom, strictOptions, knownSnapshot);
+                if (chunkPatches.Count > 0)
+                {
+                    var cvProg = 0.05 + 0.77 * (((double)cIdx + 0.70) / subChunks.Count);
+                    if (!isMultiSubZone)
+                    {
+                        SetStageDone("tiles", fallbackTilesSeen.Count > 0
+                            ? $"{uniqueTilesSeen.Count}/{totalTiles} тайл. (апскейл {fallbackTilesSeen.Count})"
+                            : $"{uniqueTilesSeen.Count}/{totalTiles} тайл. Z{zoom}");
+                        SetStageActive("cv", hasOnnx ? $"Ячейки + Stage2 ONNX ({chunkPatches.Count} тайл.)" : $"Калибровка + CV ({chunkPatches.Count} тайл.)");
+                    }
+                    else
+                    {
+                        UpdateStageDetail("subzones", $"Зона {cIdx + 1}/{subChunks.Count} · CV ({rawCandidates.Count} целей)");
+                    }
 
-                        foreach (var hc in localRes.HeatmapCells)
-                        {
-                            if (hc.Score >= 0.42) bHeat.Add(hc);
-                        }
+                    SetScanningUi(true, isMultiSubZone
+                        ? $"Малая зона {cIdx + 1}/{subChunks.Count}: CV-анализ Z{zoom}..."
+                        : $"CV-анализ сектора Z{zoom}...", cvProg);
+                    ReconCanvas.UpdateLiveScanProgress(
+                        isMultiSubZone ? "subzones_cv" : "analyze",
+                        isMultiSubZone ? $"АНАЛИЗ {cIdx + 1}/{subChunks.Count}" : "АНАЛИЗ CV",
+                        cvProg, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates,
+                        ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows, subChunks, subZoneStates);
 
-                        foreach (var cand in localRes.Candidates)
+                    var chunkStep = await Task.Run(() =>
+                    {
+                        var chRes = SatelliteAnalyzer.AnalyzeTileMosaicRect(
+                            chunkPatches, ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows, zoom, scanOptions, knownSnapshot);
+                        var chCrops = new Dictionary<string, ReconImageService.CandidateCropBundle>(chRes.Candidates.Count);
+                        foreach (var cand in chRes.Candidates)
                         {
                             var crop = SatelliteAnalyzer.ExtractTilePatchCrop(
-                                localDict, win.minTx, win.minTy, wCols, wRows,
+                                localDict, ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows,
                                 cand.CropX, cand.CropY, cand.CropW, cand.CropH);
                             if (crop is not null)
                             {
                                 var bundle = BuildAndScoreCandidateCrop(
                                     cand, crop.Value.Bgra, crop.Value.Width, crop.Value.Height,
                                     0, 0, crop.Value.Width, crop.Value.Height);
-                                if (bundle is not null) bCrops[cand.Id] = bundle;
+                                if (bundle is not null) chCrops[cand.Id] = bundle;
                             }
-                            bCands.Add(cand);
+                            cand.CropX += ch.OffsetCol * 256;
+                            cand.CropY += ch.OffsetRow * 256;
+                        }
+                        return (Result: chRes, Crops: chCrops);
+                    }, ct);
+
+                    var chunkRes = chunkStep.Result;
+                    if (chunkRes.MaxCellScore > maxCellScore) maxCellScore = chunkRes.MaxCellScore;
+                    snowSumWeighted += chunkRes.SnowCoverageFrac * chunkPatches.Count;
+                    snowWeightTotal += chunkPatches.Count;
+
+                    foreach (var hc in chunkRes.HeatmapCells)
+                    {
+                        if (hc.Score < 0.26) continue;
+                        var gxTile = hc.GridX / (256 / SatelliteAnalyzer.CellSizePx);
+                        var gyTile = hc.GridY / (256 / SatelliteAnalyzer.CellSizePx);
+                        var localGx = hc.GridX % (256 / SatelliteAnalyzer.CellSizePx);
+                        var localGy = hc.GridY % (256 / SatelliteAnalyzer.CellSizePx);
+                        var hKey = (ch.MinTileX + gxTile, ch.MinTileY + gyTile, localGx, localGy);
+                        if (seenHeatKeys.Add(hKey))
+                        {
+                            allHeat.Add(hc);
                         }
                     }
+                    if (allHeat.Count > SatelliteAnalyzer.MaxHeatmapCells * 2)
+                    {
+                        allHeat = SatelliteAnalyzer.CompactHeatmapCells(allHeat, SatelliteAnalyzer.MaxHeatmapCells);
+                    }
 
-                    return (bCands, bHeat, bCrops);
-                }, ct);
+                    foreach (var cand in chunkRes.Candidates)
+                    {
+                        rawCandidates.Add(cand);
+                    }
+                    foreach (var kv in chunkStep.Crops)
+                    {
+                        candidateCropPool[kv.Key] = kv.Value;
+                    }
 
-                batchTileMap.Clear();
-                batchUpscaledMap.Clear();
-                parentCache.Clear();
+                    if (rawCandidates.Count > maxCandidatesBudget * 2)
+                    {
+                        rawCandidates = SatelliteAnalyzer.DeduplicateAndRankCandidates(rawCandidates, zoom, maxCandidatesBudget);
+                        var keepIds = rawCandidates.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+                        foreach (var dropId in candidateCropPool.Keys.Where(k => !keepIds.Contains(k)).ToList())
+                        {
+                            candidateCropPool.Remove(dropId);
+                        }
+                    }
+                }
+
+                if (liveTileStates is not null)
+                {
+                    for (var ry = 0; ry < ch.Rows; ry++)
+                    {
+                        var ty = ch.MinTileY + ry;
+                        for (var rx = 0; rx < ch.Cols; rx++)
+                        {
+                            var tx = ch.MinTileX + rx;
+                            var gIdx = (ty - bounds.minTy) * cols + (tx - bounds.minTx);
+                            if ((uint)gIdx < (uint)liveTileStates.Length && liveTileStates[gIdx] == 2)
+                                liveTileStates[gIdx] = 3;
+                        }
+                    }
+                }
+                if (subZoneStates is not null) subZoneStates[cIdx] = 2;
+
+                // Evict BGRA tiles no longer needed by upcoming sub-zones to keep RAM flat even on 360x360 (~30x30 km) sectors
+                if (cIdx + 1 >= subChunks.Count)
+                {
+                    slidingTiles.Clear();
+                }
+                else
+                {
+                    var nextCh = subChunks[cIdx + 1];
+                    var retainLimit = cols <= 25 ? 260 : 140;
+                    if (cols > 25 || slidingTiles.Count > retainLimit)
+                    {
+                        var keepKeys = new HashSet<(int tx, int ty)>();
+                        for (var ny = 0; ny < nextCh.Rows; ny++)
+                        {
+                            for (var nx = 0; nx < nextCh.Cols; nx++)
+                            {
+                                keepKeys.Add((nextCh.MinTileX + nx, nextCh.MinTileY + ny));
+                            }
+                        }
+                        if (cols <= 25)
+                        {
+                            foreach (var k in slidingTiles.Keys)
+                            {
+                                if (k.ty >= nextCh.MinTileY) keepKeys.Add(k);
+                            }
+                        }
+                        foreach (var oldKey in slidingTiles.Keys.Where(k => !keepKeys.Contains(k)).ToList())
+                        {
+                            slidingTiles.Remove(oldKey);
+                        }
+                    }
+                }
+            }
+
+            parentCache.Clear();
+            if (uniqueTilesSeen.Count == 0)
+            {
+                const string errMsg = "Ошибка: не удалось загрузить тайлы спутника (проверьте сеть или кэш).";
+                SetStageError(isMultiSubZone ? "subzones" : "tiles", "Тайлы не загружены");
+                SummaryText.Text = errMsg;
+                UpdateBottomIdleStatus(errMsg, Color.FromRgb(0xDC, 0x68, 0x60));
+                return;
+            }
+
+            if (isMultiSubZone)
+            {
+                SetStageDone("subzones", $"Пройдено {subChunks.Count}/{subChunks.Count} зон · {rawCandidates.Count} черновых");
+                SetStageActive("merge", $"Дедупликация {rawCandidates.Count} целей и отбор кропов...");
+                SetScanningUi(true, "Этап 3/6 · слияние малых зон и отбор дублей...", 0.83);
+            }
+
+            var finalCandidates = SatelliteAnalyzer.DeduplicateAndRankCandidates(rawCandidates, zoom, maxCandidatesBudget);
+            var survivedIds = finalCandidates.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var dropId in candidateCropPool.Keys.Where(k => !survivedIds.Contains(k)).ToList())
+            {
+                candidateCropPool.Remove(dropId);
+            }
+
+            var topLeftLat = GeoMath.TileYToLat(bounds.minTy, zoom);
+            var topLeftLon = GeoMath.TileXToLon(bounds.minTx, zoom);
+            var botRightLat = GeoMath.TileYToLat(bounds.minTy + rows, zoom);
+            var botRightLon = GeoMath.TileXToLon(bounds.minTx + cols, zoom);
+            var centerLat = GeoMath.TileYToLat(bounds.minTy + rows / 2.0, zoom);
+            var centerLon = GeoMath.TileXToLon(bounds.minTx + cols / 2.0, zoom);
+
+            var result = new SatelliteScanResult
+            {
+                CenterLat = Math.Round(centerLat, 6),
+                CenterLon = Math.Round(centerLon, 6),
+                ScanZoom = zoom,
+                GridTilesSize = effGridSize,
+                MosaicWidthPx = cols * 256,
+                MosaicHeightPx = rows * 256,
+                AnalyzedTilesCount = uniqueTilesSeen.Count,
+                CoverageWidthM = Math.Round(GeoMath.HaversineDistanceM(centerLat, topLeftLon, centerLat, botRightLon)),
+                CoverageHeightM = Math.Round(GeoMath.HaversineDistanceM(topLeftLat, centerLon, botRightLat, centerLon)),
+                MaxCellScore = maxCellScore,
+                SnowCoverageFrac = snowWeightTotal > 0 ? Math.Round(snowSumWeighted / snowWeightTotal, 3) : 0.0,
+                HeatmapCells = SatelliteAnalyzer.CompactHeatmapCells(allHeat, SatelliteAnalyzer.MaxHeatmapCells),
+                Candidates = finalCandidates,
+            };
+
+            var snowInfo = result.IsWinterScene ? $" · снег {Math.Round(result.SnowCoverageFrac * 100)}%" : "";
+            var onxInfo = hasOnnx ? " · ONNX" : "";
+            SetStageDone(isMultiSubZone ? "merge" : "cv", $"{result.Candidates.Count} целей ({subChunks.Count} зон){onxInfo}{snowInfo}");
+
+            if (totalTiles > 225)
+            {
                 GC.Collect(1, GCCollectionMode.Optimized);
-
-                rawVerified.AddRange(batchData.bCands);
-                z18Heat.AddRange(batchData.bHeat);
-                foreach (var kv in batchData.bCrops)
-                {
-                    prebuiltVerifiedCrops[kv.Key] = kv.Value;
-                }
-                roiDoneCount += batch.Count;
             }
 
-            SetScanningUi(true, $"Финализация {rawVerified.Count} Z18-кандидатов...", 0.82);
-            ReconCanvas.UpdateLiveScanProgress(
-                "finalize_z18", "ОТБОР ЦЕЛЕЙ Z18", 0.82,
-                ov.overviewZoom, ov.minTx, ov.minTy, ovCols, ovRows, ovTileStates);
-
-            // Deduplicate verified Z18 survivors globally and drop discarded crops immediately
-            var verifiedCandidates = new List<ReconCandidate>(Math.Min(65, rawVerified.Count));
-            foreach (var cand in rawVerified.OrderByDescending(c => c.ConfidencePercent).ThenByDescending(c => c.EstimatedAreaM2))
+            string? waybackDate = null;
+            if (verifyDual && result.Candidates.Count > 0)
             {
-                var overlaps = verifiedCandidates.Any(prev =>
-                    GeoMath.HaversineDistanceM(prev.Lat, prev.Lon, cand.Lat, cand.Lon) < 52.0);
-                if (!overlaps)
-                {
-                    verifiedCandidates.Add(cand);
-                    if (verifiedCandidates.Count >= 65) break;
-                }
-            }
-            for (var i = 0; i < verifiedCandidates.Count; i++) verifiedCandidates[i].Index = i + 1;
-
-            var keptIds = verifiedCandidates.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var dropId in prebuiltVerifiedCrops.Keys.Where(k => !keptIds.Contains(k)).ToList())
-            {
-                prebuiltVerifiedCrops.Remove(dropId);
-            }
-
-            if (roiWindows.Count > 0)
-            {
-                var z18OnnxTag = hasOnnx ? " · ONNX" : "";
-                SetStageDone("z18lock", $"{seenZ18TileKeys.Count} Z18 тайл. · {verifiedCandidates.Count} целей{z18OnnxTag}");
-            }
-
-            string? macroWaybackDate = null;
-            if (verifyDual && verifiedCandidates.Count > 0)
-            {
-                SetStageActive("temporal", $"Wayback ~5 лет + 2-ИСЗ ({verifiedCandidates.Count} целей)");
-                SetScanningUi(true, "Фаза 3/3: сверка во времени (Esri Wayback) и 2-ИСЗ...", 0.87);
+                SetStageActive("temporal", $"Wayback ~5 лет + 2-ИСЗ ({Math.Min(40, result.Candidates.Count)} целей)");
+                SetScanningUi(true, "Сверка во времени (Esri Wayback) и 2-ИСЗ...", 0.85);
                 ReconCanvas.UpdateLiveScanProgress(
-                    "verify", "СВЕРКА WAYBACK / 2-ИСЗ", 0.87,
-                    ov.overviewZoom, ov.minTx, ov.minTy, ovCols, ovRows, ovTileStates);
-                (verifiedCandidates, macroWaybackDate) = await RunTemporalAndSecondaryVerificationAsync(
-                    verifiedCandidates, _options.SatelliteSource, verifyZoom, strictOptions, preferFresh, ct);
-                SetStageDone("temporal", !string.IsNullOrEmpty(macroWaybackDate)
-                    ? $"Wayback {macroWaybackDate} · осталось {verifiedCandidates.Count}"
-                    : $"2-ИСЗ · осталось {verifiedCandidates.Count}");
+                    "verify", "СВЕРКА WAYBACK / 2-ИСЗ", 0.85, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates,
+                    subZoneChunks: subChunks, subZoneStates: subZoneStates);
+                (result.Candidates, waybackDate) = await RunTemporalAndSecondaryVerificationAsync(
+                    result.Candidates, _options.SatelliteSource, Math.Max(18, zoom), scanOptions, preferFresh, ct);
+                SetStageDone("temporal", !string.IsNullOrEmpty(waybackDate)
+                    ? $"Wayback {waybackDate} · осталось {result.Candidates.Count}"
+                    : $"2-ИСЗ · осталось {result.Candidates.Count}");
             }
             else
             {
                 SetStageSkipped("temporal", verifyDual ? "Нет целей для сверки" : "Отключено в настройках");
             }
 
-            broadResult.Candidates = verifiedCandidates;
-            broadResult.AnalyzedTilesCount = ovTileCount + seenZ18TileKeys.Count;
-            var mergedHeat = new List<ReconHeatCell>(broadResult.HeatmapCells.Count + z18Heat.Count);
-            mergedHeat.AddRange(z18Heat);
-            mergedHeat.AddRange(broadResult.HeatmapCells);
-            broadResult.HeatmapCells = SatelliteAnalyzer.CompactHeatmapCells(mergedHeat, SatelliteAnalyzer.MaxHeatmapCells);
-
-            if (useOsm && broadResult.Candidates.Count > 0)
+            if (useOsm && result.Candidates.Count > 0)
             {
-                SetStageActive("osm", $"Overpass API ({broadResult.Candidates.Count} целей)");
+                SetStageActive("osm", $"Overpass API ({result.Candidates.Count} целей)");
                 SetScanningUi(true, "Перекрёстная проверка OpenStreetMap...", 0.94);
                 ReconCanvas.UpdateLiveScanProgress(
-                    "osm", "ПРОВЕРКА OSM", 0.94,
-                    ov.overviewZoom, ov.minTx, ov.minTy, ovCols, ovRows, ovTileStates);
+                    "osm", "ПРОВЕРКА OSM", 0.94, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates,
+                    subZoneChunks: subChunks, subZoneStates: subZoneStates);
                 var osmHints = await SatelliteAnalyzer.QueryOverpassAsync(
-                    ov.latMin, ov.lonMin, ov.latMax, ov.lonMax, _http, ct);
-                SatelliteAnalyzer.ApplyOsmCrossCheck(broadResult.Candidates, osmHints);
-                broadResult.Candidates = broadResult.Candidates
+                    bounds.latMin, bounds.lonMin, bounds.latMax, bounds.lonMax, _http, ct);
+                SatelliteAnalyzer.ApplyOsmCrossCheck(result.Candidates, osmHints);
+                result.Candidates = result.Candidates
                     .Where(c => c.OsmBoosted || c.ConfidencePercent >= _options.MinConfidence)
                     .OrderByDescending(c => c.ConfidencePercent)
                     .ToList();
-                for (var i = 0; i < broadResult.Candidates.Count; i++) broadResult.Candidates[i].Index = i + 1;
-                SetStageDone("osm", $"{osmHints.Count} объектов OSM · итог {broadResult.Candidates.Count}");
+                for (var i = 0; i < result.Candidates.Count; i++) result.Candidates[i].Index = i + 1;
+                SetStageDone("osm", $"{osmHints.Count} объектов OSM · итог {result.Candidates.Count}");
             }
             else
             {
                 SetStageSkipped("osm", useOsm ? "Нет целей для OSM" : "Отключено в настройках");
             }
 
-            SetStageActive("done", "Объединение теплокарт и отбор целей...");
+            swTotal.Stop();
+            result.ElapsedMs = swTotal.ElapsedMilliseconds;
+            SetStageActive("done", "Построение теплокарты и списка...");
             ReconCanvas.UpdateLiveScanProgress(
-                "done", "ФИНАЛИЗАЦИЯ", 1.0,
-                ov.overviewZoom, ov.minTx, ov.minTy, ovCols, ovRows, ovTileStates);
-            RecordScannedZone(ov.latMin, ov.latMax, ov.lonMin, ov.lonMax, verifyZoom, gridSize, broadResult.Candidates.Count);
-            var covKm = Math.Max(1.0, broadResult.CoverageWidthM / 1000.0);
-            var z18Info = seenZ18TileKeys.Count > 0
-                ? (z18FallbackCount > 0 ? $" + {seenZ18TileKeys.Count} Z18 (резерв {z18FallbackCount})" : $" + {seenZ18TileKeys.Count} Z18")
+                "done", "ФИНАЛИЗАЦИЯ", 1.0, zoom, bounds.minTx, bounds.minTy, cols, rows, liveTileStates,
+                subZoneChunks: subChunks, subZoneStates: subZoneStates);
+            RecordScannedZone(bounds.latMin, bounds.latMax, bounds.lonMin, bounds.lonMax, zoom, effGridSize, result.Candidates.Count);
+            var freshTag = freshTilesSeen.Count > 0 ? $" · свежих {freshTilesSeen.Count}" : "";
+            var dualTag = verifyDual
+                ? (!string.IsNullOrEmpty(waybackDate) ? $" · Wayback {waybackDate}" : " · 2-ИСЗ")
                 : "";
-            var totalFresh = ovFreshCount + z18FreshCount;
-            var dualMacroTag = verifyDual
-                ? (!string.IsNullOrEmpty(macroWaybackDate) ? $" · Wayback {macroWaybackDate}" : " · 2-ИСЗ")
-                : "";
-            var freshSuffix = totalFresh > 0 ? $" · свежих {totalFresh}" : "";
-            var labelText = $"Макро ~{covKm:0.#}×{covKm:0.#} км ({ovTileCount} обзор{z18Info}{dualMacroTag}{freshSuffix})";
-            ApplyScanResult(broadResult, labelText, prebuiltVerifiedCrops);
-            SetStageDone("done", $"Готово: {broadResult.Candidates.Count} целей");
+            var zonesTag = isMultiSubZone ? $" ({subChunks.Count} мал. зон)" : "";
+            var sourceText = fallbackTilesSeen.Count > 0
+                ? $"Сектор {cols}×{rows}{zonesTag} · Z{zoom}{dualTag}{freshTag} (резерв Z{zoom - 1}: {fallbackTilesSeen.Count})"
+                : $"Сектор {cols}×{rows}{zonesTag} · Z{zoom}{dualTag}{freshTag}";
+            ApplyScanResult(result, sourceText, candidateCropPool);
+            SetStageDone("done", $"Готово: {result.Candidates.Count} целей · {result.ElapsedMs} мс");
         }
         catch (OperationCanceledException)
         {
@@ -1851,27 +1651,36 @@ public partial class ReconViewControl : UserControl
             };
             var knownSnapshot = _knownObjects.ToList();
 
-            var (result, filePrebuiltCrops) = await Task.Run(() =>
+            var result = await Task.Run(
+                () => SatelliteAnalyzer.AnalyzeStandaloneImage(w, h, bgra, anchorLat, anchorLon, mpp, scanOptions, knownSnapshot),
+                ct);
+
+            SetStageDone("cv", $"Кандидатов: {result.Candidates.Count}");
+            SetStageActive("crops", $"Нарезка и оценка {result.Candidates.Count} кропов...");
+            SetScanningUi(true, "Этап 3/4 · нарезка кропов и ранжирование...", 0.78);
+            ReconCanvas.UpdateLiveScanProgress("file_crops", "НАРЕЗКА КРОПОВ", 0.78, _options.ScanZoom, 0, 0, 0, 0, null);
+
+            var filePrebuiltCrops = await Task.Run(() =>
             {
-                var fileRes = SatelliteAnalyzer.AnalyzeStandaloneImage(w, h, bgra, anchorLat, anchorLon, mpp, scanOptions, knownSnapshot);
-                var built = new Dictionary<string, ReconImageService.CandidateCropBundle>(fileRes.Candidates.Count);
-                foreach (var cand in fileRes.Candidates)
+                var built = new Dictionary<string, ReconImageService.CandidateCropBundle>(result.Candidates.Count);
+                foreach (var cand in result.Candidates)
                 {
                     var bundle = BuildAndScoreCandidateCrop(
                         cand, bgra, w, h, cand.CropX, cand.CropY, cand.CropW, cand.CropH);
                     if (bundle is not null) built[cand.Id] = bundle;
                 }
-                fileRes.Candidates = fileRes.Candidates
+                result.Candidates = result.Candidates
                     .OrderByDescending(c => c.ConfidencePercent)
                     .ThenByDescending(c => c.EstimatedAreaM2)
                     .ToList();
-                for (var i = 0; i < fileRes.Candidates.Count; i++) fileRes.Candidates[i].Index = i + 1;
-                return (fileRes, built);
+                for (var i = 0; i < result.Candidates.Count; i++) result.Candidates[i].Index = i + 1;
+                return built;
             }, ct);
 
-            SetStageDone("cv", $"{result.Candidates.Count} целей");
-            SetStageActive("done", "Сборка кропов и списка...");
-            ReconCanvas.UpdateLiveScanProgress("file_done", "СБОРКА РЕЗУЛЬТАТОВ", 0.92, _options.ScanZoom, 0, 0, 0, 0, null);
+            SetStageDone("crops", $"{filePrebuiltCrops.Count} кропов");
+            SetStageActive("done", "Построение теплокарты и списка...");
+            SetScanningUi(true, "Этап 4/4 · построение теплокарты и отчёта...", 0.94);
+            ReconCanvas.UpdateLiveScanProgress("file_done", "СБОРКА РЕЗУЛЬТАТОВ", 0.94, _options.ScanZoom, 0, 0, 0, 0, null);
             RecordScannedZone(anchorLat - halfH, anchorLat + halfH, anchorLon - halfW, anchorLon + halfW, _options.ScanZoom, 1, result.Candidates.Count);
 
             ApplyScanResult(result, $"Файл «{System.IO.Path.GetFileName(dlg.FileName)}»", filePrebuiltCrops);
@@ -1943,7 +1752,6 @@ public partial class ReconViewControl : UserControl
         CandidatesList.ItemsSource = items;
         EmptyStateCard.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         TacticalMotion.AnimateListBoxItems(CandidatesList, offsetY: 8);
-        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = !_isScanning;
 
         var highCount = items.Count(i => i.Candidate.ConfidencePercent >= 70);
         var covWStr = result.CoverageWidthM >= 1000 ? $"{result.CoverageWidthM / 1000.0:0.#} км" : $"{result.CoverageWidthM:0} м";
@@ -1958,11 +1766,15 @@ public partial class ReconViewControl : UserControl
                 ? $"{sourceLabel}: обнаружен снежный покров ({Math.Round(result.SnowCoverageFrac * 100)}%), отфильтрованы зимние блики. Выберите бесснежный снимок или снизьте порог."
                 : $"{sourceLabel}: явных аномалий не найдено (снизьте порог до 50% или смените профиль).")
             : statusLine;
+        ResultsDrawerSummaryText.Text = statusLine;
         UpdateBottomIdleStatus(statusLine, items.Count > 0 ? Color.FromRgb(0x6D, 0xB3, 0x86) : Color.FromRgb(0x98, 0xA4, 0x9E));
+        UpdateResultsChrome(items.Count);
 
         if (items.Count > 0)
         {
             CandidatesList.SelectedIndex = 0;
+            _isResultsPinned = true;
+            SetResultsDrawerExpanded(true);
         }
         else
         {
@@ -1975,24 +1787,56 @@ public partial class ReconViewControl : UserControl
 
     private void SetScanningUi(bool scanning, string stageText = "", double progress = 0)
     {
+        var wasScanning = _isScanning;
         _isScanning = scanning;
         ReconCanvas.SetScanning(scanning);
         ScanSectorBtn.IsEnabled = !scanning;
         ScanFileBtn.IsEnabled = !scanning;
-        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = !scanning && _lastResult is not null;
+        var canExport = !scanning && _lastResult is not null;
+        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = canExport;
+        if (ResultsDrawerExportBtn is not null) ResultsDrawerExportBtn.IsEnabled = canExport;
 
         if (scanning)
         {
+            if (!wasScanning)
+            {
+                _isResultsPinned = false;
+                SetResultsDrawerExpanded(false);
+                if (WorkbenchTitleText is not null) WorkbenchTitleText.Text = "Ход сканирования";
+                if (WorkbenchSubtitleText is not null) WorkbenchSubtitleText.Text = "Этапы выполнения от начала до конца";
+                if (ScanMenuCollapsedSummary is not null) ScanMenuCollapsedSummary.Visibility = Visibility.Collapsed;
+                if (ToggleScanMenuBtn is not null) ToggleScanMenuBtn.Visibility = Visibility.Collapsed;
+                if (StagesStepCounterBadge is not null) StagesStepCounterBadge.Visibility = Visibility.Visible;
+                if (ScanSettingsPanel is not null) ScanSettingsPanel.Visibility = Visibility.Collapsed;
+                if (ScanStagesPanel is not null) TacticalMotion.AnimateCardShow(ScanStagesPanel, offsetY: 6);
+            }
+
             var clamped = Math.Clamp(progress, 0.04, 1.0);
+            var pctText = $"{Math.Round(clamped * 100)}%";
             BottomStatusText.Text = stageText;
             BottomStatusDot.Background = AmberTextBrush;
             BottomProgressFill.Width = clamped * 180.0;
-            BottomProgressPctText.Text = $"{Math.Round(clamped * 100)}%";
+            BottomProgressPctText.Text = pctText;
             BottomProgressPanel.Visibility = Visibility.Visible;
+
+            if (StagesOverallPctText is not null) StagesOverallPctText.Text = pctText;
+            if (StagesProgressScale is not null) StagesProgressScale.ScaleX = clamped;
+            if (StagesLiveStatusText is not null) StagesLiveStatusText.Text = stageText;
         }
         else
         {
             BottomProgressPanel.Visibility = Visibility.Collapsed;
+            if (wasScanning)
+            {
+                if (WorkbenchTitleText is not null) WorkbenchTitleText.Text = "Спутниковая разведка";
+                if (WorkbenchSubtitleText is not null) WorkbenchSubtitleText.Text = "Поиск предполагаемых заброшенных объектов";
+                if (StagesStepCounterBadge is not null) StagesStepCounterBadge.Visibility = Visibility.Collapsed;
+                if (ToggleScanMenuBtn is not null) ToggleScanMenuBtn.Visibility = Visibility.Visible;
+                if (ScanMenuCollapsedSummary is not null)
+                    ScanMenuCollapsedSummary.Visibility = _isScanMenuCollapsed ? Visibility.Visible : Visibility.Collapsed;
+                if (ScanStagesPanel is not null) ScanStagesPanel.Visibility = Visibility.Collapsed;
+                if (ScanSettingsPanel is not null) TacticalMotion.AnimateCardShow(ScanSettingsPanel, offsetY: -4);
+            }
         }
     }
 
@@ -2013,57 +1857,151 @@ public partial class ReconViewControl : UserControl
         CandidatesList.ItemsSource = null;
         EmptyStateCard.Visibility = Visibility.Visible;
         InspectorCard.Visibility = Visibility.Collapsed;
-        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = false;
         ReconCanvas.SetStandaloneOverlay(null, 0, 0, 1.5);
-        SummaryText.Text = "Результаты очищены. Наведите рамку на сектор и запустите скан.";
+        const string clearedMsg = "Результаты очищены. Наведите рамку на сектор и запустите скан.";
+        SummaryText.Text = clearedMsg;
+        if (ResultsDrawerSummaryText is not null) ResultsDrawerSummaryText.Text = clearedMsg;
         UpdateBottomIdleStatus();
+        UpdateResultsChrome(0);
         ResetStagesPreviewIfIdle();
         UpdateOverlay();
     }
 
-    private void OnBottomStagesAreaMouseEnter(object sender, MouseEventArgs e)
+    private void OnBottomResultsAreaMouseEnter(object sender, MouseEventArgs e)
     {
-        _stagesCollapseTimer.Stop();
-        SetStagesDrawerExpanded(true);
+        _resultsCollapseTimer.Stop();
+        if (_isScanning || _suppressResultsHoverUntilLeave) return;
+        SetResultsDrawerExpanded(true);
     }
 
-    private void OnBottomStagesAreaMouseLeave(object sender, MouseEventArgs e)
+    private void OnBottomResultsAreaMouseLeave(object sender, MouseEventArgs e)
     {
-        _stagesCollapseTimer.Stop();
-        _stagesCollapseTimer.Start();
+        _suppressResultsHoverUntilLeave = false;
+        if (_isResultsPinned) return;
+        _resultsCollapseTimer.Stop();
+        _resultsCollapseTimer.Start();
     }
 
-    private void SetStagesDrawerExpanded(bool expanded)
+    private void OnBottomResultsPillClick(object sender, MouseButtonEventArgs e)
     {
-        if (_isStagesDrawerOpen == expanded) return;
-        _isStagesDrawerOpen = expanded;
-
-        if (expanded)
+        e.Handled = true;
+        if (!_isResultsDrawerOpen)
         {
-            TacticalMotion.AnimateCardShow(ScanStagesDrawer, offsetY: 16);
-            BottomStagesChevron.Text = "▼";
-            BottomStagesPill.BorderBrush = StageActiveBorderBrush;
+            _isResultsPinned = true;
+            _suppressResultsHoverUntilLeave = false;
+            SetResultsDrawerExpanded(true);
+        }
+        else if (!_isResultsPinned)
+        {
+            _isResultsPinned = true;
+            BottomResultsPill.BorderBrush = StageActiveBorderBrush;
         }
         else
         {
-            TacticalMotion.AnimateCardHide(ScanStagesDrawer, offsetY: 14);
-            BottomStagesChevron.Text = "▲";
-            BottomStagesPill.BorderBrush = StageIdleBorderBrush;
+            _isResultsPinned = false;
+            _suppressResultsHoverUntilLeave = true;
+            SetResultsDrawerExpanded(false);
         }
+    }
+
+    private void OnToggleResultsDrawerClick(object sender, RoutedEventArgs e)
+    {
+        if (_isResultsDrawerOpen && _isResultsPinned)
+        {
+            _isResultsPinned = false;
+            SetResultsDrawerExpanded(false);
+        }
+        else
+        {
+            _isResultsPinned = true;
+            _suppressResultsHoverUntilLeave = false;
+            SetResultsDrawerExpanded(true);
+        }
+    }
+
+    private void OnCloseResultsDrawerClick(object sender, RoutedEventArgs e)
+    {
+        _isResultsPinned = false;
+        _suppressResultsHoverUntilLeave = true;
+        SetResultsDrawerExpanded(false);
+    }
+
+    private void SetResultsDrawerExpanded(bool expanded)
+    {
+        if (_isResultsDrawerOpen == expanded) return;
+        _isResultsDrawerOpen = expanded;
+
+        if (expanded)
+        {
+            TacticalMotion.AnimateCardShow(BottomResultsDrawer, offsetY: 16);
+            BottomResultsChevron.Text = "▼";
+            BottomResultsPill.BorderBrush = StageActiveBorderBrush;
+            if (OpenResultsPanelBtn is not null)
+                OpenResultsPanelBtn.Content = "Скрыть результаты";
+        }
+        else
+        {
+            TacticalMotion.AnimateCardHide(BottomResultsDrawer, offsetY: 14);
+            BottomResultsChevron.Text = "▲";
+            BottomResultsPill.BorderBrush = StageIdleBorderBrush;
+            UpdateResultsChrome(GetVisibleCandidatesCount());
+        }
+    }
+
+    private int GetVisibleCandidatesCount() =>
+        CandidatesList.ItemsSource is ICollection<ReconCandidateListItem> col
+            ? col.Count
+            : (CandidatesList.ItemsSource as IEnumerable<ReconCandidateListItem>)?.Count() ?? 0;
+
+    private static string FormatTargetsCount(int count)
+    {
+        var mod100 = count % 100;
+        if (mod100 is >= 11 and <= 19) return $"{count} целей";
+        return (count % 10) switch
+        {
+            1 => $"{count} цель",
+            2 or 3 or 4 => $"{count} цели",
+            _ => $"{count} целей",
+        };
+    }
+
+    private void UpdateResultsChrome(int count)
+    {
+        if (BottomResultsPillText is not null)
+        {
+            BottomResultsPillText.Text = $"Результаты: {count}";
+            BottomResultsPillText.Foreground = count > 0 ? GreenTextBrush : MutedTextBrush;
+        }
+        if (ResultsCountBadgeText is not null)
+        {
+            ResultsCountBadgeText.Text = FormatTargetsCount(count);
+            ResultsCountBadgeText.Foreground = count > 0 ? GreenTextBrush : MutedTextBrush;
+        }
+        if (OpenResultsPanelBtn is not null)
+        {
+            OpenResultsPanelBtn.Content = _isResultsDrawerOpen && _isResultsPinned
+                ? "Скрыть результаты"
+                : $"Результаты ({count})";
+        }
+        var canExport = !_isScanning && _lastResult is not null;
+        if (ExportScanBtn is not null) ExportScanBtn.IsEnabled = canExport;
+        if (ResultsDrawerExportBtn is not null) ResultsDrawerExportBtn.IsEnabled = canExport;
     }
 
     private void ResetStagesPreviewIfIdle()
     {
         if (_isScanning || _hasCompletedStageRun) return;
-        var isMacro = SatelliteAnalyzer.IsMacroSectorGrid(_options.GridTilesSize);
-        var mode = isMacro ? "macro" : "direct";
+        var effSide = SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(_options.GridTilesSize, _options.ScanZoom);
+        var chunksCount = SatelliteAnalyzer.BuildSubZoneChunks(0, 0, effSide, effSide).Count;
+        var mode = chunksCount > 1 ? "subzones" : "direct";
         BuildStageItems(
             mode,
             _options.ScanZoom,
-            _options.GridTilesSize,
+            effSide,
             _options.VerifyWithSecondarySource,
             OsmCheckSwitch?.IsChecked ?? false,
-            _cachedOnnxLoaded);
+            _cachedOnnxLoaded,
+            chunksCount);
         UpdateStageSummaryChrome();
     }
 
@@ -2073,10 +2011,11 @@ public partial class ReconViewControl : UserControl
         int gridSize,
         bool verifyDual,
         bool useOsm,
-        bool hasOnnx)
+        bool hasOnnx,
+        int subZonesCount = 1)
     {
         _hasCompletedStageRun = true;
-        BuildStageItems(mode, zoom, gridSize, verifyDual, useOsm, hasOnnx);
+        BuildStageItems(mode, zoom, gridSize, verifyDual, useOsm, hasOnnx, subZonesCount);
         UpdateStageSummaryChrome();
     }
 
@@ -2086,19 +2025,19 @@ public partial class ReconViewControl : UserControl
         int gridSize,
         bool verifyDual,
         bool useOsm,
-        bool hasOnnx)
+        bool hasOnnx,
+        int subZonesCount = 1)
     {
         _scanStages.Clear();
-        if (mode == "macro")
+        if (mode == "subzones")
         {
-            var (ovZ, ovSide) = SatelliteAnalyzer.GetMacroOverviewConfig(gridSize);
-            StagesModeBadgeText.Text = $"Макро {gridSize} экв. · Z{ovZ} → Z{Math.Max(18, zoom)}";
-            _scanStages.Add(new ScanStageItem { Key = "prepare", StepNumber = 1, Title = "Подготовка макро-сектора", Subtitle = "Расчёт координатной сетки обзора", Detail = $"{ovSide}×{ovSide} Z{ovZ}" });
-            _scanStages.Add(new ScanStageItem { Key = "overview", StepNumber = 2, Title = $"Фаза 1 · Обзорный скан Z{ovZ}", Subtitle = "Загрузка обзорных тайлов и поиск ROI-зон", Detail = $"{ovSide * ovSide} тайл." });
-            _scanStages.Add(new ScanStageItem { Key = "z18lock", StepNumber = 3, Title = $"Фаза 2 · Z{Math.Max(18, zoom)} дозагрузка и CV", Subtitle = hasOnnx ? "Собел/спектр + нейросеть Stage 2 ONNX" : "Калибровка яркости, зима и геометрия", Detail = "Пакетно по ROI" });
-            _scanStages.Add(new ScanStageItem { Key = "temporal", StepNumber = 4, Title = "Фаза 3 · Сверка во времени", Subtitle = "Esri Wayback (~5 лет) + резервный 2-ИСЗ", Detail = verifyDual ? "Включено" : "Отключено" });
+            StagesModeBadgeText.Text = $"Малые зоны {gridSize}×{gridSize} · {subZonesCount} шт. · Z{zoom}";
+            _scanStages.Add(new ScanStageItem { Key = "prepare", StepNumber = 1, Title = "Подготовка и нарезка сектора", Subtitle = "Расчёт границ и разбиение на малые квадраты 10×10", Detail = $"{subZonesCount} зон 10×10" });
+            _scanStages.Add(new ScanStageItem { Key = "subzones", StepNumber = 2, Title = $"Потоковый скан малых зон (Z{zoom})", Subtitle = hasOnnx ? "Загрузка ИСЗ + CV + ONNX по каждой малой зоне" : "Загрузка ИСЗ и CV-анализ каждой малой зоны по очереди", Detail = $"0/{subZonesCount} зон" });
+            _scanStages.Add(new ScanStageItem { Key = "merge", StepNumber = 3, Title = "Слияние зон и отбор дублей", Subtitle = "Кросс-зонная дедупликация и нарезка фрагментов", Detail = "Ожидание" });
+            _scanStages.Add(new ScanStageItem { Key = "temporal", StepNumber = 4, Title = "Сверка во времени", Subtitle = "Esri Wayback (~5 лет) + резервный 2-ИСЗ", Detail = verifyDual ? "Включено" : "Отключено" });
             _scanStages.Add(new ScanStageItem { Key = "osm", StepNumber = 5, Title = "Проверка OpenStreetMap", Subtitle = "Overpass (abandoned/disused/сельский контекст)", Detail = useOsm ? "Включено" : "Отключено" });
-            _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 6, Title = "Финализация результатов", Subtitle = "Слияние теплокарт, ранжирование и список целей", Detail = "Готовность к отбору" });
+            _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 6, Title = "Теплокарта и выдача результатов", Subtitle = "Сборка тепловой карты и списка находок", Detail = "Ожидание" });
             return;
         }
 
@@ -2106,18 +2045,19 @@ public partial class ReconViewControl : UserControl
         {
             StagesModeBadgeText.Text = "Локальный файл";
             _scanStages.Add(new ScanStageItem { Key = "load", StepNumber = 1, Title = "Декодирование изображения", Subtitle = "Загрузка снимка и конвертация в BGRA32", Detail = "До 4096 пкс" });
-            _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 2, Title = "CV-анализ и Stage 2 нейросеть", Subtitle = hasOnnx ? "Калибровка P5–P95 + ONNX скоринг" : "Калибровка P5–P95 + геометрия", Detail = "Оценка пятен" });
-            _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 3, Title = "Построение отчёта", Subtitle = "Нарезка кропов превью, теплокарта и список", Detail = "Ожидание" });
+            _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 2, Title = "CV-анализ и Stage 2 оценка", Subtitle = hasOnnx ? "Калибровка P5–P95 + ONNX скоринг" : "Калибровка P5–P95 + геометрия", Detail = "Оценка пятен" });
+            _scanStages.Add(new ScanStageItem { Key = "crops", StepNumber = 3, Title = "Нарезка фрагментов превью", Subtitle = "Извлечение кропов и ранжирование целей", Detail = "Ожидание" });
+            _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 4, Title = "Теплокарта и выдача отчёта", Subtitle = "Построение теплокарты и списка находок", Detail = "Ожидание" });
             return;
         }
 
         StagesModeBadgeText.Text = $"Прямой скан {gridSize}×{gridSize} · Z{zoom}";
         _scanStages.Add(new ScanStageItem { Key = "prepare", StepNumber = 1, Title = "Подготовка сектора ИСЗ", Subtitle = "Вычисление границ тайловой матрицы", Detail = $"{gridSize}×{gridSize} Z{zoom}" });
         _scanStages.Add(new ScanStageItem { Key = "tiles", StepNumber = 2, Title = $"Загрузка тайлов ИСЗ (Z{zoom})", Subtitle = "Свежие снимки с авто-докачкой резерва", Detail = $"{gridSize * gridSize} тайл." });
-        _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 3, Title = "CV-анализ и Stage 2 нейросеть", Subtitle = hasOnnx ? "Калибровка + зимний фильтр + ONNX DirectML" : "Калибровка P5–P95, снег и геометрия", Detail = hasOnnx ? "CV + ONNX" : "Stage 1 CV" });
+        _scanStages.Add(new ScanStageItem { Key = "cv", StepNumber = 3, Title = "CV-анализ и Stage 2 оценка", Subtitle = hasOnnx ? "Калибровка + зимний фильтр + ONNX DirectML" : "Калибровка P5–P95, снег и геометрия", Detail = hasOnnx ? "CV + ONNX" : "Stage 1 CV" });
         _scanStages.Add(new ScanStageItem { Key = "temporal", StepNumber = 4, Title = "Сверка во времени", Subtitle = "Esri Wayback (~5 лет) + резервный 2-ИСЗ", Detail = verifyDual ? "Включено" : "Отключено" });
         _scanStages.Add(new ScanStageItem { Key = "osm", StepNumber = 5, Title = "Проверка OpenStreetMap", Subtitle = "Overpass (abandoned/disused/сельский контекст)", Detail = useOsm ? "Включено" : "Отключено" });
-        _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 6, Title = "Финализация и теплокарта", Subtitle = "Фильтрация дублей, скор и вывод кандидатов", Detail = "Ожидание" });
+        _scanStages.Add(new ScanStageItem { Key = "done", StepNumber = 6, Title = "Теплокарта и выдача результатов", Subtitle = "Фильтрация дублей, теплокарта и список находок", Detail = "Ожидание" });
     }
 
     private ScanStageItem? FindStage(string key) =>
@@ -2192,7 +2132,7 @@ public partial class ReconViewControl : UserControl
 
     private void UpdateStageSummaryChrome()
     {
-        if (BottomStagesPillText is null || StagesHeaderSummaryText is null) return;
+        if (StagesHeaderSummaryText is null) return;
         var total = _scanStages.Count;
         var active = _scanStages.FirstOrDefault(s => s.State == ScanStageState.Active);
         var doneOrSkip = _scanStages.Count(s => s.State is ScanStageState.Done or ScanStageState.Skipped);
@@ -2201,31 +2141,43 @@ public partial class ReconViewControl : UserControl
         if (errors > 0)
         {
             var errItem = _scanStages.First(s => s.State == ScanStageState.Error);
-            BottomStagesPillText.Text = $"Этап {errItem.StepNumber}/{total} · Ошибка";
-            BottomStagesPillText.Foreground = RedTextBrush;
-            StagesHeaderSummaryText.Text = $"Сбой на этапе {errItem.StepNumber} из {total}";
+            if (StagesStepCounterText is not null)
+            {
+                StagesStepCounterText.Text = $"ЭТАП {errItem.StepNumber} / {total}";
+                StagesStepCounterText.Foreground = RedTextBrush;
+            }
+            StagesHeaderSummaryText.Text = $"Сбой на этапе {errItem.StepNumber} из {total}: {errItem.Title}";
             return;
         }
 
         if (active is not null)
         {
-            BottomStagesPillText.Text = $"Этап {active.StepNumber}/{total}: {active.Title}";
-            BottomStagesPillText.Foreground = AmberTextBrush;
-            StagesHeaderSummaryText.Text = $"Выполняется {active.StepNumber}/{total} · завершено {doneOrSkip}";
+            if (StagesStepCounterText is not null)
+            {
+                StagesStepCounterText.Text = $"ЭТАП {active.StepNumber} / {total}";
+                StagesStepCounterText.Foreground = AmberTextBrush;
+            }
+            StagesHeaderSummaryText.Text = $"Этап {active.StepNumber}/{total}: {active.Title}";
             return;
         }
 
         if (_hasCompletedStageRun && doneOrSkip == total && total > 0)
         {
-            BottomStagesPillText.Text = $"Этапы: {total}/{total} ✓";
-            BottomStagesPillText.Foreground = GreenTextBrush;
+            if (StagesStepCounterText is not null)
+            {
+                StagesStepCounterText.Text = $"{total} / {total} ✓";
+                StagesStepCounterText.Foreground = GreenTextBrush;
+            }
             StagesHeaderSummaryText.Text = $"Завершены все {total} этапов";
             return;
         }
 
-        BottomStagesPillText.Text = $"Этапы: {doneOrSkip}/{total}";
-        BottomStagesPillText.Foreground = MutedTextBrush;
-        StagesHeaderSummaryText.Text = $"Всего этапов: {total} · наведите для просмотра";
+        if (StagesStepCounterText is not null)
+        {
+            StagesStepCounterText.Text = $"ЭТАПЫ: {total}";
+            StagesStepCounterText.Foreground = MutedTextBrush;
+        }
+        StagesHeaderSummaryText.Text = $"Всего этапов: {total} · ожидание запуска";
     }
 
     private void OnCanvasCandidateClicked(ReconCandidate? cand)
@@ -2233,6 +2185,8 @@ public partial class ReconViewControl : UserControl
         if (cand is null) return;
         if (_itemById.TryGetValue(cand.Id, out var item))
         {
+            _isResultsPinned = true;
+            SetResultsDrawerExpanded(true);
             CandidatesList.SelectedItem = item;
             CandidatesList.ScrollIntoView(item);
         }
@@ -2486,6 +2440,7 @@ public partial class ReconViewControl : UserControl
 
         CandidatesList.ItemsSource = remaining;
         EmptyStateCard.Visibility = remaining.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateResultsChrome(remaining.Count);
         if (remaining.Count > 0)
         {
             CandidatesList.SelectedIndex = 0;
