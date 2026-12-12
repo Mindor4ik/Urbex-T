@@ -1,6 +1,7 @@
 using System.Text.Json;
 using UrbexT.Core.Data;
 using UrbexT.Core.Models;
+using UrbexT.Core.Radio;
 
 namespace UrbexT.Core.Storage;
 
@@ -15,6 +16,7 @@ public sealed class WorkspaceStore
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
@@ -112,21 +114,43 @@ public sealed class WorkspaceStore
         if (rec.Meta.UpdatedAt <= 0) rec.Meta.UpdatedAt = now;
 
         rec.Payload ??= new UrbexDbPayload();
-        rec.Payload.Schema ??= "urbex-t";
         rec.Payload.Objects ??= [];
         rec.Payload.BaseArticles ??= [];
         rec.Payload.ArchiveItems ??= [];
         rec.Payload.MeshMessages ??= [];
         rec.Payload.Profile ??= new UserProfile();
+        if (string.IsNullOrWhiteSpace(rec.Payload.Profile.Id)) rec.Payload.Profile.Id = "local";
         if (string.IsNullOrWhiteSpace(rec.Payload.Profile.NodeId)) rec.Payload.Profile.NodeId = "!a48f20c1";
         if (string.IsNullOrWhiteSpace(rec.Payload.Profile.Callsign)) rec.Payload.Profile.Callsign = "Сокол-1";
+        if (string.IsNullOrWhiteSpace(rec.Payload.Profile.Role)) rec.Payload.Profile.Role = "scout";
+        rec.Payload.Profile.EmergencyContact ??= string.Empty;
+        rec.Payload.Profile.Bio ??= string.Empty;
 
         rec.Payload.Settings ??= new AppSettings();
         var s = rec.Payload.Settings;
-        s.RadioChannels ??= SeedData.DefaultRadioChannels();
-        if (s.UiScalePercent <= 0) s.UiScalePercent = 100;
-        if (s.PageSize <= 0) s.PageSize = 12;
+        if (string.IsNullOrWhiteSpace(s.Id)) s.Id = "primary";
+        if (s.RadioChannels is null || s.RadioChannels.Count == 0)
+            s.RadioChannels = RadioTools.CreateDefaultChannels(now);
+        s.OfflineSectors ??= [];
+        if (s.UiScalePercent < 75 || s.UiScalePercent > 160) s.UiScalePercent = 100;
+        if (s.PageSize <= 0) s.PageSize = 16;
         if (s.ImageCacheLimitMb <= 0) s.ImageCacheLimitMb = 128;
+        if (s.GpsIntervalMs <= 0) s.GpsIntervalMs = 10_000;
+        if (s.DefaultZoneRadiusM <= 0) s.DefaultZoneRadiusM = 80;
+        if (s.HazardProximityAlertM <= 0) s.HazardProximityAlertM = 150;
+
+        var fmt = (s.CoordinateFormat ?? string.Empty).Trim().ToLowerInvariant();
+        s.CoordinateFormat = fmt is "dd" or "dms" or "utm" ? fmt : "dd";
+
+        var layer = (s.MapLayer ?? string.Empty).Trim().ToLowerInvariant().Replace('-', '_');
+        s.MapLayer = layer is "satellite" or "offline_vector" ? layer : "satellite";
+
+        var defView = (s.DefaultObjectsView ?? string.Empty).Trim().ToLowerInvariant();
+        s.DefaultObjectsView = defView is "list" or "compact" or "cards" ? defView : "cards";
+
+        var orient = (s.PdaOrientation ?? string.Empty).Trim().ToLowerInvariant();
+        s.PdaOrientation = orient is "auto" or "portrait" or "landscape" ? orient : "landscape";
+
         var normPower = (s.PowerProfile ?? string.Empty).Trim().ToLowerInvariant();
         s.PowerProfile = normPower switch
         {

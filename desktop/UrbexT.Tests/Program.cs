@@ -1960,14 +1960,14 @@ var tests = new List<(string Name, Action Run)>
         {
             File.WriteAllText(Path.Combine(wsDir, "legacy.json"), """
             {
-              "Meta": { "Id": "legacy", "Name": null, "RegionLabel": null },
-              "Payload": {
-                "Objects": null,
-                "BaseArticles": null,
-                "ArchiveItems": null,
-                "MeshMessages": null,
-                "Profile": null,
-                "Settings": { "PowerProfile": "low_power", "RadioChannels": null, "UiScalePercent": 0 }
+              "meta": { "id": "legacy", "name": null, "regionLabel": null },
+              "payload": {
+                "objects": null,
+                "baseArticles": null,
+                "archiveItems": null,
+                "meshMessages": null,
+                "profile": null,
+                "settings": { "powerProfile": "low_power", "radioChannels": null, "offlineSectors": null, "uiScalePercent": 0 }
               }
             }
             """);
@@ -1981,6 +1981,7 @@ var tests = new List<(string Name, Action Run)>
             AssertTrue(store.ActiveWorkspace.Payload.Objects is not null, "Normalized Objects list");
             AssertTrue(store.ActiveWorkspace.Payload.Profile is not null && !string.IsNullOrWhiteSpace(store.ActiveWorkspace.Payload.Profile.NodeId), "Normalized Profile");
             AssertTrue(store.ActiveWorkspace.Payload.Settings.RadioChannels is { Count: > 0 }, "Normalized RadioChannels");
+            AssertTrue(store.ActiveWorkspace.Payload.Settings.OfflineSectors is not null, "Normalized OfflineSectors list");
             AssertEqual(store.ActiveWorkspace.Payload.Settings.PowerProfile, "eco", "Legacy low_power normalized to eco");
             AssertEqual(store.ActiveWorkspace.Payload.Settings.UiScalePercent, 100, "Zero UiScalePercent normalized to 100");
             AssertTrue(store.Index.MountedDbIds.Contains("legacy"), "MountedDbIds recovered cleanly");
