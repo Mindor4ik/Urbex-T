@@ -335,7 +335,10 @@ public static class SatelliteAnalyzer
         var deduped = new List<ReconCandidate>(Math.Min(256, maxCandidates));
         foreach (var cand in rawCandidates
                      .OrderByDescending(c => c.ConfidencePercent)
-                     .ThenByDescending(c => c.EstimatedAreaM2))
+                     .ThenByDescending(c => c.EstimatedAreaM2)
+                     .ThenByDescending(c => c.RawHeuristicScore)
+                     .ThenBy(c => c.Lat)
+                     .ThenBy(c => c.Lon))
         {
             var suppressed = false;
             foreach (var prev in deduped)
@@ -2177,7 +2180,7 @@ public static class SatelliteAnalyzer
 
         return new ReconCandidate
         {
-            Id = $"recon-{Guid.NewGuid():N}"[..14],
+            Id = BuildDeterministicCandidateId(latMin, latMax, lonMin, lonMax, areaM2, category),
             Title = title,
             Category = category,
             IconId = iconId,
@@ -2209,6 +2212,47 @@ public static class SatelliteAnalyzer
             UsedUpscaledFallback = usedUpscaled,
             Polygon = polygon,
         };
+    }
+
+    private static string BuildDeterministicCandidateId(
+        double latMin,
+        double latMax,
+        double lonMin,
+        double lonMax,
+        double areaM2,
+        string category)
+    {
+        unchecked
+        {
+            static ulong MixLong(ulong h, long v)
+            {
+                unchecked
+                {
+                    var uv = (ulong)v;
+                    for (var i = 0; i < 8; i++)
+                    {
+                        h ^= (uv >> (i * 8)) & 0xFFUL;
+                        h *= 1099511628211UL;
+                    }
+                    return h;
+                }
+            }
+
+            var hash = 14695981039346656037UL;
+            hash = MixLong(hash, (long)Math.Round(latMin * 1_000_000.0));
+            hash = MixLong(hash, (long)Math.Round(latMax * 1_000_000.0));
+            hash = MixLong(hash, (long)Math.Round(lonMin * 1_000_000.0));
+            hash = MixLong(hash, (long)Math.Round(lonMax * 1_000_000.0));
+            hash = MixLong(hash, (long)Math.Round(areaM2 * 10.0));
+            foreach (var ch in category)
+            {
+                hash ^= ch;
+                hash *= 1099511628211UL;
+            }
+
+            var folded = (uint)((hash >> 32) ^ hash);
+            return $"recon-{folded:x8}";
+        }
     }
 
     public static double CalibrateScore01(double rawEvidenceScore, bool usedUpscaledFallback = false)
