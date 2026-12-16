@@ -113,7 +113,7 @@ public static class MapSearchEngine
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex DmsCoordRegex = new(
-        @"^\s*([+-]?\d{1,3})\s*[°\s:]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:['’′\s:]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:[""”″])?)?\s*([NSСЮ]?)\s*[,;\s]+\s*([+-]?\d{1,3})\s*[°\s:]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:['’′\s:]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:[""”″])?)?\s*([EWВЗ]?)\s*$",
+        @"^\s*([+-]?\d{1,3})\s*[°\s:]\s*(\d{1,2}(?:[.,]\d+)?)\s*['’′]?(?:\s*:?\s*(\d{1,2}(?:[.,]\d+)?)\s*[""”″]?)?\s*([NSСЮ]?)\s*[,;\s]+\s*([+-]?\d{1,3})\s*[°\s:]\s*(\d{1,2}(?:[.,]\d+)?)\s*['’′]?(?:\s*:?\s*(\d{1,2}(?:[.,]\d+)?)\s*[""”″]?)?\s*([EWВЗ]?)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Dictionary<char, char> EnToRuMap = BuildLayoutMap(

@@ -245,13 +245,20 @@ public static class ReconStructuralVerifier
 
         try
         {
+            const int bins180 = 36;
+            const int halfBins = 18;
+            Span<double> hist = stackalloc double[bins180];
+            double totalW = 0;
+            var edgeCount = 0;
+
             for (var y = 1; y < h - 1; y++)
             {
                 var row = y * w;
                 for (var x = 1; x < w - 1; x++)
                 {
                     var i = row + x;
-                    if (cls[i] == 255) continue;
+                    var c = cls[i];
+                    if (c == 255) continue;
                     var tl = lum[i - w - 1];
                     var t = lum[i - w];
                     var tr = lum[i - w + 1];
@@ -263,47 +270,20 @@ public static class ReconStructuralVerifier
 
                     var gx = (tr + 2f * ri + br) - (tl + 2f * le + bl);
                     var gy = (bl + 2f * bo + br) - (tl + 2f * t + tr);
-                    mag[i] = Math.Abs(gx) + Math.Abs(gy);
-                }
-            }
+                    var mVal = Math.Abs(gx) + Math.Abs(gy);
+                    mag[i] = mVal;
 
-            // 1. Rotation-invariant orthogonality: 36-bin [0..pi) histogram separates true 2D
-            //    orthogonal structures (theta + theta+90 both strong) from rotated 1D roads/fences.
-            //    Atan2 is computed lazily ONLY on strong mineral/edge pixels inside the candidate ROI.
-            const int bins180 = 36;
-            const int halfBins = 18;
-            Span<double> hist = stackalloc double[bins180];
-            double totalW = 0;
-            var edgeCount = 0;
-            var roiY0 = Math.Max(1, by0 - 2);
-            var roiY1 = Math.Min(h - 1, by1 + 2);
-            var roiX0 = Math.Max(1, bx0 - 2);
-            var roiX1 = Math.Min(w - 1, bx1 + 2);
-            for (var y = roiY0; y < roiY1; y++)
-            {
-                var row = y * w;
-                for (var x = roiX0; x < roiX1; x++)
-                {
-                    var i = row + x;
-                    var mVal = mag[i];
-                    if (mVal < 42f || cls[i] is 1 or 4 or 5 or 255) continue;
-                    var tl = lum[i - w - 1];
-                    var t = lum[i - w];
-                    var tr = lum[i - w + 1];
-                    var le = lum[i - 1];
-                    var ri = lum[i + 1];
-                    var bl = lum[i + w - 1];
-                    var bo = lum[i + w];
-                    var br = lum[i + w + 1];
-                    var gx = (tr + 2f * ri + br) - (tl + 2f * le + bl);
-                    var gy = (bl + 2f * bo + br) - (tl + 2f * t + tr);
-                    var a = Math.Atan2(gy, gx);
-                    if (a < 0) a += Math.PI;
-                    if (a >= Math.PI) a -= Math.PI;
-                    var bin = Math.Clamp((int)(a / Math.PI * bins180), 0, bins180 - 1);
-                    hist[bin] += mVal;
-                    totalW += mVal;
-                    edgeCount++;
+                    // 1. Rotation-invariant orthogonality: compute Atan2 lazily ONLY on strong mineral/edge pixels
+                    if (mVal >= 42f && c is not (1 or 4 or 5))
+                    {
+                        var a = Math.Atan2(gy, gx);
+                        if (a < 0) a += Math.PI;
+                        if (a >= Math.PI) a -= Math.PI;
+                        var bin = Math.Clamp((int)(a / Math.PI * bins180), 0, bins180 - 1);
+                        hist[bin] += mVal;
+                        totalW += mVal;
+                        edgeCount++;
+                    }
                 }
             }
 

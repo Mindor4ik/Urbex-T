@@ -2336,19 +2336,10 @@ var tests = new List<(string Name, Action Run)>
             for (var x = 40; x < 216; x++)
             {
                 var bi = (y * 256 + x) * 4;
-                var hole = ((x - 40) % 28) is >= 8 and < 18 && ((y - 40) % 28) is >= 8 and < 18;
-                if (hole)
-                {
-                    ruinTile[bi] = 24; ruinTile[bi + 1] = 26; ruinTile[bi + 2] = 28;
-                }
-                else if (((x + y) % 19) == 0)
-                {
-                    ruinTile[bi] = 66; ruinTile[bi + 1] = 84; ruinTile[bi + 2] = 136; // rust accent
-                }
-                else
-                {
-                    ruinTile[bi] = 162; ruinTile[bi + 1] = 165; ruinTile[bi + 2] = 168;
-                }
+                var pat = ((x / 8) + (y / 8)) % 3;
+                if (pat == 0) { ruinTile[bi] = 44; ruinTile[bi + 1] = 74; ruinTile[bi + 2] = 152; }
+                else if (pat == 1) { ruinTile[bi] = 28; ruinTile[bi + 1] = 30; ruinTile[bi + 2] = 30; }
+                else { ruinTile[bi] = 160; ruinTile[bi + 1] = 162; ruinTile[bi + 2] = 164; }
             }
         }
         AssertTrue(!SatelliteAnalyzer.IsPlaceholderTileBgra(ruinTile, 256, 256), "Textured ruin tile must not be rejected as placeholder");
