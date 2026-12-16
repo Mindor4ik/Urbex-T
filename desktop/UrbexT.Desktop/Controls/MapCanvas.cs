@@ -21,6 +21,7 @@ public sealed class MapCanvas : FrameworkElement
     private bool _showLabels = true;
     private bool _showGrid = true;
     private bool _pickMode;
+    private int _tileInvalidatePending;
 
     private bool _isDragging;
     private bool _dragMoved;
@@ -127,7 +128,17 @@ public sealed class MapCanvas : FrameworkElement
     public void AttachTileService(TileCacheService service)
     {
         _tiles = service;
-        _tiles.TileReady += () => Dispatcher.BeginInvoke(InvalidateVisual);
+        _tiles.TileReady += () =>
+        {
+            if (Interlocked.Exchange(ref _tileInvalidatePending, 1) == 0)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+                {
+                    Interlocked.Exchange(ref _tileInvalidatePending, 0);
+                    InvalidateVisual();
+                });
+            }
+        };
         InvalidateVisual();
     }
 

@@ -18,13 +18,14 @@ public sealed class TileCacheService
     private static readonly TimeSpan ViewportRevalidateAge = TimeSpan.FromHours(6);
     private static readonly TimeSpan ScanFreshWindow = TimeSpan.FromMinutes(5);
 
-    private static readonly int AdaptiveNetConcurrency = Math.Clamp(Environment.ProcessorCount * 2, 12, 24);
+    private static readonly int AdaptiveNetConcurrency = Math.Clamp(Environment.ProcessorCount * 4, 24, 48);
 
     private readonly string _cacheDir;
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _netSlots = new(AdaptiveNetConcurrency, AdaptiveNetConcurrency);
     private readonly ConcurrentDictionary<string, BitmapImage> _memCache = new();
     private readonly ConcurrentDictionary<string, byte> _inFlight = new();
+    private readonly ConcurrentDictionary<string, Task<ReconFetchedTile>> _inFlightByteFetches = new();
     private readonly ConcurrentDictionary<string, DateTime> _sessionVerifiedUtc = new();
     private volatile string _activeSource = "google";
     private int _pruningMemCache;
@@ -41,7 +42,12 @@ public sealed class TileCacheService
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             ConnectTimeout = TimeSpan.FromSeconds(8),
         };
-        _http = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(12) };
+        _http = new HttpClient(handler, disposeHandler: true)
+        {
+            Timeout = TimeSpan.FromSeconds(12),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
     }
@@ -86,20 +92,10 @@ public sealed class TileCacheService
             return cached;
         }
 
-        if (File.Exists(diskPath))
-        {
-            var bmp = TryLoadBitmap(diskPath);
-            if (bmp is not null)
-            {
-                PutInMemory(key, bmp);
-                TriggerBackgroundRevalidateIfStale(src, z, wrappedX, y, key, diskPath);
-                return bmp;
-            }
-        }
-
+        // Offload both disk read and JPEG decode off the UI render thread onto worker threads
         if (_inFlight.TryAdd(key, 1))
         {
-            _ = FetchTileAsync(src, z, wrappedX, y, key, diskPath);
+            _ = Task.Run(() => LoadFromDiskOrNetworkAsync(src, z, wrappedX, y, key, diskPath));
         }
         return null;
     }
@@ -107,52 +103,59 @@ public sealed class TileCacheService
     private void TriggerBackgroundRevalidateIfStale(string src, int z, int wrappedX, int y, string key, string diskPath)
     {
         if (_sessionVerifiedUtc.ContainsKey(key)) return;
+        if (_inFlight.TryAdd(key, 1))
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (File.Exists(diskPath))
+                    {
+                        var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(diskPath);
+                        if (age < ViewportRevalidateAge)
+                        {
+                            _sessionVerifiedUtc.TryAdd(key, DateTime.UtcNow);
+                            return;
+                        }
+                    }
+
+                    await FetchNetworkTileForUiCoreAsync(src, z, wrappedX, y, key, diskPath).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Ignore transient tile revalidation failure
+                }
+                finally
+                {
+                    _inFlight.TryRemove(key, out _);
+                }
+            });
+        }
+    }
+
+    private async Task LoadFromDiskOrNetworkAsync(string src, int z, int x, int y, string key, string diskPath)
+    {
         try
         {
             if (File.Exists(diskPath))
             {
-                var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(diskPath);
-                if (age < ViewportRevalidateAge)
+                var bytes = await File.ReadAllBytesAsync(diskPath).ConfigureAwait(false);
+                var bmp = TryLoadBitmapFromBytes(bytes);
+                if (bmp is not null)
                 {
-                    _sessionVerifiedUtc.TryAdd(key, DateTime.UtcNow);
-                    return;
-                }
-            }
-        }
-        catch
-        {
-            return;
-        }
+                    PutInMemory(key, bmp);
+                    TileReady?.Invoke();
 
-        if (_inFlight.TryAdd(key, 1))
-        {
-            _ = FetchTileAsync(src, z, wrappedX, y, key, diskPath);
-        }
-    }
-
-    private async Task FetchTileAsync(string src, int z, int x, int y, string key, string diskPath)
-    {
-        try
-        {
-            await _netSlots.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                var fetched = await FetchFromNetworkWithRevalidationAsync(src, z, x, y, diskPath, CancellationToken.None)
-                    .ConfigureAwait(false);
-                if (fetched.Bytes is not null && fetched.FromNetworkFresh)
-                {
-                    var bmp = TryLoadBitmapFromBytes(fetched.Bytes);
-                    if (bmp is not null)
+                    var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(diskPath);
+                    if (age < ViewportRevalidateAge)
                     {
-                        PutInMemory(key, bmp);
-                        TileReady?.Invoke();
+                        _sessionVerifiedUtc.TryAdd(key, DateTime.UtcNow);
+                        return;
                     }
                 }
             }
-            finally
-            {
-                _netSlots.Release();
-            }
+
+            await FetchNetworkTileForUiCoreAsync(src, z, x, y, key, diskPath).ConfigureAwait(false);
         }
         catch
         {
@@ -161,6 +164,29 @@ public sealed class TileCacheService
         finally
         {
             _inFlight.TryRemove(key, out _);
+        }
+    }
+
+    private async Task FetchNetworkTileForUiCoreAsync(string src, int z, int x, int y, string key, string diskPath)
+    {
+        await _netSlots.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var fetched = await FetchFromNetworkWithRevalidationAsync(src, z, x, y, diskPath, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (fetched.Bytes is not null && fetched.FromNetworkFresh)
+            {
+                var bmp = TryLoadBitmapFromBytes(fetched.Bytes);
+                if (bmp is not null)
+                {
+                    PutInMemory(key, bmp);
+                    TileReady?.Invoke();
+                }
+            }
+        }
+        finally
+        {
+            _netSlots.Release();
         }
     }
 
@@ -208,91 +234,115 @@ public sealed class TileCacheService
         var wrappedX = ((x % maxTile) + maxTile) % maxTile;
         var src = string.Equals(sourceId, "arcgis", StringComparison.OrdinalIgnoreCase) ? "arcgis" : "google";
         var key = BuildMemKey(src, z, wrappedX, y);
-        var diskPath = GetDiskPath(src, z, wrappedX, y);
-        var hasDisk = File.Exists(diskPath);
+        var inFlightKey = $"{key}:{(preferFresh ? 'F' : 'C')}:{(populateUiCache ? 'U' : 'R')}";
 
-        // Reuse within short active session window or when offline-only cache is preferred
-        var recentlyVerified = _sessionVerifiedUtc.TryGetValue(key, out var verifiedUtc) &&
-                               (DateTime.UtcNow - verifiedUtc) <= ScanFreshWindow;
-        if (hasDisk && (!preferFresh || recentlyVerified))
-        {
-            try
-            {
-                var existing = await File.ReadAllBytesAsync(diskPath, ct).ConfigureAwait(false);
-                if (existing.Length > 256)
-                {
-                    if (populateUiCache)
-                    {
-                        var bmp = TryLoadBitmapFromBytes(existing);
-                        if (bmp is not null) PutInMemory(key, bmp);
-                    }
-                    return new ReconFetchedTile(existing, false, false);
-                }
-            }
-            catch
-            {
-                // Fall back to network fetch
-            }
-        }
+        var sharedTask = _inFlightByteFetches.GetOrAdd(
+            inFlightKey,
+            _ => FetchLatestTileBytesCoalescedAsync(src, z, wrappedX, y, key, inFlightKey, preferFresh, populateUiCache));
 
-        // Network fetch (with conditional If-Modified-Since revalidation when cached on disk)
+        return ct.CanBeCanceled
+            ? await sharedTask.WaitAsync(ct).ConfigureAwait(false)
+            : await sharedTask.ConfigureAwait(false);
+    }
+
+    private async Task<ReconFetchedTile> FetchLatestTileBytesCoalescedAsync(
+        string src,
+        int z,
+        int wrappedX,
+        int y,
+        string key,
+        string inFlightKey,
+        bool preferFresh,
+        bool populateUiCache)
+    {
         try
         {
-            await _netSlots.WaitAsync(ct).ConfigureAwait(false);
-            try
+            var diskPath = GetDiskPath(src, z, wrappedX, y);
+            var hasDisk = File.Exists(diskPath);
+
+            // Reuse within short active session window or when offline-only cache is preferred
+            var recentlyVerified = _sessionVerifiedUtc.TryGetValue(key, out var verifiedUtc) &&
+                                   (DateTime.UtcNow - verifiedUtc) <= ScanFreshWindow;
+            if (hasDisk && (!preferFresh || recentlyVerified))
             {
-                var netResult = await FetchFromNetworkWithRevalidationAsync(src, z, wrappedX, y, diskPath, ct)
-                    .ConfigureAwait(false);
-                if (netResult.Bytes is not null)
+                try
                 {
-                    if (populateUiCache && netResult.FromNetworkFresh)
+                    var existing = await File.ReadAllBytesAsync(diskPath).ConfigureAwait(false);
+                    if (existing.Length > 256)
                     {
-                        var bmp = TryLoadBitmapFromBytes(netResult.Bytes);
-                        if (bmp is not null)
+                        if (populateUiCache)
                         {
-                            PutInMemory(key, bmp);
-                            TileReady?.Invoke();
+                            var bmp = TryLoadBitmapFromBytes(existing);
+                            if (bmp is not null) PutInMemory(key, bmp);
                         }
+                        return new ReconFetchedTile(existing, false, false);
                     }
-                    return netResult;
+                }
+                catch
+                {
+                    // Fall back to network fetch
                 }
             }
-            finally
-            {
-                _netSlots.Release();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            // Fall through to offline disk cache if available
-        }
 
-        if (hasDisk)
-        {
+            // Network fetch (with conditional If-Modified-Since revalidation when cached on disk)
             try
             {
-                var offlineBytes = await File.ReadAllBytesAsync(diskPath, ct).ConfigureAwait(false);
-                if (offlineBytes.Length > 256)
+                await _netSlots.WaitAsync().ConfigureAwait(false);
+                try
                 {
-                    if (populateUiCache)
+                    var netResult = await FetchFromNetworkWithRevalidationAsync(src, z, wrappedX, y, diskPath, CancellationToken.None)
+                        .ConfigureAwait(false);
+                    if (netResult.Bytes is not null)
                     {
-                        var bmp = TryLoadBitmapFromBytes(offlineBytes);
-                        if (bmp is not null) PutInMemory(key, bmp);
+                        if (populateUiCache && netResult.FromNetworkFresh)
+                        {
+                            var bmp = TryLoadBitmapFromBytes(netResult.Bytes);
+                            if (bmp is not null)
+                            {
+                                PutInMemory(key, bmp);
+                                TileReady?.Invoke();
+                            }
+                        }
+                        return netResult;
                     }
-                    return new ReconFetchedTile(offlineBytes, false, false);
+                }
+                finally
+                {
+                    _netSlots.Release();
                 }
             }
             catch
             {
-                // Ignore disk read failure
+                // Fall through to offline disk cache if available
             }
-        }
 
-        return new ReconFetchedTile(null, false, false);
+            if (hasDisk)
+            {
+                try
+                {
+                    var offlineBytes = await File.ReadAllBytesAsync(diskPath).ConfigureAwait(false);
+                    if (offlineBytes.Length > 256)
+                    {
+                        if (populateUiCache)
+                        {
+                            var bmp = TryLoadBitmapFromBytes(offlineBytes);
+                            if (bmp is not null) PutInMemory(key, bmp);
+                        }
+                        return new ReconFetchedTile(offlineBytes, false, false);
+                    }
+                }
+                catch
+                {
+                    // Ignore disk read failure
+                }
+            }
+
+            return new ReconFetchedTile(null, false, false);
+        }
+        finally
+        {
+            _inFlightByteFetches.TryRemove(inFlightKey, out _);
+        }
     }
 
     private readonly SemaphoreSlim _waybackConfigLock = new(1, 1);
@@ -557,6 +607,7 @@ public sealed class TileCacheService
     {
         _memCache.Clear();
         _inFlight.Clear();
+        _inFlightByteFetches.Clear();
         _sessionVerifiedUtc.Clear();
         if (Directory.Exists(_cacheDir))
         {
