@@ -95,12 +95,30 @@ public static class ReconImageService
             {
                 source.CopyPixels(srcBuf, srcStride, 0);
                 var pixels = new byte[dstStride * h];
-                for (int si = 0, di = 0, p = 0; p < pxCount; p++, si += 3, di += 4)
+                if (pxCount >= 65_536)
                 {
-                    pixels[di] = srcBuf[si];
-                    pixels[di + 1] = srcBuf[si + 1];
-                    pixels[di + 2] = srcBuf[si + 2];
-                    pixels[di + 3] = 255;
+                    Parallel.For(0, h, y =>
+                    {
+                        var si = y * srcStride;
+                        var di = y * dstStride;
+                        for (var x = 0; x < w; x++, si += 3, di += 4)
+                        {
+                            pixels[di] = srcBuf[si];
+                            pixels[di + 1] = srcBuf[si + 1];
+                            pixels[di + 2] = srcBuf[si + 2];
+                            pixels[di + 3] = 255;
+                        }
+                    });
+                }
+                else
+                {
+                    for (int si = 0, di = 0, p = 0; p < pxCount; p++, si += 3, di += 4)
+                    {
+                        pixels[di] = srcBuf[si];
+                        pixels[di + 1] = srcBuf[si + 1];
+                        pixels[di + 2] = srcBuf[si + 2];
+                        pixels[di + 3] = 255;
+                    }
                 }
                 return (w, h, pixels);
             }
@@ -265,7 +283,7 @@ public static class ReconImageService
         int dstH)
     {
         var dst = new byte[dstW * dstH * 4];
-        for (var dy = 0; dy < dstH; dy++)
+        void ProcessRow(int dy)
         {
             var syFloat = srcY0 + (dy + 0.5) * srcH / dstH - 0.5;
             var y0 = Math.Clamp((int)Math.Floor(syFloat), srcY0, srcY0 + srcH - 1);
@@ -298,6 +316,15 @@ public static class ReconImageService
                 dst[di + 3] = 255;
             }
         }
+
+        if ((long)dstW * dstH >= 65_536)
+        {
+            Parallel.For(0, dstH, ProcessRow);
+        }
+        else
+        {
+            for (var dy = 0; dy < dstH; dy++) ProcessRow(dy);
+        }
         return dst;
     }
 
@@ -316,20 +343,33 @@ public static class ReconImageService
         var range = maxL - minL;
         if (range < 24 || range > 215) return;
 
-        // Gentle 35% contrast blend so natural colors stay authentic while dark ruins lift cleanly
+        // Gentle 38% contrast blend so natural colors stay authentic while dark ruins lift cleanly
         var gain = Math.Clamp(225.0 / range, 1.05, 1.42);
         var center = (minL + maxL) * 0.5;
-        for (var i = 0; i < total; i++)
+        void ProcessRow(int y)
         {
-            var bi = i * 4;
-            for (var c = 0; c < 3; c++)
+            var rowOff = y * w * 4;
+            for (var x = 0; x < w; x++)
             {
-                var orig = bgra[bi + c];
-                var stretched = center + (orig - center) * gain;
-                var blended = orig * 0.62 + stretched * 0.38;
-                bgra[bi + c] = (byte)Math.Clamp(Math.Round(blended), 0, 255);
+                var bi = rowOff + x * 4;
+                for (var c = 0; c < 3; c++)
+                {
+                    var orig = bgra[bi + c];
+                    var stretched = center + (orig - center) * gain;
+                    var blended = orig * 0.62 + stretched * 0.38;
+                    bgra[bi + c] = (byte)Math.Clamp(Math.Round(blended), 0, 255);
+                }
+                bgra[bi + 3] = 255;
             }
-            bgra[bi + 3] = 255;
+        }
+
+        if (total >= 65_536)
+        {
+            Parallel.For(0, h, ProcessRow);
+        }
+        else
+        {
+            for (var y = 0; y < h; y++) ProcessRow(y);
         }
     }
 

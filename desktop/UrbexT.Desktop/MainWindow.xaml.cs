@@ -116,6 +116,7 @@ public partial class MainWindow : Window
 
         SettingsView.SettingsUpdated += SaveAndRefresh;
         SettingsView.StateReloaded += RefreshAllViews;
+        SettingsView.AiModelChanged += () => ReconView.RefreshAiModelState();
         SettingsView.OpenCommsRequested += () => SwitchTab("comms");
         SettingsView.OpenReconRequested += () => SwitchTab("recon");
     }

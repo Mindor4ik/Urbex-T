@@ -703,7 +703,7 @@
                         </Grid>
                     </Border>
 
-                    <Border x:Name="ExpReconCard" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20" ClipToBounds="False">
+                    <Border x:Name="ExpReconCard" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20" Margin="0,0,0,14" ClipToBounds="False">
                         <StackPanel ClipToBounds="False">
                             <TextBlock Text="Поиск объектов по спутниковым снимкам" FontSize="16" FontWeight="Bold" Margin="0,0,0,14"/>
 
@@ -748,6 +748,131 @@
                                 <TextBlock x:Name="ExpReconStatusText" VerticalAlignment="Center" FontSize="12" Foreground="#98A49E"
                                            Text="Включите тумблер выше, чтобы активировать режим в левой панели."/>
                             </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Stage 2 ONNX AI Model Downloader & Manager -->
+                    <Border x:Name="ExpAiModelsCard" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="10" Padding="20" ClipToBounds="False">
+                        <StackPanel ClipToBounds="False">
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Загрузчик ИИ-моделей (Stage 2 ONNX)" FontSize="16" FontWeight="Bold" Foreground="#E6EBE8"/>
+                                        <Border Background="#111C16" BorderBrush="#5B9D72" BorderThickness="1" CornerRadius="5" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="~8–20 МБ" FontSize="10" FontWeight="Bold" Foreground="#6DB386"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="Лёгкие нейросети (224×224) для дооценки кандидатов поверх геометрии и спектров. Занимают мало места и работают на DirectML GPU / CPU."
+                                               Foreground="#98A49E" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Active ONNX Model Status -->
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock x:Name="AiModelStatusTitleText" Text="Состояние модели: проверка..." FontWeight="SemiBold" Foreground="#E6EBE8" FontSize="12.5"/>
+                                    <TextBlock x:Name="AiModelStatusSubText" Text="Путь: %LOCALAPPDATA%\UrbexT\models\recon-model.onnx" Foreground="#98A49E" FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Section 1: Check Official GitHub Releases -->
+                            <TextBlock Text="Готовые модели из релизов (Mindor4ik/Urbex-T)" FontSize="12" FontWeight="SemiBold" Foreground="#E6EBE8" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="CheckReleaseModelsBtn" Grid.Column="0" Style="{StaticResource TacticalButton}" Padding="11,7" Click="OnCheckReleaseModelsClick">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconRotateCcwGeom}" Stroke="#E6EBE8" StrokeThickness="1.7"
+                                              Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Проверить релизы" FontSize="12" Foreground="#E6EBE8"/>
+                                    </StackPanel>
+                                </Button>
+                                <ComboBox x:Name="ReleaseModelsCombo" Grid.Column="2" Style="{StaticResource TacticalComboBox}" IsEnabled="False"/>
+                                <Button x:Name="DownloadReleaseModelBtn" Grid.Column="4" Style="{StaticResource PrimaryButton}" Padding="12,7" IsEnabled="False" Click="OnDownloadReleaseModelClick">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconDownloadGeom}" Stroke="#0C0F0E" StrokeThickness="1.9"
+                                              Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Скачать" FontSize="12" FontWeight="Bold" Foreground="#0C0F0E"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <!-- Section 2: Direct HTTPS URL Downloader -->
+                            <TextBlock Text="Загрузка по прямой ссылке (.onnx)" FontSize="12" FontWeight="SemiBold" Foreground="#E6EBE8" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="CustomModelUrlBox" Grid.Column="0" Style="{StaticResource TacticalTextBox}"
+                                         services:TextBoxHelper.Placeholder="https://.../recon-model.onnx"/>
+                                <Button x:Name="DownloadCustomUrlBtn" Grid.Column="2" Style="{StaticResource PrimaryButton}" Padding="12,7" Click="OnDownloadCustomUrlClick">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconDownloadGeom}" Stroke="#0C0F0E" StrokeThickness="1.9"
+                                              Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Скачать URL" FontSize="12" FontWeight="Bold" Foreground="#0C0F0E"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="CancelModelDownloadBtn" Grid.Column="4" Content="Отмена" Style="{StaticResource TacticalButton}" Padding="11,7"
+                                        Visibility="Collapsed" Click="OnCancelModelDownloadClick"/>
+                            </Grid>
+
+                            <!-- Download Progress Bar -->
+                            <StackPanel x:Name="ModelDownloadProgressPanel" Visibility="Collapsed" Margin="0,0,0,10">
+                                <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Height="8" ClipToBounds="True">
+                                    <Border x:Name="ModelDownloadProgressFill" Background="#5B9D72" CornerRadius="3" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform x:Name="ModelDownloadProgressScale" ScaleX="0" ScaleY="1"/>
+                                        </Border.RenderTransform>
+                                    </Border>
+                                </Border>
+                                <TextBlock x:Name="ModelDownloadProgressText" Text="0%" FontSize="11" Foreground="#98A49E" Margin="0,4,0,0"/>
+                            </StackPanel>
+
+                            <TextBlock x:Name="AiModelActionStatusText" FontSize="11.5" Foreground="#98A49E" Margin="0,0,0,12" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+                            <!-- Section 3: Local File Import / Folder / Delete -->
+                            <WrapPanel Margin="0,0,0,12">
+                                <Button x:Name="ImportOnnxFileBtn" Content="Выбрать .onnx с диска" Style="{StaticResource TacticalButton}" Margin="0,0,8,6" Click="OnImportOnnxFileClick"/>
+                                <Button x:Name="OpenModelsFolderBtn" Content="Папка моделей" Style="{StaticResource TacticalButton}" Margin="0,0,8,6" Click="OnOpenModelsFolderClick"/>
+                                <Button x:Name="DeleteAiModelBtn" Content="Удалить модель" Style="{StaticResource DangerButton}" Margin="0,0,0,6" Click="OnDeleteAiModelClick"/>
+                            </WrapPanel>
+
+                            <!-- Section 4: Compact Backbone Reference & Local Dataset Training -->
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock Text="Локальное обучение по вашему датасету (+ / - в Разведке)" FontWeight="SemiBold" Foreground="#6DB386" FontSize="12" Margin="0,0,0,4"/>
+                                    <TextBlock Text="MobileNetV3-Small ≈ 8–10 МБ · EfficientNet-B0 ≈ 16–20 МБ · ConvNeXt-Tiny ≈ 108 МБ. После обучения файл сразу сохраняется как recon-model.onnx."
+                                               Foreground="#98A49E" FontSize="11" LineHeight="15.5" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="TrainArchPresetBox" Grid.Column="0" Style="{StaticResource TacticalComboBox}"/>
+                                        <Button x:Name="CopyTrainCmdBtn" Grid.Column="2" Style="{StaticResource TacticalButton}" Padding="11,7" Click="OnCopyTrainCommandClick">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconCopyGeom}" Stroke="#E6EBE8" StrokeThickness="1.7"
+                                                      Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock Text="Копировать команду" FontSize="12" Foreground="#E6EBE8"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>

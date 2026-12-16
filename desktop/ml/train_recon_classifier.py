@@ -92,8 +92,10 @@ class ReconCropDataset(Dataset):
 
 
 def build_transforms(img_size: int) -> Tuple[transforms.Compose, transforms.Compose]:
+    resize_dim = int(round(img_size * 1.12))
     train_tf = transforms.Compose([
-        transforms.Resize((img_size, img_size)),
+        transforms.Resize((resize_dim, resize_dim)),
+        transforms.RandomResizedCrop(img_size, scale=(0.75, 1.0), ratio=(0.85, 1.18)),
         transforms.RandomHorizontalFlip(p=0.5),
         transforms.RandomVerticalFlip(p=0.5),
         transforms.RandomChoice([
@@ -113,6 +115,28 @@ def build_transforms(img_size: int) -> Tuple[transforms.Compose, transforms.Comp
         transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
     ])
     return train_tf, val_tf
+
+
+class TemperatureScaledClassifier(nn.Module):
+    def __init__(self, backbone: nn.Module, temperature: float):
+        super().__init__()
+        self.backbone = backbone
+        self.register_buffer("temperature", torch.tensor([float(temperature)], dtype=torch.float32))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.backbone(x) / self.temperature
+
+
+def fit_temperature(logits: np.ndarray, y_true: np.ndarray) -> float:
+    best_t = 1.0
+    best_nll = float("inf")
+    for t in np.arange(0.5, 3.01, 0.05):
+        probs = 1.0 / (1.0 + np.exp(-np.clip(logits / float(t), -40.0, 40.0)))
+        nll = -float(np.mean(y_true * np.log(probs + 1e-9) + (1.0 - y_true) * np.log(1.0 - probs + 1e-9)))
+        if nll < best_nll:
+            best_nll = nll
+            best_t = float(t)
+    return best_t
 
 
 def find_best_threshold(y_true: np.ndarray, probs: np.ndarray) -> Tuple[float, float]:
@@ -149,10 +173,11 @@ def export_onnx(model: nn.Module, out_path: Path, img_size: int, device: torch.d
     onnx.checker.check_model(onnx_model)
 
     sess = ort.InferenceSession(str(tmp_path), providers=["CPUExecutionProvider"])
-    test_in = np.random.randn(1, 3, img_size, img_size).astype(np.float32)
-    test_out = sess.run(["logits"], {"input": test_in})[0]
-    if test_out.shape != (1, 1):
-        raise RuntimeError(f"Unexpected ONNX output shape: {test_out.shape}, expected (1, 1)")
+    for bs in (1, 8):
+        test_in = np.random.randn(bs, 3, img_size, img_size).astype(np.float32)
+        test_out = sess.run(["logits"], {"input": test_in})[0]
+        if test_out.shape != (bs, 1):
+            raise RuntimeError(f"Unexpected ONNX output shape for batch={bs}: {test_out.shape}, expected ({bs}, 1)")
 
     tmp_path.replace(out_path)
 
@@ -161,7 +186,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train Stage 2 Urbex-T ONNX candidate classifier.")
     parser.add_argument("--dataset-dir", type=Path, default=default_dataset_dir())
     parser.add_argument("--out", type=Path, default=default_model_out())
-    parser.add_argument("--arch", type=str, default="efficientnet_b0", choices=["efficientnet_b0", "convnext_tiny"])
+    parser.add_argument(
+        "--arch",
+        type=str,
+        default="efficientnet_b0",
+        choices=["mobilenetv3_small_100", "efficientnet_b0", "convnext_tiny"],
+    )
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=3e-4)
@@ -253,9 +283,25 @@ def main() -> None:
     if best_state is not None:
         model.load_state_dict(best_state)
 
-    model_cpu = model.to(torch.device("cpu"))
+    model.eval()
+    val_logits: List[float] = []
+    val_targets: List[int] = []
+    with torch.no_grad():
+        for x, y in val_loader:
+            logits = model(x.to(device)).squeeze(1).cpu().numpy()
+            val_logits.extend(logits.tolist())
+            val_targets.extend(y.squeeze(1).cpu().numpy().astype(int).tolist())
+
+    logits_np = np.array(val_logits, dtype=np.float64)
+    targets_np = np.array(val_targets, dtype=np.float64)
+    best_t = fit_temperature(logits_np, targets_np)
+    cal_probs = 1.0 / (1.0 + np.exp(-np.clip(logits_np / best_t, -40.0, 40.0)))
+    cal_th, cal_f1 = find_best_threshold(targets_np.astype(int), cal_probs)
+    print(f"Temperature scaling: T={best_t:.2f} | calibrated val_f1={cal_f1:.4f} @ th={cal_th:.2f}")
+
+    model_cpu = TemperatureScaledClassifier(model.to(torch.device("cpu")), best_t)
     export_onnx(model_cpu, args.out, args.img_size, torch.device("cpu"))
-    print(f"Exported verified ONNX model -> {args.out} (best val_auc={best_auc:.4f})")
+    print(f"Exported verified dynamic-batch ONNX model -> {args.out} (best val_auc={best_auc:.4f}, T={best_t:.2f})")
 
 
 if __name__ == "__main__":

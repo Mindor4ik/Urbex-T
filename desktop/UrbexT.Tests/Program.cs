@@ -1641,21 +1641,43 @@ var tests = new List<(string Name, Action Run)>
         AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(360, 16), 90, "Z16 quarters tile side to keep area");
         AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(5, 16), 3, "Small zone clamps >= 3 tiles at Z16");
     }),
-    ("40. BuildSubZoneChunks splits large grids into overlapping 10x10 sub-zones and preserves ruin detection", () =>
+    ("40. BuildSubZoneChunks splits large grids edge-to-edge without overlaps and preserves ruin detection", () =>
     {
+        static void AssertExactBorderToBorderPartition(List<SubZoneChunk> chunks, int minTx, int minTy, int cols, int rows)
+        {
+            long areaSum = 0;
+            for (var i = 0; i < chunks.Count; i++)
+            {
+                var a = chunks[i];
+                AssertTrue(a.Cols is >= 6 and <= 10 && a.Rows is >= 6 and <= 10, $"Balanced sub-zone size expected 6..10, got {a.Cols}x{a.Rows}");
+                AssertTrue(a.MinTileX >= minTx && a.MinTileX + a.Cols <= minTx + cols, "Chunk X within sector bounds");
+                AssertTrue(a.MinTileY >= minTy && a.MinTileY + a.Rows <= minTy + rows, "Chunk Y within sector bounds");
+                areaSum += (long)a.Cols * a.Rows;
+                for (var j = i + 1; j < chunks.Count; j++)
+                {
+                    var b = chunks[j];
+                    var ox = Math.Min(a.MinTileX + a.Cols, b.MinTileX + b.Cols) - Math.Max(a.MinTileX, b.MinTileX);
+                    var oy = Math.Min(a.MinTileY + a.Rows, b.MinTileY + b.Rows) - Math.Max(a.MinTileY, b.MinTileY);
+                    AssertTrue(ox <= 0 || oy <= 0, $"Sub-zones {i} and {j} must not overlap");
+                }
+            }
+            AssertEqual(areaSum, (long)cols * rows, "Edge-to-edge sub-zones must cover exact sector area");
+        }
+
         var single = SatelliteAnalyzer.BuildSubZoneChunks(100, 200, 9, 9);
         AssertEqual(single.Count, 1, "9x9 uses single direct zone");
 
         var medium = SatelliteAnalyzer.BuildSubZoneChunks(100, 200, 15, 15);
-        AssertEqual(medium.Count, 4, "15x15 splits into 4 overlapping 10x10 sub-zones");
-        AssertTrue(medium.All(c => c.Cols == 10 && c.Rows == 10), "Snapped border chunks retain full 10x10 context");
+        AssertEqual(medium.Count, 4, "15x15 splits into 4 balanced edge-to-edge sub-zones");
+        AssertExactBorderToBorderPartition(medium, 100, 200, 15, 15);
 
         var maxSector = SatelliteAnalyzer.BuildSubZoneChunks(100, 200, 360, 360);
-        AssertEqual(maxSector.Count, 2025, "360x360 splits into 45x45 = 2025 overlapping 10x10 sub-zones");
+        AssertEqual(maxSector.Count, 1296, "360x360 splits into 36x36 = 1296 edge-to-edge 10x10 sub-zones");
         AssertEqual(maxSector[0].MinTileX, 100, "First chunk starts at minTileX");
         AssertEqual(maxSector[^1].MinTileX + maxSector[^1].Cols, 460, "Last chunk reaches right edge");
         AssertEqual(maxSector[^1].MinTileY + maxSector[^1].Rows, 560, "Last chunk reaches bottom edge");
-        AssertTrue(maxSector.All(c => c.Cols == 10 && c.Rows == 10), "No tiny context-starved edge slivers");
+        AssertTrue(maxSector.All(c => c.Cols == 10 && c.Rows == 10), "All 360x360 chunks are exact 10x10 tiles");
+        AssertExactBorderToBorderPartition(maxSector, 100, 200, 360, 360);
 
         // Accuracy parity: ruin placed inside a chunked 20x20 sector vs isolated 9x9 sector
         const int w = 256, h = 256;
@@ -1990,6 +2012,406 @@ var tests = new List<(string Name, Action Run)>
         {
             if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true);
         }
+    }),
+    ("47. ReconStructuralVerifier detects rotated contours, forest dead-end trail, entrance void, and suppresses pine shadows", () =>
+    {
+        const int tw = 256, th = 256, tx0 = 178788, ty0 = 80108, zoom = 18;
+        static Dictionary<(int, int), byte[]> BuildGrid(Action<int, int, byte[], int> paint)
+        {
+            var dict = new Dictionary<(int, int), byte[]>(4);
+            for (var ty = 0; ty < 2; ty++)
+            {
+                for (var tx = 0; tx < 2; tx++)
+                {
+                    var buf = new byte[tw * th * 4];
+                    for (var y = 0; y < th; y++)
+                    {
+                        for (var x = 0; x < tw; x++)
+                        {
+                            paint(tx * tw + x, ty * th + y, buf, (y * tw + x) * 4);
+                        }
+                    }
+                    dict[(tx0 + tx, ty0 + ty)] = buf;
+                }
+            }
+            return dict;
+        }
+
+        var cLatMin = GeoMath.TileYToLat(ty0 + 282.0 / 256.0, zoom);
+        var cLatMax = GeoMath.TileYToLat(ty0 + 230.0 / 256.0, zoom);
+        var cLonMin = GeoMath.TileXToLon(tx0 + 230.0 / 256.0, zoom);
+        var cLonMax = GeoMath.TileXToLon(tx0 + 282.0 / 256.0, zoom);
+        var cand = new ReconCandidate
+        {
+            Id = "t47",
+            Lat = (cLatMin + cLatMax) / 2.0,
+            Lon = (cLonMin + cLonMax) / 2.0,
+            LatMin = cLatMin,
+            LatMax = cLatMax,
+            LonMin = cLonMin,
+            LonMax = cLonMax,
+            ConfidencePercent = 62,
+            SignalEdges = 0.50,
+            SignalDecay = 0.35,
+        };
+
+        var ang = 24.0 * Math.PI / 180.0;
+        var cosA = Math.Cos(ang);
+        var sinA = Math.Sin(ang);
+        var bunkerTiles = BuildGrid((gx, gy, buf, bi) =>
+        {
+            // Base forest canopy
+            buf[bi] = 38; buf[bi + 1] = 94; buf[bi + 2] = 36; buf[bi + 3] = 255;
+
+            // Rotated 24-deg concrete structure centered at (256, 256)
+            var dx = gx - 256.0;
+            var dy = gy - 256.0;
+            var u = dx * cosA + dy * sinA;
+            var v = -dx * sinA + dy * cosA;
+            if (Math.Abs(u) <= 22.0 && Math.Abs(v) <= 18.0)
+            {
+                if (gx is >= 246 and < 256 && gy is >= 248 and < 258)
+                {
+                    // Dark portal void bracketed by concrete
+                    buf[bi] = 18; buf[bi + 1] = 20; buf[bi + 2] = 22;
+                }
+                else
+                {
+                    buf[bi] = 164; buf[bi + 1] = 166; buf[bi + 2] = 168;
+                }
+            }
+            else if (gx is >= 250 and <= 262 && gy is >= 280 and <= 440)
+            {
+                // Single-ended dead-end access track leading south into forest
+                buf[bi] = 122; buf[bi + 1] = 128; buf[bi + 2] = 132;
+            }
+        });
+
+        var evDeadEnd = ReconStructuralVerifier.VerifyOnTiles(cand, bunkerTiles, tx0, ty0, 2, 2, zoom, "forest_bunker");
+        AssertTrue(evDeadEnd.Rectilinearity >= 0.44, $"Expected rotated orthogonality >= 0.44, got {evDeadEnd.Rectilinearity}");
+        AssertTrue(evDeadEnd.DeadEndTrail >= 0.45, $"Expected forest dead-end trail >= 0.45, got {evDeadEnd.DeadEndTrail}");
+        AssertTrue(evDeadEnd.EntranceVoid >= 0.45, $"Expected entrance void >= 0.45, got {evDeadEnd.EntranceVoid}");
+        AssertTrue(evDeadEnd.ConfidenceDelta >= 8, $"Expected combined structural boost >= +8, got {evDeadEnd.ConfidenceDelta}");
+        AssertTrue(ReconStructuralVerifier.ApplyDelta(cand.ConfidencePercent, evDeadEnd.ConfidenceDelta) > cand.ConfidencePercent,
+            "ApplyDelta must raise candidate confidence");
+
+        var throughTiles = BuildGrid((gx, gy, buf, bi) =>
+        {
+            buf[bi] = 38; buf[bi + 1] = 94; buf[bi + 2] = 36; buf[bi + 3] = 255;
+            if (gx is >= 250 and <= 262)
+            {
+                buf[bi] = 122; buf[bi + 1] = 128; buf[bi + 2] = 132;
+            }
+        });
+        var roadCand = new ReconCandidate
+        {
+            Id = "t47-road",
+            Lat = cand.Lat,
+            Lon = cand.Lon,
+            LatMin = cLatMin,
+            LatMax = cLatMax,
+            LonMin = GeoMath.TileXToLon(tx0 + 244.0 / 256.0, zoom),
+            LonMax = GeoMath.TileXToLon(tx0 + 268.0 / 256.0, zoom),
+            ConfidencePercent = 62,
+        };
+        var evThrough = ReconStructuralVerifier.VerifyOnTiles(roadCand, throughTiles, tx0, ty0, 2, 2, zoom, "forest_bunker");
+        AssertEqual(evThrough.DeadEndTrail, 0.0, "Through-road must not score as dead-end trail");
+        AssertTrue(evThrough.ConfidenceDelta <= 0, $"Through-road without perimeter should penalize <= 0, got {evThrough.ConfidenceDelta}");
+
+        var shadowTiles = BuildGrid((gx, gy, buf, bi) =>
+        {
+            buf[bi] = 38; buf[bi + 1] = 94; buf[bi + 2] = 36; buf[bi + 3] = 255;
+            if (gx is >= 246 and < 260 && gy is >= 246 and < 260)
+            {
+                buf[bi] = 26; buf[bi + 1] = 34; buf[bi + 2] = 26;
+            }
+        });
+        var evShadow = ReconStructuralVerifier.VerifyOnTiles(cand, shadowTiles, tx0, ty0, 2, 2, zoom, "forest_bunker");
+        AssertTrue(evShadow.EntranceVoid < 0.2, $"Pine shadow in foliage must not trigger EntranceVoid, got {evShadow.EntranceVoid}");
+    }),
+    ("48. IoU-aware DeduplicateAndRankCandidates preserves distinct adjacent structures while merging overlaps", () =>
+    {
+        var c1 = new ReconCandidate
+        {
+            Id = "b1",
+            ConfidencePercent = 82,
+            EstimatedAreaM2 = 400,
+            Lat = 57.150000,
+            Lon = 65.500000,
+            LatMin = 57.149910,
+            LatMax = 57.150090,
+            LonMin = 65.499840,
+            LonMax = 65.500160,
+        };
+        // Distinct neighboring hall ~28 m east (< 48 m legacy threshold) with non-overlapping bbox (IoU = 0)
+        var c2Adjacent = new ReconCandidate
+        {
+            Id = "b2-adj",
+            ConfidencePercent = 76,
+            EstimatedAreaM2 = 380,
+            Lat = 57.150000,
+            Lon = 65.500463,
+            LatMin = 57.149910,
+            LatMax = 57.150090,
+            LonMin = 65.500300,
+            LonMax = 65.500620,
+        };
+        // Overlapping duplicate shifted ~8 m from b1 (dist < 14 m & high IoU)
+        var c3Dup = new ReconCandidate
+        {
+            Id = "b1-dup",
+            ConfidencePercent = 74,
+            EstimatedAreaM2 = 360,
+            Lat = 57.150020,
+            Lon = 65.500110,
+            LatMin = 57.149930,
+            LatMax = 57.150110,
+            LonMin = 65.499950,
+            LonMax = 65.500270,
+        };
+        // Zero-box candidate 30 m north -> falls back to 48 m center distance check
+        var c4NoBox = new ReconCandidate
+        {
+            Id = "nobox-dup",
+            ConfidencePercent = 70,
+            Lat = 57.150270,
+            Lon = 65.500000,
+        };
+
+        var distAdj = GeoMath.HaversineDistanceM(c1.Lat, c1.Lon, c2Adjacent.Lat, c2Adjacent.Lon);
+        AssertTrue(distAdj is > 22.0 and < 36.0, $"Sanity check adjacent dist ~28m, got {distAdj:0.0}m");
+
+        var ranked = SatelliteAnalyzer.DeduplicateAndRankCandidates([c1, c2Adjacent, c3Dup, c4NoBox], 18, 40);
+        AssertEqual(ranked.Count, 2, $"Expected 2 distinct structures preserved, got {ranked.Count}");
+        AssertEqual(ranked[0].Id, "b1", "First ranked candidate is b1");
+        AssertEqual(ranked[1].Id, "b2-adj", "Adjacent non-overlapping candidate b2-adj is preserved");
+    }),
+    ("49. VerifyCandidateAcrossTime registers +6 px shifted Wayback snapshot beyond old +-4 px cap", () =>
+    {
+        const int w = 256, h = 256, tx = 178788, ty = 80108;
+        var latMin = GeoMath.TileYToLat(ty + 188.0 / 256.0, 18);
+        var latMax = GeoMath.TileYToLat(ty + 68.0 / 256.0, 18);
+        var lonMin = GeoMath.TileXToLon(tx + 68.0 / 256.0, 18);
+        var lonMax = GeoMath.TileXToLon(tx + 188.0 / 256.0, 18);
+        var cand = new ReconCandidate
+        {
+            Id = "t49",
+            Lat = (latMin + latMax) / 2.0,
+            Lon = (lonMin + lonMax) / 2.0,
+            LatMin = latMin,
+            LatMax = latMax,
+            LonMin = lonMin,
+            LonMax = lonMax,
+            ConfidencePercent = 72,
+            SignalEdges = 0.55,
+            SignalDecay = 0.48,
+            SignalRust = 0.14,
+            SignalOvergrowth = 0.12,
+        };
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, GridTilesSize = 1, MinConfidence = 55 };
+
+        var histIntact = new byte[w * h * 4];
+        var currCollapsed = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var bi = (y * w + x) * 4;
+                histIntact[bi] = 38; histIntact[bi + 1] = 94; histIntact[bi + 2] = 36; histIntact[bi + 3] = 255;
+                currCollapsed[bi] = 38; currCollapsed[bi + 1] = 94; currCollapsed[bi + 2] = 36; currCollapsed[bi + 3] = 255;
+
+                // Shifted (+6, -6) px in historical Wayback tile (beyond legacy +-4 px window)
+                var hx = x - 6;
+                var hy = y + 6;
+                if (hx is >= 72 and < 184 && hy is >= 72 and < 184)
+                {
+                    histIntact[bi] = 166; histIntact[bi + 1] = 168; histIntact[bi + 2] = 170;
+                }
+                if (x is >= 72 and < 184 && y is >= 72 and < 184)
+                {
+                    var collapsedHole = ((x - 72) % 24) is >= 6 and < 16 && ((y - 72) % 24) is >= 6 and < 16;
+                    if (collapsedHole)
+                    {
+                        currCollapsed[bi] = 24; currCollapsed[bi + 1] = 26; currCollapsed[bi + 2] = 26;
+                    }
+                    else
+                    {
+                        currCollapsed[bi] = 166; currCollapsed[bi + 1] = 168; currCollapsed[bi + 2] = 170;
+                    }
+                }
+            }
+        }
+
+        var resCollapse6 = SatelliteAnalyzer.VerifyCandidateAcrossTime(
+            cand,
+            new Dictionary<(int, int), byte[]> { [(tx, ty)] = histIntact },
+            tx, ty, 1, 1, 18, opts, "2020-07-15",
+            new Dictionary<(int, int), byte[]> { [(tx, ty)] = currCollapsed });
+        AssertTrue(resCollapse6.Confirmed && resCollapse6.ConfidenceDelta >= 10,
+            $"6px shifted progressive collapse should align and confirm >=+10, got delta={resCollapse6.ConfidenceDelta} ({resCollapse6.Note})");
+    }),
+    ("50. ReconModelCatalog parses GitHub .onnx releases, validates URLs/HTML headers, and builds compact train commands", () =>
+    {
+        AssertTrue(ReconModelCatalog.SupportedArchitectures.Count >= 3, "At least 3 supported architectures");
+        var smallCmd = ReconModelCatalog.BuildTrainingCommand("mobilenetv3_small_100", 25);
+        AssertTrue(smallCmd.Contains("--arch mobilenetv3_small_100 --epochs 25"), $"Unexpected small train cmd: {smallCmd}");
+        var fallbackCmd = ReconModelCatalog.BuildTrainingCommand("unknown_arch", 15);
+        AssertTrue(fallbackCmd.Contains("--arch efficientnet_b0"), $"Fallback train cmd should default to efficientnet_b0, got {fallbackCmd}");
+
+        AssertTrue(ReconModelCatalog.ValidateModelDownloadUrl("https://example.com/recon-model.onnx").IsValid, "HTTPS URL valid");
+        AssertTrue(!ReconModelCatalog.ValidateModelDownloadUrl("ftp://example.com/model.onnx").IsValid, "FTP URL rejected");
+        AssertTrue(!ReconModelCatalog.ValidateModelDownloadUrl("  ").IsValid, "Blank URL rejected");
+
+        AssertTrue(ReconModelCatalog.LooksLikeHtmlResponse("<!DOCTYPE html><html><body>404</body></html>"u8), "HTML doctype rejected");
+        AssertTrue(!ReconModelCatalog.LooksLikeHtmlResponse(new byte[] { 0x08, 0x08, 0x12, 0x07, 0x70, 0x79, 0x74, 0x6F }), "ONNX protobuf header allowed");
+
+        var releasesJson = """
+        [
+          {
+            "tag_name": "v1.0.0",
+            "name": "Stage 2 Light Models",
+            "draft": false,
+            "published_at": "2026-12-15T10:00:00Z",
+            "assets": [
+              {
+                "name": "Urbex-T-win-x64.exe",
+                "state": "uploaded",
+                "size": 75000000,
+                "browser_download_url": "https://github.com/Mindor4ik/Urbex-T/releases/download/v1.0.0/Urbex-T-win-x64.exe"
+              },
+              {
+                "name": "recon-mobilenetv3.onnx",
+                "state": "uploaded",
+                "size": 8942100,
+                "browser_download_url": "https://github.com/Mindor4ik/Urbex-T/releases/download/v1.0.0/recon-mobilenetv3.onnx"
+              },
+              {
+                "name": "tiny-broken.onnx",
+                "state": "uploaded",
+                "size": 1024,
+                "browser_download_url": "https://github.com/Mindor4ik/Urbex-T/releases/download/v1.0.0/tiny-broken.onnx"
+              }
+            ]
+          },
+          {
+            "tag_name": "v0.9-draft",
+            "draft": true,
+            "assets": [
+              {
+                "name": "draft-model.onnx",
+                "state": "uploaded",
+                "size": 16000000,
+                "browser_download_url": "https://github.com/Mindor4ik/Urbex-T/releases/download/v0.9/draft-model.onnx"
+              }
+            ]
+          }
+        ]
+        """;
+
+        var assets = ReconModelCatalog.ParseGitHubReleasesJson(releasesJson);
+        AssertEqual(assets.Count, 1, $"Should extract exactly 1 valid uploaded .onnx asset, got {assets.Count}");
+        AssertEqual(assets[0].AssetName, "recon-mobilenetv3.onnx", "Extracted asset filename");
+        AssertEqual(assets[0].ArchHint, "MobileNetV3", "Inferred MobileNetV3 hint");
+        AssertEqual(assets[0].ReleaseTag, "v1.0.0", "Release tag preserved");
+        AssertTrue(ReconModelCatalog.FormatSizeMb(assets[0].SizeBytes).Contains("8.5"), $"Expected ~8.5 MB label, got {ReconModelCatalog.FormatSizeMb(assets[0].SizeBytes)}");
+    }),
+    ("51. Multi-core AnalyzeLargeTileGrid produces deterministic results and IsPlaceholderTileBgra early-exits accurately", () =>
+    {
+        const int tx0 = 178780, ty0 = 80100, cols = 16, rows = 16, zoom = 18;
+        var forestTile = new byte[256 * 256 * 4];
+        for (var i = 0; i < forestTile.Length; i += 4)
+        {
+            forestTile[i] = 38;
+            forestTile[i + 1] = 94;
+            forestTile[i + 2] = 36;
+            forestTile[i + 3] = 255;
+        }
+        AssertTrue(SatelliteAnalyzer.IsPlaceholderTileBgra(forestTile, 256, 256), "Uniform green tile triggers placeholder check");
+
+        // Paint a large ruined hall with perforated roof holes in tile (tx0 + 12, ty0 + 12) so multi-chunk parallel scan discovers it
+        var ruinTile = new byte[256 * 256 * 4];
+        Array.Copy(forestTile, ruinTile, forestTile.Length);
+        for (var y = 40; y < 216; y++)
+        {
+            for (var x = 40; x < 216; x++)
+            {
+                var bi = (y * 256 + x) * 4;
+                var hole = ((x - 40) % 28) is >= 8 and < 18 && ((y - 40) % 28) is >= 8 and < 18;
+                if (hole)
+                {
+                    ruinTile[bi] = 24; ruinTile[bi + 1] = 26; ruinTile[bi + 2] = 28;
+                }
+                else if (((x + y) % 19) == 0)
+                {
+                    ruinTile[bi] = 66; ruinTile[bi + 1] = 84; ruinTile[bi + 2] = 136; // rust accent
+                }
+                else
+                {
+                    ruinTile[bi] = 162; ruinTile[bi + 1] = 165; ruinTile[bi + 2] = 168;
+                }
+            }
+        }
+        AssertTrue(!SatelliteAnalyzer.IsPlaceholderTileBgra(ruinTile, 256, 256), "Textured ruin tile must not be rejected as placeholder");
+
+        var tileGrid = new Dictionary<(int, int), byte[]>(cols * rows);
+        for (var ry = 0; ry < rows; ry++)
+        {
+            for (var rx = 0; rx < cols; rx++)
+            {
+                var isRuin = rx == 12 && ry == 12;
+                tileGrid[(tx0 + rx, ty0 + ry)] = isRuin ? ruinTile : forestTile;
+            }
+        }
+
+        var opts = new ReconScanOptions { Profile = "all", ScanZoom = zoom, GridTilesSize = cols, MinConfidence = 50 };
+        var resA = SatelliteAnalyzer.AnalyzeLargeTileGrid(tileGrid, tx0, ty0, cols, rows, zoom, opts);
+        var resB = SatelliteAnalyzer.AnalyzeLargeTileGrid(tileGrid, tx0, ty0, cols, rows, zoom, opts);
+
+        AssertTrue(resA.Candidates.Count >= 1, $"Expected >=1 candidate in multi-core grid scan, got {resA.Candidates.Count}");
+        AssertEqual(resA.Candidates.Count, resB.Candidates.Count, "Repeated parallel multi-chunk scans must be deterministic");
+        AssertEqual(resA.Candidates[0].Id, resB.Candidates[0].Id, "Top candidate ID must be deterministic across parallel runs");
+    }),
+    ("52. MapSearchEngine supports DMS/DDM coordinates, wrong keyboard layout, unordered tokens, and fuzzy typos", () =>
+    {
+        var dmsEn = MapSearchEngine.ParseCoordinateSearch("55°45'20\"N 37°37'02\"E");
+        AssertTrue(dmsEn.HasValue, "English DMS coordinates must parse");
+        AssertTrue(Math.Abs(dmsEn!.Value.lat - 55.755556) < 0.0002 && Math.Abs(dmsEn.Value.lon - 37.617222) < 0.0002,
+            $"Unexpected DMS EN value: {dmsEn.Value}");
+
+        var dmsRu = MapSearchEngine.ParseCoordinateSearch("55°45'20\"С, 37°37'02\"В");
+        AssertTrue(dmsRu.HasValue && Math.Abs(dmsRu!.Value.lat - dmsEn.Value.lat) < 0.0001, "Cyrillic DMS coordinates must parse");
+
+        var ddm = MapSearchEngine.ParseCoordinateSearch("55°45.33'S 37°37.03'W");
+        AssertTrue(ddm.HasValue && ddm!.Value.lat < -55.75 && ddm.Value.lon < -37.61, $"South/West DDM failed: {ddm}");
+
+        var objects = new List<UrbexObject>
+        {
+            new()
+            {
+                Id = "obj-gradirnya",
+                Title = "Градирня ТЭЦ-9",
+                Category = "industrial",
+                Subtype = "заброшенный цех",
+                Description = "Высокий бетонный остов градирни у промзоны",
+                Lat = 57.15,
+                Lon = 65.56,
+            },
+        };
+
+        // Wrong keyboard layout: "vjcrdf" == "москва", "uhflbhyz" == "градирня"
+        var layoutCity = MapSearchEngine.SearchOffline("vjcrdf", objects, 5);
+        AssertTrue(layoutCity.Any(r => r.Title == "Москва"), "Wrong keyboard layout 'vjcrdf' should find Москва");
+
+        var layoutObj = MapSearchEngine.SearchOffline("uhflbhyz", objects, 5);
+        AssertTrue(layoutObj.Any(r => r.ObjectId == "obj-gradirnya"), "Wrong keyboard layout 'uhflbhyz' should find Градирня ТЭЦ-9");
+
+        // Unordered multi-token across description & subtype
+        var multiTok = MapSearchEngine.SearchOffline("промзоны цех", objects, 5);
+        AssertTrue(multiTok.Any(r => r.ObjectId == "obj-gradirnya"), "Unordered multi-token query across fields should match");
+
+        // Typo tolerance
+        var fuzzyCity = MapSearchEngine.SearchOffline("Екатернибург", objects, 5);
+        AssertTrue(fuzzyCity.Any(r => r.Title == "Екатеринбург"), "Typo-tolerant query 'Екатернибург' should find Екатеринбург");
     }),
 };
 

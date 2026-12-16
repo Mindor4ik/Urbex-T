@@ -18,19 +18,30 @@ public sealed class TileCacheService
     private static readonly TimeSpan ViewportRevalidateAge = TimeSpan.FromHours(6);
     private static readonly TimeSpan ScanFreshWindow = TimeSpan.FromMinutes(5);
 
+    private static readonly int AdaptiveNetConcurrency = Math.Clamp(Environment.ProcessorCount * 2, 12, 24);
+
     private readonly string _cacheDir;
     private readonly HttpClient _http;
-    private readonly SemaphoreSlim _netSlots = new(10, 10);
+    private readonly SemaphoreSlim _netSlots = new(AdaptiveNetConcurrency, AdaptiveNetConcurrency);
     private readonly ConcurrentDictionary<string, BitmapImage> _memCache = new();
     private readonly ConcurrentDictionary<string, byte> _inFlight = new();
     private readonly ConcurrentDictionary<string, DateTime> _sessionVerifiedUtc = new();
     private volatile string _activeSource = "google";
+    private int _pruningMemCache;
 
     public TileCacheService(string cacheDirectory)
     {
         _cacheDir = cacheDirectory;
         Directory.CreateDirectory(_cacheDir);
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        var handler = new SocketsHttpHandler
+        {
+            MaxConnectionsPerServer = AdaptiveNetConcurrency,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            ConnectTimeout = TimeSpan.FromSeconds(8),
+        };
+        _http = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(12) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
     }
@@ -513,9 +524,19 @@ public sealed class TileCacheService
 
     private void PutInMemory(string key, BitmapImage bmp)
     {
-        if (_memCache.Count > 800)
+        if (_memCache.Count > 800 && Interlocked.Exchange(ref _pruningMemCache, 1) == 0)
         {
-            _memCache.Clear();
+            try
+            {
+                foreach (var oldKey in _memCache.Keys.Take(220))
+                {
+                    _memCache.TryRemove(oldKey, out _);
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref _pruningMemCache, 0);
+            }
         }
         _memCache[key] = bmp;
     }

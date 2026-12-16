@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -9,6 +10,7 @@ using ShapesPath = System.Windows.Shapes.Path;
 using Microsoft.Win32;
 using UrbexT.Core.Catalogs;
 using UrbexT.Core.Data;
+using UrbexT.Core.Recon;
 using UrbexT.Core.Storage;
 using UrbexT.Desktop.Controls;
 using UrbexT.Desktop.Dialogs;
@@ -31,11 +33,14 @@ public partial class SettingsViewControl : UserControl
     private TileCacheService? _tiles;
     private bool _suppress;
     private int _activeCategory;
+    private CancellationTokenSource? _modelDownloadCts;
+    private bool _isModelBusy;
 
     public event Action? StateReloaded;
     public event Action? SettingsUpdated;
     public event Action? OpenCommsRequested;
     public event Action? OpenReconRequested;
+    public event Action? AiModelChanged;
 
     public SettingsViewControl()
     {
@@ -106,6 +111,13 @@ public partial class SettingsViewControl : UserControl
         };
         ImageCacheLimitBox.DisplayMemberPath = nameof(SelectItem.Label);
         ImageCacheLimitBox.SelectedValuePath = nameof(SelectItem.Id);
+
+        TrainArchPresetBox.ItemsSource = ReconModelCatalog.SupportedArchitectures;
+        TrainArchPresetBox.DisplayMemberPath = nameof(ReconModelArchPreset.DisplayLabel);
+        TrainArchPresetBox.SelectedValuePath = nameof(ReconModelArchPreset.Id);
+        TrainArchPresetBox.SelectedValue = "mobilenetv3_small_100";
+
+        ReleaseModelsCombo.DisplayMemberPath = nameof(GitHubReleaseModelAsset.DisplayLabel);
     }
 
     public void SelectCategory(int index)
@@ -162,7 +174,8 @@ public partial class SettingsViewControl : UserControl
                 TacticalMotion.AnimateTileCascade([CategoryGridBar, UiScaleCard, UiDisplayParamsCard, UiSettingsCard]);
                 break;
             case 4:
-                TacticalMotion.AnimateTileCascade([CategoryGridBar, ExpWarningCard, ExpReconCard, ExpDetailsCard]);
+                TacticalMotion.AnimateTileCascade([CategoryGridBar, ExpWarningCard, ExpReconCard, ExpAiModelsCard, ExpDetailsCard]);
+                RefreshAiModelStatusAsync();
                 break;
             case 5:
                 TacticalMotion.AnimateTileCascade([CategoryGridBar, AboutHeroCard, AboutIdeaCard, AboutAuthorCard]);
@@ -224,6 +237,7 @@ public partial class SettingsViewControl : UserControl
 
         RefreshWorkspacesList();
         RefreshTileStats();
+        RefreshAiModelStatusAsync();
         SelectCategory(_activeCategory);
         _suppress = false;
     }
@@ -558,6 +572,289 @@ public partial class SettingsViewControl : UserControl
         catch
         {
             AboutCopyStatusText.Text = "Не удалось скопировать";
+        }
+    }
+
+    public void RefreshAiModelStatusAsync()
+    {
+        _ = Task.Run(() =>
+        {
+            bool loaded = false;
+            string provider = "Не загружена";
+            string? modelPath = null;
+            string shapeSummary = string.Empty;
+            bool dynamicBatch = false;
+            long modelBytes = 0;
+
+            try
+            {
+                var scorer = OnnxReconScorer.Instance;
+                loaded = scorer.IsModelLoaded;
+                provider = scorer.ExecutionProviderLabel;
+                modelPath = scorer.ModelPath;
+                shapeSummary = scorer.InputShapeSummary;
+                dynamicBatch = scorer.IsDynamicBatch;
+                if (!string.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
+                {
+                    modelBytes = new FileInfo(modelPath).Length;
+                }
+            }
+            catch
+            {
+                provider = "Ошибка инициализации ONNX";
+            }
+
+            ReconDatasetSummary? datasetSummary = null;
+            try
+            {
+                datasetSummary = new ReconDatasetStore().GetSummary();
+            }
+            catch
+            {
+                // Ignore non-critical dataset probe error
+            }
+
+            var userFileExists = File.Exists(OnnxReconScorer.DefaultUserModelFilePath);
+
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                if (loaded)
+                {
+                    var sizeStr = modelBytes > 0 ? $" · {ReconModelCatalog.FormatSizeMb(modelBytes)}" : string.Empty;
+                    var shapeStr = !string.IsNullOrEmpty(shapeSummary)
+                        ? $" · {shapeSummary}{(dynamicBatch ? " Dynamic" : "")}"
+                        : string.Empty;
+                    AiModelStatusTitleText.Text = $"Активна модель Stage 2: {provider}{sizeStr}{shapeStr}";
+                    AiModelStatusTitleText.Foreground = new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
+                }
+                else
+                {
+                    AiModelStatusTitleText.Text = "Активна эвристика Stage 1 CV (модель ONNX не установлена)";
+                    AiModelStatusTitleText.Foreground = new SolidColorBrush(Color.FromRgb(0xE6, 0xEB, 0xE8));
+                }
+
+                var datasetInfo = datasetSummary is not null
+                    ? $" · Датасет: {datasetSummary.TotalCount} (+{datasetSummary.PositiveCount} / -{datasetSummary.NegativeCount})"
+                    : string.Empty;
+                var displayPath = !string.IsNullOrEmpty(modelPath)
+                    ? modelPath
+                    : OnnxReconScorer.DefaultUserModelFilePath;
+                AiModelStatusSubText.Text = $"Файл: {displayPath}{datasetInfo}";
+                if (!_isModelBusy)
+                {
+                    DeleteAiModelBtn.IsEnabled = userFileExists;
+                }
+            });
+        });
+    }
+
+    private void SetAiModelBusy(bool busy, bool showProgress)
+    {
+        _isModelBusy = busy;
+        CheckReleaseModelsBtn.IsEnabled = !busy;
+        DownloadCustomUrlBtn.IsEnabled = !busy;
+        ImportOnnxFileBtn.IsEnabled = !busy;
+        ReleaseModelsCombo.IsEnabled = !busy && ReleaseModelsCombo.Items.Count > 0;
+        DownloadReleaseModelBtn.IsEnabled = !busy && ReleaseModelsCombo.SelectedItem is GitHubReleaseModelAsset;
+        DeleteAiModelBtn.IsEnabled = !busy && File.Exists(OnnxReconScorer.DefaultUserModelFilePath);
+        CancelModelDownloadBtn.Visibility = busy && showProgress ? Visibility.Visible : Visibility.Collapsed;
+        ModelDownloadProgressPanel.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
+        if (!showProgress)
+        {
+            ModelDownloadProgressScale.ScaleX = 0;
+            ModelDownloadProgressText.Text = "0%";
+        }
+    }
+
+    private void SetAiModelActionStatus(string message, Color color)
+    {
+        AiModelActionStatusText.Text = message;
+        AiModelActionStatusText.Foreground = new SolidColorBrush(color);
+        AiModelActionStatusText.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void OnCheckReleaseModelsClick(object sender, RoutedEventArgs e)
+    {
+        if (_isModelBusy) return;
+        SetAiModelBusy(true, showProgress: false);
+        SetAiModelActionStatus("Запрос списка готовых ONNX-моделей из релизов GitHub...", Color.FromRgb(0xDF, 0x9E, 0x43));
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var res = await ReconModelDownloader.FetchGitHubReleaseModelsAsync(cts.Token);
+
+        ReleaseModelsCombo.ItemsSource = res.Assets;
+        if (res.Assets.Count > 0)
+        {
+            ReleaseModelsCombo.SelectedIndex = 0;
+            SetAiModelActionStatus(res.Message, Color.FromRgb(0x6D, 0xB3, 0x86));
+        }
+        else
+        {
+            ReleaseModelsCombo.SelectedIndex = -1;
+            SetAiModelActionStatus(
+                res.Message,
+                res.Success ? Color.FromRgb(0xDF, 0x9E, 0x43) : Color.FromRgb(0xDC, 0x68, 0x60));
+        }
+
+        SetAiModelBusy(false, showProgress: false);
+    }
+
+    private async void OnDownloadReleaseModelClick(object sender, RoutedEventArgs e)
+    {
+        if (_isModelBusy) return;
+        if (ReleaseModelsCombo.SelectedItem is not GitHubReleaseModelAsset asset)
+        {
+            SetAiModelActionStatus("Сначала выберите модель из списка релизов.", Color.FromRgb(0xDF, 0x9E, 0x43));
+            return;
+        }
+
+        CustomModelUrlBox.Text = asset.DownloadUrl;
+        await RunModelDownloadAsync(asset.DownloadUrl);
+    }
+
+    private async void OnDownloadCustomUrlClick(object sender, RoutedEventArgs e)
+    {
+        if (_isModelBusy) return;
+        await RunModelDownloadAsync(CustomModelUrlBox.Text);
+    }
+
+    private void OnCancelModelDownloadClick(object sender, RoutedEventArgs e)
+    {
+        _modelDownloadCts?.Cancel();
+    }
+
+    private async Task RunModelDownloadAsync(string url)
+    {
+        var check = ReconModelCatalog.ValidateModelDownloadUrl(url);
+        if (!check.IsValid || check.NormalizedUrl is null)
+        {
+            SetAiModelActionStatus(check.Error ?? "Укажите корректную прямую ссылку на .onnx.", Color.FromRgb(0xDC, 0x68, 0x60));
+            return;
+        }
+
+        _modelDownloadCts?.Dispose();
+        _modelDownloadCts = new CancellationTokenSource();
+        var ct = _modelDownloadCts.Token;
+
+        SetAiModelBusy(true, showProgress: true);
+        SetAiModelActionStatus("Скачивание и проверка ONNX-модели...", Color.FromRgb(0xDF, 0x9E, 0x43));
+
+        var progress = new Progress<ReconModelDownloadProgress>(p =>
+        {
+            if (p.Percent.HasValue)
+            {
+                ModelDownloadProgressScale.ScaleX = Math.Clamp(p.Percent.Value / 100.0, 0.0, 1.0);
+                ModelDownloadProgressText.Text =
+                    $"{p.Percent.Value:0}% · {ReconModelCatalog.FormatSizeMb(p.BytesReceived)} / {ReconModelCatalog.FormatSizeMb(p.TotalBytes ?? 0)} — {p.PhaseLabel}";
+            }
+            else
+            {
+                ModelDownloadProgressScale.ScaleX = p.BytesReceived > 0 ? 0.35 : 0.05;
+                ModelDownloadProgressText.Text =
+                    $"{ReconModelCatalog.FormatSizeMb(p.BytesReceived)} — {p.PhaseLabel}";
+            }
+        });
+
+        var result = await ReconModelDownloader.DownloadAndInstallModelAsync(check.NormalizedUrl, progress, ct);
+        SetAiModelBusy(false, showProgress: false);
+
+        SetAiModelActionStatus(
+            result.Message,
+            result.Success ? Color.FromRgb(0x6D, 0xB3, 0x86) : Color.FromRgb(0xDC, 0x68, 0x60));
+
+        RefreshAiModelStatusAsync();
+        if (result.Success)
+        {
+            AiModelChanged?.Invoke();
+        }
+    }
+
+    private async void OnImportOnnxFileClick(object sender, RoutedEventArgs e)
+    {
+        if (_isModelBusy) return;
+        var dlg = new OpenFileDialog
+        {
+            Title = "Выбор готовой модели Stage 2 (.onnx)",
+            Filter = "ONNX модель (*.onnx)|*.onnx|Все файлы (*.*)|*.*",
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        SetAiModelBusy(true, showProgress: false);
+        SetAiModelActionStatus("Проверка совместимости выбранного ONNX-файла [N, 3, 224, 224]...", Color.FromRgb(0xDF, 0x9E, 0x43));
+
+        var res = await ReconModelDownloader.InstallLocalModelFileAsync(dlg.FileName);
+        SetAiModelBusy(false, showProgress: false);
+
+        SetAiModelActionStatus(
+            res.Message,
+            res.Success ? Color.FromRgb(0x6D, 0xB3, 0x86) : Color.FromRgb(0xDC, 0x68, 0x60));
+
+        RefreshAiModelStatusAsync();
+        if (res.Success)
+        {
+            AiModelChanged?.Invoke();
+        }
+    }
+
+    private void OnOpenModelsFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = OnnxReconScorer.DefaultUserModelsDir;
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = dir,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            SetAiModelActionStatus($"Не удалось открыть папку моделей: {ex.Message}", Color.FromRgb(0xDC, 0x68, 0x60));
+        }
+    }
+
+    private void OnDeleteAiModelClick(object sender, RoutedEventArgs e)
+    {
+        if (_isModelBusy) return;
+        if (!File.Exists(OnnxReconScorer.DefaultUserModelFilePath))
+        {
+            SetAiModelActionStatus("Пользовательская модель уже отсутствует.", Color.FromRgb(0x98, 0xA4, 0x9E));
+            return;
+        }
+
+        if (_store?.ActiveWorkspace.Payload.Settings.ConfirmBeforeDelete == true)
+        {
+            var ok = TacticalConfirmDialog.Confirm(
+                Window.GetWindow(this),
+                "Удаление модели Stage 2",
+                $"Удалить установленную ONNX-модель?\n{OnnxReconScorer.DefaultUserModelFilePath}",
+                "Удалить",
+                "Отмена",
+                danger: true);
+            if (!ok) return;
+        }
+
+        var res = ReconModelDownloader.DeleteInstalledUserModel();
+        SetAiModelActionStatus(
+            res.Message,
+            res.Success ? Color.FromRgb(0x6D, 0xB3, 0x86) : Color.FromRgb(0xDC, 0x68, 0x60));
+        RefreshAiModelStatusAsync();
+        AiModelChanged?.Invoke();
+    }
+
+    private void OnCopyTrainCommandClick(object sender, RoutedEventArgs e)
+    {
+        var archId = TrainArchPresetBox.SelectedValue as string ?? "mobilenetv3_small_100";
+        var cmd = ReconModelCatalog.BuildTrainingCommand(archId);
+        try
+        {
+            Clipboard.SetText(cmd);
+            SetAiModelActionStatus($"Команда скопирована: {cmd}", Color.FromRgb(0x6D, 0xB3, 0x86));
+        }
+        catch
+        {
+            SetAiModelActionStatus($"Команда для терминала: {cmd}", Color.FromRgb(0xDF, 0x9E, 0x43));
         }
     }
 }
