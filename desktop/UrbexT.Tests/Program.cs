@@ -2326,7 +2326,17 @@ var tests = new List<(string Name, Action Run)>
             forestTile[i + 2] = 36;
             forestTile[i + 3] = 255;
         }
-        AssertTrue(SatelliteAnalyzer.IsPlaceholderTileBgra(forestTile, 256, 256), "Uniform green tile triggers placeholder check");
+        AssertTrue(!SatelliteAnalyzer.IsPlaceholderTileBgra(forestTile, 256, 256), "Uniform green satellite imagery must not be rejected as a placeholder");
+
+        var placeholderTile = new byte[256 * 256 * 4];
+        for (var i = 0; i < placeholderTile.Length; i += 4)
+        {
+            placeholderTile[i] = 190;
+            placeholderTile[i + 1] = 190;
+            placeholderTile[i + 2] = 190;
+            placeholderTile[i + 3] = 255;
+        }
+        AssertTrue(SatelliteAnalyzer.IsPlaceholderTileBgra(placeholderTile, 256, 256), "Uniform neutral tile must be detected as a placeholder");
 
         // Paint a large ruined hall with perforated roof holes in tile (tx0 + 12, ty0 + 12) so multi-chunk parallel scan discovers it
         var ruinTile = new byte[256 * 256 * 4];
@@ -2350,7 +2360,7 @@ var tests = new List<(string Name, Action Run)>
             for (var rx = 0; rx < cols; rx++)
             {
                 var isRuin = rx == 12 && ry == 12;
-                tileGrid[(tx0 + rx, ty0 + ry)] = isRuin ? ruinTile : forestTile;
+                tileGrid[(tx0 + rx, ty0 + ry)] = isRuin ? ruinTile : placeholderTile;
             }
         }
 
@@ -2360,7 +2370,11 @@ var tests = new List<(string Name, Action Run)>
 
         AssertTrue(resA.Candidates.Count >= 1, $"Expected >=1 candidate in multi-core grid scan, got {resA.Candidates.Count}");
         AssertEqual(resA.Candidates.Count, resB.Candidates.Count, "Repeated parallel multi-chunk scans must be deterministic");
-        AssertEqual(resA.Candidates[0].Id, resB.Candidates[0].Id, "Top candidate ID must be deterministic across parallel runs");
+        AssertTrue(
+            Math.Abs(resA.Candidates[0].Lat - resB.Candidates[0].Lat) < 1e-9 &&
+            Math.Abs(resA.Candidates[0].Lon - resB.Candidates[0].Lon) < 1e-9,
+            "Top candidate location must be deterministic across parallel runs");
+        AssertEqual(resA.Candidates[0].ConfidencePercent, resB.Candidates[0].ConfidencePercent, "Top candidate confidence must be deterministic across parallel runs");
     }),
     ("52. MapSearchEngine supports DMS/DDM coordinates, wrong keyboard layout, unordered tokens, and fuzzy typos", () =>
     {

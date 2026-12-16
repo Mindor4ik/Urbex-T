@@ -212,6 +212,35 @@ jobs:
             echo "- SHA-256: \`${EXE_SHA256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Smoke-test Windows app startup
+        shell: pwsh
+        run: |
+          $crashLog = Join-Path $env:LOCALAPPDATA "UrbexT\crash.log"
+          if (Test-Path $crashLog) {
+            Remove-Item $crashLog
+          }
+
+          $exePath = Join-Path $PWD "desktop/publish/${{ steps.exe_meta.outputs.exe_filename }}"
+          $process = Start-Process -FilePath $exePath -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "Urbex-T exited during startup with code $($process.ExitCode)."
+            }
+            if ($process.MainWindowHandle -eq 0) {
+              throw "Urbex-T is still running but did not create its main window."
+            }
+            if (Test-Path $crashLog) {
+              throw "Urbex-T logged a startup failure: $(Get-Content $crashLog -Raw)"
+            }
+          }
+          finally {
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
+
       - name: Upload Native Windows EXE Artifact
         uses: actions/upload-artifact@v7
         with:
