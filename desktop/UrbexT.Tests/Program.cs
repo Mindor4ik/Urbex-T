@@ -2326,7 +2326,17 @@ var tests = new List<(string Name, Action Run)>
             forestTile[i + 2] = 36;
             forestTile[i + 3] = 255;
         }
-        AssertTrue(SatelliteAnalyzer.IsPlaceholderTileBgra(forestTile, 256, 256), "Uniform green tile triggers placeholder check");
+        AssertTrue(!SatelliteAnalyzer.IsPlaceholderTileBgra(forestTile, 256, 256), "Uniform green forest tile must early-exit as valid terrain, not placeholder");
+
+        var greyPlaceholder = new byte[256 * 256 * 4];
+        for (var i = 0; i < greyPlaceholder.Length; i += 4)
+        {
+            greyPlaceholder[i] = 212;
+            greyPlaceholder[i + 1] = 212;
+            greyPlaceholder[i + 2] = 212;
+            greyPlaceholder[i + 3] = 255;
+        }
+        AssertTrue(SatelliteAnalyzer.IsPlaceholderTileBgra(greyPlaceholder, 256, 256), "Uniform bright grey tile triggers placeholder check");
 
         // Paint a large ruined hall with perforated roof holes in tile (tx0 + 12, ty0 + 12) so multi-chunk parallel scan discovers it
         var ruinTile = new byte[256 * 256 * 4];
