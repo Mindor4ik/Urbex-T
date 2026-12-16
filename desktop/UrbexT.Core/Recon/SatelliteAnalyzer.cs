@@ -3209,11 +3209,6 @@ public static class SatelliteAnalyzer
     {
         if (width <= 0 || height <= 0 || bgra.Length < width * height * 4) return true;
         int b0 = bgra[0], g0 = bgra[1], r0 = bgra[2];
-        var maxRgb = Math.Max(r0, Math.Max(g0, b0));
-        var minRgb = Math.Min(r0, Math.Min(g0, b0));
-        // Synthetic "Map data not yet available" tiles use a bright flat neutral grey/cream canvas
-        if (minRgb < 175 || (maxRgb - minRgb) > 16) return false;
-
         var total = width * height;
         var minMatchTarget = (int)Math.Ceiling(total * 0.86);
         var maxMismatches = total - minMatchTarget;

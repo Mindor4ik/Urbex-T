@@ -2360,7 +2360,10 @@ var tests = new List<(string Name, Action Run)>
 
         AssertTrue(resA.Candidates.Count >= 1, $"Expected >=1 candidate in multi-core grid scan, got {resA.Candidates.Count}");
         AssertEqual(resA.Candidates.Count, resB.Candidates.Count, "Repeated parallel multi-chunk scans must be deterministic");
-        AssertEqual(resA.Candidates[0].Id, resB.Candidates[0].Id, "Top candidate ID must be deterministic across parallel runs");
+        AssertEqual(resA.Candidates[0].Lat, resB.Candidates[0].Lat, "Top candidate latitude must be deterministic across parallel runs");
+        AssertEqual(resA.Candidates[0].Lon, resB.Candidates[0].Lon, "Top candidate longitude must be deterministic across parallel runs");
+        AssertEqual(resA.Candidates[0].ConfidencePercent, resB.Candidates[0].ConfidencePercent, "Top candidate confidence must be deterministic across parallel runs");
+        AssertEqual(resA.Candidates[0].EstimatedAreaM2, resB.Candidates[0].EstimatedAreaM2, "Top candidate area must be deterministic across parallel runs");
     }),
     ("52. MapSearchEngine supports DMS/DDM coordinates, wrong keyboard layout, unordered tokens, and fuzzy typos", () =>
     {

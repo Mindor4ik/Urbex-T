@@ -1085,7 +1085,7 @@ public partial class ReconViewControl : UserControl
         {
             var filtered = await Task.Run(() =>
             {
-                var verOutcomes = new (int Delta, string Note, bool Confirmed, bool IsWayback, bool HasResult)[windows.Count];
+                var verOutcomes = new (int Delta, string? Note, bool Confirmed, bool IsWayback, bool HasResult)[windows.Count];
                 Parallel.For(0, windows.Count, new ParallelOptions { CancellationToken = ct }, idx =>
                 {
                     var (cand, win) = windows[idx];
