@@ -636,7 +636,9 @@ public static class SatelliteAnalyzer
         var snowChunksWeight = 0;
 
         var chunkResults = new (SatelliteScanResult? Result, int PatchCount)[chunks.Count];
-        var completedChunks = 0;
+        var chunkDone = new bool[chunks.Count];
+        var nextReportIdx = 0;
+        var progressSync = new object();
         var parallelOpts = new ParallelOptions
         {
             MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, Math.Max(1, chunks.Count)),
@@ -673,8 +675,16 @@ public static class SatelliteAnalyzer
 
             if (onChunkProgress is not null)
             {
-                var done = Interlocked.Increment(ref completedChunks);
-                onChunkProgress.Invoke(ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows, done, chunks.Count);
+                lock (progressSync)
+                {
+                    chunkDone[cIdx] = true;
+                    while (nextReportIdx < chunks.Count && chunkDone[nextReportIdx])
+                    {
+                        var repCh = chunks[nextReportIdx];
+                        onChunkProgress.Invoke(repCh.MinTileX, repCh.MinTileY, repCh.Cols, repCh.Rows, nextReportIdx + 1, chunks.Count);
+                        nextReportIdx++;
+                    }
+                }
             }
         });
 
