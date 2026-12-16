@@ -780,7 +780,7 @@ public partial class SettingsViewControl : UserControl
         if (dlg.ShowDialog() != true) return;
 
         SetAiModelBusy(true, showProgress: false);
-        SetAiModelActionStatus("Проверка совместимости выбранного ONNX-файла [N, 3, 224, 224]...", Color.FromRgb(0xDF, 0x9E, 0x43));
+        SetAiModelActionStatus("Проверка совместимости ONNX-файла ([N, 3, 224, 224] / [N, 224, 224, 3])...", Color.FromRgb(0xDF, 0x9E, 0x43));
 
         var res = await ReconModelDownloader.InstallLocalModelFileAsync(dlg.FileName);
         SetAiModelBusy(false, showProgress: false);

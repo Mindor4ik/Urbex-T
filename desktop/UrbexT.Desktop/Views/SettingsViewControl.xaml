@@ -766,7 +766,7 @@
                                             <TextBlock Text="~8–20 МБ" FontSize="10" FontWeight="Bold" Foreground="#6DB386"/>
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Лёгкие нейросети (224×224) для дооценки кандидатов поверх геометрии и спектров. Занимают мало места и работают на DirectML GPU / CPU."
+                                    <TextBlock Text="Лёгкие бинарные нейросети 224×224 (NCHW и NHWC) для дооценки кандидатов поверх геометрии и спектров. Работают на DirectML GPU / CPU."
                                                Foreground="#98A49E" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Grid>

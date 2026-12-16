@@ -2404,6 +2404,62 @@ var tests = new List<(string Name, Action Run)>
         var fuzzyCity = MapSearchEngine.SearchOffline("Екатернибург", objects, 5);
         AssertTrue(fuzzyCity.Any(r => r.Title == "Екатеринбург"), "Typo-tolerant query 'Екатернибург' should find Екатеринбург");
     }),
+    ("53. ReconOnnxTensorHelper detects NCHW/NHWC shapes, rejects ImageNet-1000 outputs cleanly, and keeps NCHW/NHWC D4 parity", () =>
+    {
+        var effLiteStatic = ReconOnnxTensorHelper.ClassifyInputShape([1, 224, 224, 3]);
+        AssertTrue(effLiteStatic.IsValid && effLiteStatic.IsNhwc && !effLiteStatic.DynamicBatch, "Static [1, 224, 224, 3] must be valid NHWC");
+
+        var effLiteDynamic = ReconOnnxTensorHelper.ClassifyInputShape([-1, 224, 224, 3]);
+        AssertTrue(effLiteDynamic.IsValid && effLiteDynamic.IsNhwc && effLiteDynamic.DynamicBatch, "Dynamic [-1, 224, 224, 3] must be valid NHWC");
+
+        var nchwStatic = ReconOnnxTensorHelper.ClassifyInputShape([1, 3, 224, 224]);
+        AssertTrue(nchwStatic.IsValid && !nchwStatic.IsNhwc && !nchwStatic.DynamicBatch, "Static [1, 3, 224, 224] must be valid NCHW");
+
+        var nchwDynamic = ReconOnnxTensorHelper.ClassifyInputShape([-1, 3, 224, 224]);
+        AssertTrue(nchwDynamic.IsValid && !nchwDynamic.IsNhwc && nchwDynamic.DynamicBatch, "Dynamic [-1, 3, 224, 224] must be valid NCHW");
+
+        var wrongSpatial = ReconOnnxTensorHelper.ClassifyInputShape([1, 299, 299, 3]);
+        AssertTrue(!wrongSpatial.IsValid && wrongSpatial.Error!.Contains("[N, 224, 224, 3]"), "Wrong spatial resolution must be rejected with clear hint");
+
+        AssertTrue(ReconOnnxTensorHelper.ValidateOutputShape([1, 1]).IsValid, "[1, 1] output valid");
+        AssertTrue(ReconOnnxTensorHelper.ValidateOutputShape([-1, 2]).IsValid, "[-1, 2] output valid");
+        var imagenetOut = ReconOnnxTensorHelper.ValidateOutputShape([1, 1000]);
+        AssertTrue(!imagenetOut.IsValid && imagenetOut.Error!.Contains("1000") && imagenetOut.Error!.Contains("ImageNet"),
+            $"1000-class ImageNet output must be rejected with specific explanation, got: {imagenetOut.Error}");
+
+        // Verify NCHW vs NHWC preprocessing + all 8 D4 transformations produce identical RGB pixel values
+        const int srcW = 32, srcH = 24;
+        var bgra = new byte[srcW * srcH * 4];
+        for (var y = 0; y < srcH; y++)
+        {
+            for (var x = 0; x < srcW; x++)
+            {
+                var off = (y * srcW + x) * 4;
+                bgra[off] = (byte)((x * 7 + y * 3) & 0xFF);
+                bgra[off + 1] = (byte)((x * 5 + y * 11) & 0xFF);
+                bgra[off + 2] = (byte)((x * 13 + y * 2) & 0xFF);
+                bgra[off + 3] = 255;
+            }
+        }
+
+        var nchw = ReconOnnxTensorHelper.PreprocessBgraToNchw(bgra, srcW, srcH, 224);
+        var nhwc = ReconOnnxTensorHelper.PreprocessBgraToNhwc(bgra, srcW, srcH, 224);
+        AssertEqual(nchw.Length, 3 * 224 * 224, "NCHW buffer length");
+        AssertEqual(nhwc.Length, 3 * 224 * 224, "NHWC buffer length");
+
+        const int plane = 224 * 224;
+        for (var k = 0; k < 8; k++)
+        {
+            var tNchw = ReconOnnxTensorHelper.TransformD4Nchw(nchw, k, 224);
+            var tNhwc = ReconOnnxTensorHelper.TransformD4Nhwc(nhwc, k, 224);
+            for (var p = 0; p < plane; p += 17)
+            {
+                AssertTrue(Math.Abs(tNchw[p] - tNhwc[p * 3]) < 1e-6f, $"R channel parity mismatch at k={k}, p={p}");
+                AssertTrue(Math.Abs(tNchw[plane + p] - tNhwc[p * 3 + 1]) < 1e-6f, $"G channel parity mismatch at k={k}, p={p}");
+                AssertTrue(Math.Abs(tNchw[2 * plane + p] - tNhwc[p * 3 + 2]) < 1e-6f, $"B channel parity mismatch at k={k}, p={p}");
+            }
+        }
+    }),
 };
 
 var passed = 0;

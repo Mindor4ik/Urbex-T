@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using UrbexT.Core.Recon;
 
 namespace UrbexT.Desktop.Services;
 
@@ -13,18 +14,17 @@ public sealed record OnnxModelProbeResult(
     int[] InputDims,
     int[] OutputDims,
     bool DynamicBatch,
-    long FileSizeBytes)
+    long FileSizeBytes,
+    bool IsNhwc = false)
 {
     public string ShapeLabel => InputDims.Length == 4
-        ? $"[{(InputDims[0] < 0 ? "N" : InputDims[0].ToString())}, {InputDims[1]}, {InputDims[2]}, {InputDims[3]}]"
+        ? $"[{(InputDims[0] < 0 ? "N" : InputDims[0].ToString())}, {InputDims[1]}, {InputDims[2]}, {InputDims[3]}] ({(IsNhwc ? "NHWC" : "NCHW")})"
         : string.Join("×", InputDims);
 }
 
 public sealed class OnnxReconScorer : IDisposable
 {
-    public const int InputSize = 224;
-    private static readonly float[] Mean = [0.485f, 0.456f, 0.406f];
-    private static readonly float[] Std = [0.229f, 0.224f, 0.225f];
+    public const int InputSize = ReconOnnxTensorHelper.DefaultInputSize;
     private static readonly int[] FullD4Indices = [0, 1, 2, 3, 4, 5, 6, 7];
     private static readonly int[] FastRotIndices = [0, 1, 2, 3];
     private static readonly int[] SingleIndex = [0];
@@ -42,6 +42,7 @@ public sealed class OnnxReconScorer : IDisposable
     private bool _initAttempted;
     private bool _dynamicBatch;
     private bool _isGpuProvider;
+    private bool _isNhwc;
 
     private OnnxReconScorer()
     {
@@ -86,6 +87,15 @@ public sealed class OnnxReconScorer : IDisposable
         }
     }
 
+    public bool IsNhwc
+    {
+        get
+        {
+            EnsureInitialized();
+            return _isNhwc;
+        }
+    }
+
     public string InputShapeSummary
     {
         get
@@ -117,6 +127,7 @@ public sealed class OnnxReconScorer : IDisposable
             _inputShapeSummary = string.Empty;
             _dynamicBatch = false;
             _isGpuProvider = false;
+            _isNhwc = false;
             Volatile.Write(ref _initAttempted, false);
         }
     }
@@ -161,16 +172,12 @@ public sealed class OnnxReconScorer : IDisposable
             }
 
             var inDims = inEntry.Value.Dimensions ?? [];
-            if (inDims.Length != 4)
-            {
-                return new OnnxModelProbeResult(false, $"Ожидается 4D-вход [N, 3, 224, 224], найдено измерений: {inDims.Length}.", inEntry.Key, "", inDims, [], false, fileSize);
-            }
-
-            if (inDims[1] is not (3 or < 0) || inDims[2] is not (InputSize or < 0) || inDims[3] is not (InputSize or < 0))
+            var layoutCheck = ReconOnnxTensorHelper.ClassifyInputShape(inDims, InputSize);
+            if (!layoutCheck.IsValid)
             {
                 return new OnnxModelProbeResult(
                     false,
-                    $"Несовместимый размер входа [{string.Join(", ", inDims)}], требуется [N, 3, {InputSize}, {InputSize}].",
+                    layoutCheck.Error,
                     inEntry.Key,
                     "",
                     inDims,
@@ -182,64 +189,77 @@ public sealed class OnnxReconScorer : IDisposable
             var outEntry = session.OutputMetadata.FirstOrDefault();
             if (string.IsNullOrEmpty(outEntry.Key) || outEntry.Value is null)
             {
-                return new OnnxModelProbeResult(false, "В модели отсутствует выходной тензор.", inEntry.Key, "", inDims, [], false, fileSize);
+                return new OnnxModelProbeResult(false, "В модели отсутствует выходной тензор.", inEntry.Key, "", inDims, [], false, fileSize, layoutCheck.IsNhwc);
             }
 
             if (outEntry.Value.ElementType != typeof(float))
             {
-                return new OnnxModelProbeResult(false, $"Ожидается выход float32, получено: {outEntry.Value.ElementType.Name}.", inEntry.Key, outEntry.Key, inDims, outEntry.Value.Dimensions, false, fileSize);
+                return new OnnxModelProbeResult(false, $"Ожидается выход float32, получено: {outEntry.Value.ElementType.Name}.", inEntry.Key, outEntry.Key, inDims, outEntry.Value.Dimensions, false, fileSize, layoutCheck.IsNhwc);
             }
 
             var outDims = outEntry.Value.Dimensions ?? [];
-            var validOutShape = outDims.Length switch
-            {
-                2 => outDims[1] is 1 or 2 or < 0,
-                1 => true,
-                _ => false,
-            };
-            if (!validOutShape)
+            var outCheck = ReconOnnxTensorHelper.ValidateOutputShape(outDims);
+            if (!outCheck.IsValid)
             {
                 return new OnnxModelProbeResult(
                     false,
-                    $"Ожидается бинарный выход [N, 1] или [N, 2], получено [{string.Join(", ", outDims)}].",
+                    outCheck.Error,
                     inEntry.Key,
                     outEntry.Key,
                     inDims,
                     outDims,
                     false,
-                    fileSize);
+                    fileSize,
+                    layoutCheck.IsNhwc);
             }
 
-            // Dry-run [1, 3, 224, 224] to ensure runtime execution succeeds without NaN/runtime failure.
-            var testTensor = new DenseTensor<float>(new float[3 * InputSize * InputSize], [1, 3, InputSize, InputSize]);
+            // Dry-run [1, 3, 224, 224] or [1, 224, 224, 3] to ensure runtime execution succeeds without NaN/class mismatch.
+            int[] dryDims = layoutCheck.IsNhwc
+                ? [1, InputSize, InputSize, 3]
+                : [1, 3, InputSize, InputSize];
+            var testTensor = new DenseTensor<float>(new float[3 * InputSize * InputSize], dryDims);
             using var results = session.Run([NamedOnnxValue.CreateFromTensor(inEntry.Key, testTensor)]);
             var firstOut = results.FirstOrDefault(r => r.Name == outEntry.Key) ?? results.FirstOrDefault();
             if (firstOut is null)
             {
-                return new OnnxModelProbeResult(false, "Модель не вернула выходной тензор при пробном прогоне.", inEntry.Key, outEntry.Key, inDims, outDims, false, fileSize);
+                return new OnnxModelProbeResult(false, "Модель не вернула выходной тензор при пробном прогоне.", inEntry.Key, outEntry.Key, inDims, outDims, false, fileSize, layoutCheck.IsNhwc);
             }
 
             var outTensor = firstOut.AsTensor<float>();
             if (outTensor.Length < 1 || float.IsNaN(outTensor.GetValue(0)) || float.IsInfinity(outTensor.GetValue(0)))
             {
-                return new OnnxModelProbeResult(false, "Модель вернула некорректное значение (NaN/Inf) при проверке.", inEntry.Key, outEntry.Key, inDims, outDims, false, fileSize);
+                return new OnnxModelProbeResult(false, "Модель вернула некорректное значение (NaN/Inf) при проверке.", inEntry.Key, outEntry.Key, inDims, outDims, false, fileSize, layoutCheck.IsNhwc);
             }
 
             if (outTensor.Rank == 2 && outTensor.Dimensions[1] is not (1 or 2))
             {
                 return new OnnxModelProbeResult(
                     false,
-                    $"Модель классифицирует {outTensor.Dimensions[1]} классов вместо 1 или 2 (заброшка/фон).",
+                    ReconOnnxTensorHelper.FormatClassCountError(outTensor.Dimensions[1], outTensor.Dimensions.ToArray()),
                     inEntry.Key,
                     outEntry.Key,
                     inDims,
                     outDims,
                     false,
-                    fileSize);
+                    fileSize,
+                    layoutCheck.IsNhwc);
             }
 
-            var dynamicBatch = inDims.Length > 0 && inDims[0] < 0;
-            return new OnnxModelProbeResult(true, null, inEntry.Key, outEntry.Key, inDims, outDims, dynamicBatch, fileSize);
+            if (outTensor.Rank == 1 && outTensor.Length > 2)
+            {
+                return new OnnxModelProbeResult(
+                    false,
+                    ReconOnnxTensorHelper.FormatClassCountError((int)outTensor.Length, outTensor.Dimensions.ToArray()),
+                    inEntry.Key,
+                    outEntry.Key,
+                    inDims,
+                    outDims,
+                    false,
+                    fileSize,
+                    layoutCheck.IsNhwc);
+            }
+
+            return new OnnxModelProbeResult(true, null, inEntry.Key, outEntry.Key, inDims, outDims, layoutCheck.DynamicBatch, fileSize, layoutCheck.IsNhwc);
         }
         catch (Exception ex)
         {
@@ -298,19 +318,43 @@ public sealed class OnnxReconScorer : IDisposable
                     provider = "CPU";
                 }
 
+                var inputName = session.InputMetadata.Keys.FirstOrDefault() ?? "input";
+                var outputName = session.OutputMetadata.Keys.FirstOrDefault() ?? "logits";
+
+                var dims = session.InputMetadata.TryGetValue(inputName, out var meta)
+                    ? meta.Dimensions
+                    : [];
+                var outDims = session.OutputMetadata.TryGetValue(outputName, out var outMeta)
+                    ? outMeta.Dimensions
+                    : [];
+
+                var layout = ReconOnnxTensorHelper.ClassifyInputShape(dims, InputSize);
+                var outCheck = ReconOnnxTensorHelper.ValidateOutputShape(outDims);
+                if (!layout.IsValid || !outCheck.IsValid)
+                {
+                    session.Dispose();
+                    _session = null;
+                    _inputName = null;
+                    _outputName = null;
+                    _modelPath = null;
+                    _dynamicBatch = false;
+                    _isNhwc = false;
+                    _isGpuProvider = false;
+                    _inputShapeSummary = string.Empty;
+                    _providerLabel = "Несовместимая модель ONNX";
+                    return;
+                }
+
                 _session = session;
-                _inputName = _session.InputMetadata.Keys.FirstOrDefault() ?? "input";
-                _outputName = _session.OutputMetadata.Keys.FirstOrDefault() ?? "logits";
+                _inputName = inputName;
+                _outputName = outputName;
                 _modelPath = foundPath;
                 _providerLabel = provider;
                 _isGpuProvider = provider.Contains("DirectML", StringComparison.OrdinalIgnoreCase);
-
-                var dims = _session.InputMetadata.TryGetValue(_inputName, out var meta)
-                    ? meta.Dimensions
-                    : [];
-                _dynamicBatch = dims.Length > 0 && dims[0] < 0;
+                _dynamicBatch = layout.DynamicBatch;
+                _isNhwc = layout.IsNhwc;
                 _inputShapeSummary = dims.Length == 4
-                    ? $"[{(dims[0] < 0 ? "N" : dims[0].ToString())}, {dims[1]}, {dims[2]}, {dims[3]}]"
+                    ? $"[{(dims[0] < 0 ? "N" : dims[0].ToString())}, {dims[1]}, {dims[2]}, {dims[3]}] ({(layout.IsNhwc ? "NHWC" : "NCHW")})"
                     : string.Join("×", dims);
             }
             catch
@@ -318,6 +362,7 @@ public sealed class OnnxReconScorer : IDisposable
                 _session?.Dispose();
                 _session = null;
                 _dynamicBatch = false;
+                _isNhwc = false;
                 _isGpuProvider = false;
                 _inputShapeSummary = string.Empty;
                 _providerLabel = "Ошибка загрузки ONNX";
@@ -335,21 +380,34 @@ public sealed class OnnxReconScorer : IDisposable
             return null;
 
         EnsureInitialized();
-        var session = _session;
-        var inputName = _inputName;
+        InferenceSession? session;
+        string? inputName;
+        bool isNhwc;
+        bool dynamicBatch;
+        bool isGpuProvider;
+        lock (_sync)
+        {
+            session = _session;
+            inputName = _inputName;
+            isNhwc = _isNhwc;
+            dynamicBatch = _dynamicBatch;
+            isGpuProvider = _isGpuProvider;
+        }
         if (session is null || string.IsNullOrEmpty(inputName))
             return null;
 
         try
         {
-            var baseNchw = PreprocessBgraToNchw(bgraPixels, width, height);
+            var baseTensor = ReconOnnxTensorHelper.PreprocessBgraToTensor(bgraPixels, width, height, isNhwc, InputSize);
             var orientations = !TtaEnabled
                 ? SingleIndex
-                : ((_dynamicBatch || _isGpuProvider) ? FullD4Indices : FastRotIndices);
+                : ((dynamicBatch || isGpuProvider) ? FullD4Indices : FastRotIndices);
 
             lock (_sync)
             {
-                return ScorePreparedSingleLocked(session, inputName, baseNchw, orientations);
+                if (_session is null || !ReferenceEquals(_session, session))
+                    return null;
+                return ScorePreparedSingleLocked(session, inputName, baseTensor, orientations, isNhwc);
             }
         }
         catch
@@ -359,7 +417,7 @@ public sealed class OnnxReconScorer : IDisposable
     }
 
     /// <summary>
-    /// Параллельно готовит тензоры для всех кропов и прогоняет их через ONNX Runtime мини-батчами
+    /// Параллельно готовит тензоры для всех кропов (NCHW или NHWC) и прогоняет их через ONNX Runtime мини-батчами
     /// (сохраняя точное усреднение D4 TTA, с безопасным откатом к одиночному прогону при ограничениях провайдера).
     /// </summary>
     public double?[] ScoreCandidateCropsBatch(IReadOnlyList<(byte[] Bgra, int Width, int Height)> crops)
@@ -368,8 +426,19 @@ public sealed class OnnxReconScorer : IDisposable
         if (crops.Count == 0) return results;
 
         EnsureInitialized();
-        var session = _session;
-        var inputName = _inputName;
+        InferenceSession? session;
+        string? inputName;
+        bool isNhwc;
+        bool dynamicBatch;
+        bool isGpuProvider;
+        lock (_sync)
+        {
+            session = _session;
+            inputName = _inputName;
+            isNhwc = _isNhwc;
+            dynamicBatch = _dynamicBatch;
+            isGpuProvider = _isGpuProvider;
+        }
         if (session is null || string.IsNullOrEmpty(inputName))
             return results;
 
@@ -384,7 +453,7 @@ public sealed class OnnxReconScorer : IDisposable
                 var (bgra, w, h) = crops[i];
                 if (w > 0 && h > 0 && bgra is not null && bgra.Length >= w * h * 4)
                 {
-                    prepared[i] = PreprocessBgraToNchw(bgra, w, h);
+                    prepared[i] = ReconOnnxTensorHelper.PreprocessBgraToTensor(bgra, w, h, isNhwc, InputSize);
                     validFlags[i] = true;
                 }
             });
@@ -398,7 +467,7 @@ public sealed class OnnxReconScorer : IDisposable
             var (bgra, w, h) = crops[0];
             if (w > 0 && h > 0 && bgra is not null && bgra.Length >= w * h * 4)
             {
-                prepared[0] = PreprocessBgraToNchw(bgra, w, h);
+                prepared[0] = ReconOnnxTensorHelper.PreprocessBgraToTensor(bgra, w, h, isNhwc, InputSize);
                 validIndices.Add(0);
             }
         }
@@ -407,12 +476,15 @@ public sealed class OnnxReconScorer : IDisposable
 
         var orientations = !TtaEnabled
             ? SingleIndex
-            : ((_dynamicBatch || _isGpuProvider) ? FullD4Indices : FastRotIndices);
+            : ((dynamicBatch || isGpuProvider) ? FullD4Indices : FastRotIndices);
         var oriCount = orientations.Length;
         const int plane = 3 * InputSize * InputSize;
 
         lock (_sync)
         {
+            if (_session is null || !ReferenceEquals(_session, session))
+                return results;
+
             var idxPos = 0;
             if (_dynamicBatch && validIndices.Count * oriCount > 1)
             {
@@ -430,11 +502,16 @@ public sealed class OnnxReconScorer : IDisposable
                             var oriIdx = sampleIdx % oriCount;
                             var srcIdx = validIndices[idxPos + localCrop];
                             var k = orientations[oriIdx];
-                            var variantNchw = k == 0 ? prepared[srcIdx] : TransformD4Nchw(prepared[srcIdx], k);
-                            Buffer.BlockCopy(variantNchw, 0, batchData, sampleIdx * plane * sizeof(float), plane * sizeof(float));
+                            var variant = k == 0
+                                ? prepared[srcIdx]
+                                : ReconOnnxTensorHelper.TransformD4Tensor(prepared[srcIdx], k, isNhwc, InputSize);
+                            Buffer.BlockCopy(variant, 0, batchData, sampleIdx * plane * sizeof(float), plane * sizeof(float));
                         });
 
-                        var batchTensor = new DenseTensor<float>(batchData, [totalSamples, 3, InputSize, InputSize]);
+                        int[] batchDims = isNhwc
+                            ? [totalSamples, InputSize, InputSize, 3]
+                            : [totalSamples, 3, InputSize, InputSize];
+                        var batchTensor = new DenseTensor<float>(batchData, batchDims);
                         using var runOut = session.Run([NamedOnnxValue.CreateFromTensor(inputName, batchTensor)]);
                         var probs = ReadProbabilities(runOut);
                         if (probs is null || probs.Length < totalSamples)
@@ -467,7 +544,7 @@ public sealed class OnnxReconScorer : IDisposable
                 var cropIdx = validIndices[idxPos];
                 try
                 {
-                    results[cropIdx] = ScorePreparedSingleLocked(session, inputName, prepared[cropIdx], orientations);
+                    results[cropIdx] = ScorePreparedSingleLocked(session, inputName, prepared[cropIdx], orientations, isNhwc);
                 }
                 catch
                 {
@@ -482,8 +559,9 @@ public sealed class OnnxReconScorer : IDisposable
     private double? ScorePreparedSingleLocked(
         InferenceSession session,
         string inputName,
-        float[] baseNchw,
-        int[] orientations)
+        float[] baseTensor,
+        int[] orientations,
+        bool isNhwc)
     {
         if (_dynamicBatch && orientations.Length > 1)
         {
@@ -495,11 +573,16 @@ public sealed class OnnxReconScorer : IDisposable
                 Parallel.For(0, n, i =>
                 {
                     var k = orientations[i];
-                    var variantNchw = k == 0 ? baseNchw : TransformD4Nchw(baseNchw, k);
-                    Buffer.BlockCopy(variantNchw, 0, batchData, i * plane * sizeof(float), plane * sizeof(float));
+                    var variant = k == 0
+                        ? baseTensor
+                        : ReconOnnxTensorHelper.TransformD4Tensor(baseTensor, k, isNhwc, InputSize);
+                    Buffer.BlockCopy(variant, 0, batchData, i * plane * sizeof(float), plane * sizeof(float));
                 });
 
-                var batchTensor = new DenseTensor<float>(batchData, [n, 3, InputSize, InputSize]);
+                int[] batchDims = isNhwc
+                    ? [n, InputSize, InputSize, 3]
+                    : [n, 3, InputSize, InputSize];
+                var batchTensor = new DenseTensor<float>(batchData, batchDims);
                 using var results = session.Run([NamedOnnxValue.CreateFromTensor(inputName, batchTensor)]);
                 var probs = ReadProbabilities(results);
                 if (probs is { Length: > 0 })
@@ -515,10 +598,15 @@ public sealed class OnnxReconScorer : IDisposable
 
         double sum = 0;
         var ok = 0;
+        int[] singleDims = isNhwc
+            ? [1, InputSize, InputSize, 3]
+            : [1, 3, InputSize, InputSize];
         foreach (var k in orientations)
         {
-            var variantNchw = k == 0 ? baseNchw : TransformD4Nchw(baseNchw, k);
-            var inputTensor = new DenseTensor<float>(variantNchw, [1, 3, InputSize, InputSize]);
+            var variant = k == 0
+                ? baseTensor
+                : ReconOnnxTensorHelper.TransformD4Tensor(baseTensor, k, isNhwc, InputSize);
+            var inputTensor = new DenseTensor<float>(variant, singleDims);
             using var results = session.Run([NamedOnnxValue.CreateFromTensor(inputName, inputTensor)]);
             var probs = ReadProbabilities(results);
             if (probs is { Length: > 0 })
@@ -602,104 +690,17 @@ public sealed class OnnxReconScorer : IDisposable
 
     /// <summary>k=0..3: поворот CW на 90°·k в NCHW-пространстве без интерполяции; k=4..7: то же + горизонтальное отражение.</summary>
     public static float[] TransformD4Nchw(float[] srcNchw, int k, int size = InputSize)
-    {
-        var planeSize = size * size;
-        var expectedLen = 3 * planeSize;
-        if (srcNchw.Length < expectedLen)
-            throw new ArgumentException("Invalid NCHW buffer length.", nameof(srcNchw));
+        => ReconOnnxTensorHelper.TransformD4Nchw(srcNchw, k, size);
 
-        var rot = ((k % 4) + 4) % 4;
-        var flip = (k & 4) != 0;
-        if (rot == 0 && !flip)
-        {
-            var copy = new float[expectedLen];
-            Buffer.BlockCopy(srcNchw, 0, copy, 0, expectedLen * sizeof(float));
-            return copy;
-        }
-
-        var dst = new float[expectedLen];
-        for (var r = 0; r < size; r++)
-        {
-            var rowOut = r * size;
-            for (var c = 0; c < size; c++)
-            {
-                var cc = flip ? size - 1 - c : c;
-                int sr, sc;
-                switch (rot)
-                {
-                    case 1: // 90 CW
-                        sr = size - 1 - cc;
-                        sc = r;
-                        break;
-                    case 2: // 180 CW
-                        sr = size - 1 - r;
-                        sc = size - 1 - cc;
-                        break;
-                    case 3: // 270 CW
-                        sr = cc;
-                        sc = size - 1 - r;
-                        break;
-                    default: // 0 + flip
-                        sr = r;
-                        sc = cc;
-                        break;
-                }
-
-                var si = sr * size + sc;
-                var di = rowOut + c;
-                dst[di] = srcNchw[si];
-                dst[planeSize + di] = srcNchw[planeSize + si];
-                dst[2 * planeSize + di] = srcNchw[2 * planeSize + si];
-            }
-        }
-
-        return dst;
-    }
+    /// <summary>k=0..3: поворот CW на 90°·k в NHWC-пространстве без интерполяции; k=4..7: то же + горизонтальное отражение.</summary>
+    public static float[] TransformD4Nhwc(float[] srcNhwc, int k, int size = InputSize)
+        => ReconOnnxTensorHelper.TransformD4Nhwc(srcNhwc, k, size);
 
     public static float[] PreprocessBgraToNchw(byte[] bgra, int srcW, int srcH)
-    {
-        const int planeSize = InputSize * InputSize;
-        var dst = new float[3 * planeSize];
+        => ReconOnnxTensorHelper.PreprocessBgraToNchw(bgra, srcW, srcH, InputSize);
 
-        for (var dy = 0; dy < InputSize; dy++)
-        {
-            var sy = (dy + 0.5) * srcH / InputSize - 0.5;
-            var y0 = Math.Clamp((int)Math.Floor(sy), 0, srcH - 1);
-            var y1 = Math.Min(srcH - 1, y0 + 1);
-            var fy = Math.Clamp(sy - y0, 0.0, 1.0);
-            var invFy = 1.0 - fy;
-
-            for (var dx = 0; dx < InputSize; dx++)
-            {
-                var sx = (dx + 0.5) * srcW / InputSize - 0.5;
-                var x0 = Math.Clamp((int)Math.Floor(sx), 0, srcW - 1);
-                var x1 = Math.Min(srcW - 1, x0 + 1);
-                var fx = Math.Clamp(sx - x0, 0.0, 1.0);
-                var invFx = 1.0 - fx;
-
-                var w00 = invFx * invFy;
-                var w10 = fx * invFy;
-                var w01 = invFx * fy;
-                var w11 = fx * fy;
-
-                var i00 = (y0 * srcW + x0) * 4;
-                var i10 = (y0 * srcW + x1) * 4;
-                var i01 = (y1 * srcW + x0) * 4;
-                var i11 = (y1 * srcW + x1) * 4;
-
-                var b = (float)((bgra[i00] * w00 + bgra[i10] * w10 + bgra[i01] * w01 + bgra[i11] * w11) / 255.0);
-                var g = (float)((bgra[i00 + 1] * w00 + bgra[i10 + 1] * w10 + bgra[i01 + 1] * w01 + bgra[i11 + 1] * w11) / 255.0);
-                var r = (float)((bgra[i00 + 2] * w00 + bgra[i10 + 2] * w10 + bgra[i01 + 2] * w01 + bgra[i11 + 2] * w11) / 255.0);
-
-                var idx = dy * InputSize + dx;
-                dst[idx] = (r - Mean[0]) / Std[0];
-                dst[planeSize + idx] = (g - Mean[1]) / Std[1];
-                dst[2 * planeSize + idx] = (b - Mean[2]) / Std[2];
-            }
-        }
-
-        return dst;
-    }
+    public static float[] PreprocessBgraToNhwc(byte[] bgra, int srcW, int srcH)
+        => ReconOnnxTensorHelper.PreprocessBgraToNhwc(bgra, srcW, srcH, InputSize);
 
     public void Dispose()
     {

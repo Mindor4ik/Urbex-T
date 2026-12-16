@@ -194,7 +194,7 @@ public static class ReconModelDownloader
                     $"Загруженный файл слишком мал ({ReconModelCatalog.FormatSizeMb(downloadedSize)}) — возможно, ссылка не ведёт к весам ONNX.");
             }
 
-            progress?.Report(new ReconModelDownloadProgress(downloadedSize, downloadedSize, "Проверка совместимости ONNX [N, 3, 224, 224]..."));
+            progress?.Report(new ReconModelDownloadProgress(downloadedSize, downloadedSize, "Проверка совместимости ONNX ([N, 3, 224, 224] / [N, 224, 224, 3])..."));
             var probe = await Task.Run(() => OnnxReconScorer.ValidateModelFile(partPath), ct).ConfigureAwait(false);
             if (!probe.IsValid)
             {
