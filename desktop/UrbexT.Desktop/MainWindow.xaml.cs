@@ -34,7 +34,7 @@ public partial class MainWindow : Window
     private static readonly Color NavTextPrimary = Color.FromRgb(0xE6, 0xEB, 0xE8);
     private static readonly Color NavTextSecondary = Color.FromRgb(0x98, 0xA4, 0x9E);
 
-    private readonly WorkspaceStore _store = new();
+    private WorkspaceStore _store = new();
     private readonly TileCacheService _tiles;
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _railLeaveTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
@@ -46,19 +46,34 @@ public partial class MainWindow : Window
     private bool _reconNoticeShownInSession;
     private bool _lastReconNoticeDismissed;
     private bool _lastReconEnabled;
+    private bool _firstFrameRendered;
 
     public MainWindow()
     {
+        Program.WriteStartupBreadcrumb("stage: MainWindow.InitializeComponent");
         InitializeComponent();
+        ClampInitialWindowToWorkArea();
         WindowThemeHelper.ApplyDarkTitleBar(this);
 
-        _store.Initialize();
+        Program.WriteStartupBreadcrumb("stage: WorkspaceStore.Initialize");
+        try
+        {
+            _store.Initialize();
+        }
+        catch (Exception ex)
+        {
+            Program.WriteCrashLog("WorkspaceStore.Initialize", ex);
+            var recoveryDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "UrbexT-Recovery");
+            _store = new WorkspaceStore(recoveryDir);
+            _store.Initialize();
+        }
+
         _tiles = new TileCacheService(_store.TilesDirectory);
         MapView.AttachTileService(_tiles);
         ReconView.AttachTileService(_tiles);
 
         WireEvents();
-        RefreshAllViews();
+        RefreshAllViews(deferHeavyProbes: true);
         SwitchTab("map", animate: false);
 
         PreviewKeyDown += OnMainPreviewKeyDown;
@@ -75,6 +90,31 @@ public partial class MainWindow : Window
                 UpdateRailFromState(animate: TacticalMotion.AnimationsEnabled);
             }
         };
+    }
+
+    private void ClampInitialWindowToWorkArea()
+    {
+        try
+        {
+            var wa = SystemParameters.WorkArea;
+            if (wa.Width > 0 && wa.Height > 0)
+            {
+                if (Width > wa.Width - 16) Width = Math.Max(MinWidth, wa.Width - 16);
+                if (Height > wa.Height - 16) Height = Math.Max(MinHeight, wa.Height - 16);
+            }
+        }
+        catch
+        {
+            // Ignore non-critical display metrics query failure
+        }
+    }
+
+    public void OnFirstFrameRendered()
+    {
+        if (_firstFrameRendered) return;
+        _firstFrameRendered = true;
+        ReconView.RefreshAiModelState();
+        SettingsView.RefreshAiModelStatusAsync();
     }
 
     private void WireEvents()
@@ -142,7 +182,9 @@ public partial class MainWindow : Window
         RefreshAllViews();
     }
 
-    private void RefreshAllViews()
+    private void RefreshAllViews() => RefreshAllViews(deferHeavyProbes: false);
+
+    private void RefreshAllViews(bool deferHeavyProbes)
     {
         var active = _store.ActiveWorkspace;
         var mountedObjects = _store.GetMountedObjects();
@@ -203,7 +245,7 @@ public partial class MainWindow : Window
             active.Payload.ArchiveItems.Count,
             active.Payload.MeshMessages.Count,
             active.Payload.BaseArticles.Count);
-        SettingsView.BindState(_store, _tiles);
+        SettingsView.BindState(_store, _tiles, refreshModelStatus: !deferHeavyProbes);
         ApplyActiveNavStyling();
     }
 

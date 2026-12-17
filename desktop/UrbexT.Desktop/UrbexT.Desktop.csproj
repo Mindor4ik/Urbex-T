@@ -8,6 +8,7 @@
     <RootNamespace>UrbexT.Desktop</RootNamespace>
     <AssemblyName>Urbex-T</AssemblyName>
     <ApplicationIcon>..\assets\icon.ico</ApplicationIcon>
+    <StartupObject>UrbexT.Desktop.Program</StartupObject>
     <Version>1.0.0</Version>
     <Product>Urbex-T</Product>
     <Company>Urbex-T</Company>

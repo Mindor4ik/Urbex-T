@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -105,15 +106,11 @@ public sealed class OnnxReconScorer : IDisposable
         }
     }
 
-    public static string DefaultUserModelsDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "UrbexT",
-        "models");
-
-    public static string DefaultUserModelFilePath =>
-        Path.Combine(DefaultUserModelsDir, "recon-model.onnx");
+    public static string DefaultUserModelsDir => ReconModelPaths.DefaultUserModelsDir;
+    public static string DefaultUserModelFilePath => ReconModelPaths.DefaultUserModelFilePath;
 
     /// <summary>Освобождает активную сессию ONNX и закрывает файловый дескриптор перед заменой/удалением модели.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void UnloadModel()
     {
         lock (_sync)
@@ -129,15 +126,18 @@ public sealed class OnnxReconScorer : IDisposable
             _isGpuProvider = false;
             _isNhwc = false;
             Volatile.Write(ref _initAttempted, false);
+            ReconModelPaths.ClearRuntimeState();
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void ReloadModel()
     {
         UnloadModel();
         EnsureInitialized();
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static OnnxModelProbeResult ValidateModelFile(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
@@ -267,6 +267,30 @@ public sealed class OnnxReconScorer : IDisposable
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static InferenceSession CreateDirectMlSession(string foundPath)
+    {
+        using var dmlOpts = new SessionOptions
+        {
+            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            EnableMemoryPattern = false,
+        };
+        dmlOpts.AppendExecutionProvider_DML(0);
+        return new InferenceSession(foundPath, dmlOpts);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static InferenceSession CreateCpuSession(string foundPath)
+    {
+        using var cpuOpts = new SessionOptions
+        {
+            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            EnableMemoryPattern = false,
+        };
+        return new InferenceSession(foundPath, cpuOpts);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void EnsureInitialized()
     {
         if (Volatile.Read(ref _initAttempted)) return;
@@ -274,48 +298,75 @@ public sealed class OnnxReconScorer : IDisposable
         {
             if (_initAttempted) return;
 
-            var candidatePaths = new[]
-            {
-                DefaultUserModelFilePath,
-                Path.Combine(AppContext.BaseDirectory, "models", "recon-model.onnx"),
-                Path.Combine(AppContext.BaseDirectory, "recon-model.onnx"),
-            };
-
-            var foundPath = candidatePaths.FirstOrDefault(File.Exists);
+            var foundPath = ReconModelPaths.FindCandidateModelFile();
             if (foundPath is null)
             {
                 _providerLabel = "Модель не установлена";
                 _inputShapeSummary = string.Empty;
+                ReconModelPaths.UpdateRuntimeState(true, false, null, _providerLabel, string.Empty, false);
                 Volatile.Write(ref _initAttempted, true);
                 return;
             }
 
             try
             {
-                // Try DirectML (DX12 GPU acceleration) first; fall back cleanly to CPU on any driver/VM restriction
                 InferenceSession? session = null;
                 var provider = "CPU";
-                try
+
+                var cpuOnlyEnv = string.Equals(
+                    Environment.GetEnvironmentVariable("URBEX_ONNX_CPU_ONLY"),
+                    "1",
+                    StringComparison.Ordinal);
+
+                var dmlDisabled = cpuOnlyEnv || File.Exists(ReconModelPaths.DirectMlDisabledMarkerPath);
+                if (!dmlDisabled && File.Exists(ReconModelPaths.DirectMlProbingMarkerPath))
                 {
-                    using var dmlOpts = new SessionOptions
+                    // Previous run terminated natively during DirectML init; disable DirectML permanently to prevent crash loop.
+                    dmlDisabled = true;
+                    try
                     {
-                        GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-                        EnableMemoryPattern = false,
-                    };
-                    dmlOpts.AppendExecutionProvider_DML(0);
-                    session = new InferenceSession(foundPath, dmlOpts);
-                    provider = "DirectML (GPU)";
+                        Directory.CreateDirectory(ReconModelPaths.DefaultUserModelsDir);
+                        File.WriteAllText(ReconModelPaths.DirectMlDisabledMarkerPath, DateTime.UtcNow.ToString("O"));
+                        File.Delete(ReconModelPaths.DirectMlProbingMarkerPath);
+                    }
+                    catch
+                    {
+                        // Ignore marker write error
+                    }
                 }
-                catch
+
+                if (!dmlDisabled)
                 {
-                    session?.Dispose();
-                    using var cpuOpts = new SessionOptions
+                    try
                     {
-                        GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-                        EnableMemoryPattern = false,
-                    };
-                    session = new InferenceSession(foundPath, cpuOpts);
-                    provider = "CPU";
+                        Directory.CreateDirectory(ReconModelPaths.DefaultUserModelsDir);
+                        File.WriteAllText(ReconModelPaths.DirectMlProbingMarkerPath, DateTime.UtcNow.ToString("O"));
+                        session = CreateDirectMlSession(foundPath);
+                        provider = "DirectML (GPU)";
+                    }
+                    catch
+                    {
+                        session?.Dispose();
+                        session = null;
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            if (File.Exists(ReconModelPaths.DirectMlProbingMarkerPath))
+                                File.Delete(ReconModelPaths.DirectMlProbingMarkerPath);
+                        }
+                        catch
+                        {
+                            // Ignore probe cleanup failure
+                        }
+                    }
+                }
+
+                if (session is null)
+                {
+                    session = CreateCpuSession(foundPath);
+                    provider = dmlDisabled && !cpuOnlyEnv ? "CPU (защита DirectML)" : "CPU";
                 }
 
                 var inputName = session.InputMetadata.Keys.FirstOrDefault() ?? "input";
@@ -342,6 +393,7 @@ public sealed class OnnxReconScorer : IDisposable
                     _isGpuProvider = false;
                     _inputShapeSummary = string.Empty;
                     _providerLabel = "Несовместимая модель ONNX";
+                    ReconModelPaths.UpdateRuntimeState(true, false, foundPath, _providerLabel, string.Empty, false);
                     return;
                 }
 
@@ -356,6 +408,7 @@ public sealed class OnnxReconScorer : IDisposable
                 _inputShapeSummary = dims.Length == 4
                     ? $"[{(dims[0] < 0 ? "N" : dims[0].ToString())}, {dims[1]}, {dims[2]}, {dims[3]}] ({(layout.IsNhwc ? "NHWC" : "NCHW")})"
                     : string.Join("×", dims);
+                ReconModelPaths.UpdateRuntimeState(true, true, _modelPath, _providerLabel, _inputShapeSummary, _dynamicBatch);
             }
             catch
             {
@@ -366,6 +419,7 @@ public sealed class OnnxReconScorer : IDisposable
                 _isGpuProvider = false;
                 _inputShapeSummary = string.Empty;
                 _providerLabel = "Ошибка загрузки ONNX";
+                ReconModelPaths.UpdateRuntimeState(true, false, foundPath, _providerLabel, string.Empty, false);
             }
             finally
             {
@@ -374,6 +428,7 @@ public sealed class OnnxReconScorer : IDisposable
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public double? ScoreCandidateCrop(byte[] bgraPixels, int width, int height)
     {
         if (width <= 0 || height <= 0 || bgraPixels.Length < width * height * 4)
@@ -420,6 +475,7 @@ public sealed class OnnxReconScorer : IDisposable
     /// Параллельно готовит тензоры для всех кропов (NCHW или NHWC) и прогоняет их через ONNX Runtime мини-батчами
     /// (сохраняя точное усреднение D4 TTA, с безопасным откатом к одиночному прогону при ограничениях провайдера).
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public double?[] ScoreCandidateCropsBatch(IReadOnlyList<(byte[] Bgra, int Width, int Height)> crops)
     {
         var results = new double?[crops.Count];

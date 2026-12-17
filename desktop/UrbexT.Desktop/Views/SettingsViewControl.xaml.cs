@@ -190,7 +190,7 @@ public partial class SettingsViewControl : UserControl
         PlayEnterAnimation();
     }
 
-    public void BindState(WorkspaceStore store, TileCacheService tiles)
+    public void BindState(WorkspaceStore store, TileCacheService tiles, bool refreshModelStatus = true)
     {
         _store = store;
         _tiles = tiles;
@@ -237,7 +237,10 @@ public partial class SettingsViewControl : UserControl
 
         RefreshWorkspacesList();
         RefreshTileStats();
-        RefreshAiModelStatusAsync();
+        if (refreshModelStatus)
+        {
+            RefreshAiModelStatusAsync();
+        }
         SelectCategory(_activeCategory);
         _suppress = false;
     }
@@ -579,30 +582,7 @@ public partial class SettingsViewControl : UserControl
     {
         _ = Task.Run(() =>
         {
-            bool loaded = false;
-            string provider = "Не загружена";
-            string? modelPath = null;
-            string shapeSummary = string.Empty;
-            bool dynamicBatch = false;
-            long modelBytes = 0;
-
-            try
-            {
-                var scorer = OnnxReconScorer.Instance;
-                loaded = scorer.IsModelLoaded;
-                provider = scorer.ExecutionProviderLabel;
-                modelPath = scorer.ModelPath;
-                shapeSummary = scorer.InputShapeSummary;
-                dynamicBatch = scorer.IsDynamicBatch;
-                if (!string.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
-                {
-                    modelBytes = new FileInfo(modelPath).Length;
-                }
-            }
-            catch
-            {
-                provider = "Ошибка инициализации ONNX";
-            }
+            var snap = ReconModelPaths.PeekModelAvailability();
 
             ReconDatasetSummary? datasetSummary = null;
             try
@@ -614,17 +594,17 @@ public partial class SettingsViewControl : UserControl
                 // Ignore non-critical dataset probe error
             }
 
-            var userFileExists = File.Exists(OnnxReconScorer.DefaultUserModelFilePath);
-
             _ = Dispatcher.BeginInvoke(() =>
             {
-                if (loaded)
+                if (snap.HasModelFile)
                 {
-                    var sizeStr = modelBytes > 0 ? $" · {ReconModelCatalog.FormatSizeMb(modelBytes)}" : string.Empty;
-                    var shapeStr = !string.IsNullOrEmpty(shapeSummary)
-                        ? $" · {shapeSummary}{(dynamicBatch ? " Dynamic" : "")}"
+                    var sizeStr = snap.FileSizeBytes > 0 ? $" · {ReconModelCatalog.FormatSizeMb(snap.FileSizeBytes)}" : string.Empty;
+                    var shapeStr = !string.IsNullOrEmpty(snap.InputShapeSummary)
+                        ? $" · {snap.InputShapeSummary}{(snap.IsDynamicBatch ? " Dynamic" : "")}"
                         : string.Empty;
-                    AiModelStatusTitleText.Text = $"Активна модель Stage 2: {provider}{sizeStr}{shapeStr}";
+                    AiModelStatusTitleText.Text = snap.IsRuntimeLoaded
+                        ? $"Активна модель Stage 2: {snap.ProviderLabel}{sizeStr}{shapeStr}"
+                        : $"Модель Stage 2 установлена{sizeStr} · {snap.ProviderLabel}";
                     AiModelStatusTitleText.Foreground = new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
                 }
                 else
@@ -636,13 +616,13 @@ public partial class SettingsViewControl : UserControl
                 var datasetInfo = datasetSummary is not null
                     ? $" · Датасет: {datasetSummary.TotalCount} (+{datasetSummary.PositiveCount} / -{datasetSummary.NegativeCount})"
                     : string.Empty;
-                var displayPath = !string.IsNullOrEmpty(modelPath)
-                    ? modelPath
-                    : OnnxReconScorer.DefaultUserModelFilePath;
+                var displayPath = !string.IsNullOrEmpty(snap.CandidatePath)
+                    ? snap.CandidatePath
+                    : ReconModelPaths.DefaultUserModelFilePath;
                 AiModelStatusSubText.Text = $"Файл: {displayPath}{datasetInfo}";
                 if (!_isModelBusy)
                 {
-                    DeleteAiModelBtn.IsEnabled = userFileExists;
+                    DeleteAiModelBtn.IsEnabled = snap.IsUserModelFile;
                 }
             });
         });
@@ -656,7 +636,7 @@ public partial class SettingsViewControl : UserControl
         ImportOnnxFileBtn.IsEnabled = !busy;
         ReleaseModelsCombo.IsEnabled = !busy && ReleaseModelsCombo.Items.Count > 0;
         DownloadReleaseModelBtn.IsEnabled = !busy && ReleaseModelsCombo.SelectedItem is GitHubReleaseModelAsset;
-        DeleteAiModelBtn.IsEnabled = !busy && File.Exists(OnnxReconScorer.DefaultUserModelFilePath);
+        DeleteAiModelBtn.IsEnabled = !busy && File.Exists(ReconModelPaths.DefaultUserModelFilePath);
         CancelModelDownloadBtn.Visibility = busy && showProgress ? Visibility.Visible : Visibility.Collapsed;
         ModelDownloadProgressPanel.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
         if (!showProgress)
@@ -800,7 +780,7 @@ public partial class SettingsViewControl : UserControl
     {
         try
         {
-            var dir = OnnxReconScorer.DefaultUserModelsDir;
+            var dir = ReconModelPaths.DefaultUserModelsDir;
             Directory.CreateDirectory(dir);
             Process.Start(new ProcessStartInfo
             {
@@ -817,7 +797,7 @@ public partial class SettingsViewControl : UserControl
     private void OnDeleteAiModelClick(object sender, RoutedEventArgs e)
     {
         if (_isModelBusy) return;
-        if (!File.Exists(OnnxReconScorer.DefaultUserModelFilePath))
+        if (!File.Exists(ReconModelPaths.DefaultUserModelFilePath))
         {
             SetAiModelActionStatus("Пользовательская модель уже отсутствует.", Color.FromRgb(0x98, 0xA4, 0x9E));
             return;
@@ -828,7 +808,7 @@ public partial class SettingsViewControl : UserControl
             var ok = TacticalConfirmDialog.Confirm(
                 Window.GetWindow(this),
                 "Удаление модели Stage 2",
-                $"Удалить установленную ONNX-модель?\n{OnnxReconScorer.DefaultUserModelFilePath}",
+                $"Удалить установленную ONNX-модель?\n{ReconModelPaths.DefaultUserModelFilePath}",
                 "Удалить",
                 "Отмена",
                 danger: true);

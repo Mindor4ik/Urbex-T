@@ -110,10 +110,10 @@ public static class ReconModelDownloader
             return new ReconModelActionResult(false, urlCheck.Error ?? "Некорректный URL.");
         }
 
-        var modelsDir = OnnxReconScorer.DefaultUserModelsDir;
+        var modelsDir = ReconModelPaths.DefaultUserModelsDir;
         Directory.CreateDirectory(modelsDir);
 
-        var targetPath = OnnxReconScorer.DefaultUserModelFilePath;
+        var targetPath = ReconModelPaths.DefaultUserModelFilePath;
         var partPath = Path.Combine(modelsDir, $"recon-model.{Guid.NewGuid():N}.part");
         var bakPath = Path.Combine(modelsDir, $"recon-model.{Guid.NewGuid():N}.bak");
 
@@ -233,10 +233,10 @@ public static class ReconModelDownloader
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
             return new ReconModelActionResult(false, "Выбранный файл .onnx не найден.");
 
-        var modelsDir = OnnxReconScorer.DefaultUserModelsDir;
+        var modelsDir = ReconModelPaths.DefaultUserModelsDir;
         Directory.CreateDirectory(modelsDir);
 
-        var targetPath = OnnxReconScorer.DefaultUserModelFilePath;
+        var targetPath = ReconModelPaths.DefaultUserModelFilePath;
         var partPath = Path.Combine(modelsDir, $"recon-model.{Guid.NewGuid():N}.part");
         var bakPath = Path.Combine(modelsDir, $"recon-model.{Guid.NewGuid():N}.bak");
 
@@ -281,24 +281,32 @@ public static class ReconModelDownloader
 
     public static ReconModelActionResult DeleteInstalledUserModel()
     {
-        var targetPath = OnnxReconScorer.DefaultUserModelFilePath;
+        var targetPath = ReconModelPaths.DefaultUserModelFilePath;
         try
         {
-            OnnxReconScorer.Instance.UnloadModel();
+            if (ReconModelPaths.IsRuntimeSessionActive)
+            {
+                OnnxReconScorer.Instance.UnloadModel();
+            }
+            else
+            {
+                ReconModelPaths.ClearRuntimeState();
+            }
+
             if (File.Exists(targetPath))
             {
                 File.Delete(targetPath);
             }
-            OnnxReconScorer.Instance.ReloadModel();
+
+            var hasFallbackModel = ReconModelPaths.FindCandidateModelFile() is not null;
             return new ReconModelActionResult(
                 true,
-                OnnxReconScorer.Instance.IsModelLoaded
+                hasFallbackModel
                     ? "Пользовательская модель удалена; активна встроенная модель из папки приложения."
                     : "Пользовательская модель удалена. Разведка переключена на Stage 1 CV.");
         }
         catch (Exception ex)
         {
-            OnnxReconScorer.Instance.ReloadModel();
             return new ReconModelActionResult(false, $"Не удалось удалить файл модели: {ex.Message}");
         }
     }
@@ -308,7 +316,15 @@ public static class ReconModelDownloader
         var hadExisting = File.Exists(targetPath);
         try
         {
-            OnnxReconScorer.Instance.UnloadModel();
+            if (ReconModelPaths.IsRuntimeSessionActive)
+            {
+                OnnxReconScorer.Instance.UnloadModel();
+            }
+            else
+            {
+                ReconModelPaths.ClearRuntimeState();
+            }
+
             if (hadExisting)
             {
                 File.Move(targetPath, bakPath, overwrite: true);
@@ -336,12 +352,15 @@ public static class ReconModelDownloader
         {
             try
             {
-                OnnxReconScorer.Instance.UnloadModel();
+                if (ReconModelPaths.IsRuntimeSessionActive)
+                {
+                    OnnxReconScorer.Instance.UnloadModel();
+                }
                 if (!File.Exists(targetPath) && hadExisting && File.Exists(bakPath))
                 {
                     File.Move(bakPath, targetPath, overwrite: true);
+                    OnnxReconScorer.Instance.ReloadModel();
                 }
-                OnnxReconScorer.Instance.ReloadModel();
             }
             catch
             {

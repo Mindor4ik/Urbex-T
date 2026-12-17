@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -290,14 +291,15 @@ public partial class ReconViewControl : UserControl
         UpdateBottomIdleStatus();
         UpdateResultsChrome(0);
         ResetStagesPreviewIfIdle();
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, StartBackgroundStatusProbe);
     }
 
     private static bool SafeIsOnnxLoaded()
     {
         try
         {
-            return OnnxReconScorer.Instance.IsModelLoaded;
+            if (!ReconModelPaths.PeekModelAvailability().HasModelFile)
+                return false;
+            return SafeLoadOnnxScorerRuntime();
         }
         catch
         {
@@ -305,19 +307,28 @@ public partial class ReconViewControl : UserControl
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool SafeLoadOnnxScorerRuntime()
+    {
+        return OnnxReconScorer.Instance.IsModelLoaded;
+    }
+
     private static (bool Loaded, string ProviderLabel, string? ModelPath) SafeProbeOnnxInfo()
     {
         try
         {
-            var inst = OnnxReconScorer.Instance;
-            return (inst.IsModelLoaded, inst.ExecutionProviderLabel, inst.ModelPath);
+            var snap = ReconModelPaths.PeekModelAvailability();
+            if (!snap.HasModelFile)
+                return (false, snap.ProviderLabel, null);
+            return (true, snap.IsRuntimeLoaded ? snap.ProviderLabel : "ONNX (готова)", snap.CandidatePath);
         }
         catch
         {
-            return (false, "Ошибка загрузки ONNX", null);
+            return (false, "Ошибка проверки ONNX", null);
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static double?[] SafeScoreCandidateCropsBatch(IReadOnlyList<(byte[] Bgra, int Width, int Height)> crops)
     {
         try
@@ -379,7 +390,7 @@ public partial class ReconViewControl : UserControl
                 OnnxStatusText.Foreground = onnx.Loaded ? GreenTextBrush : MutedTextBrush;
                 OnnxStatusText.ToolTip = onnx.Loaded
                     ? $"Модель: {onnx.ModelPath}"
-                    : $"Для Stage 2 нейросети поместите recon-model.onnx в:\n{OnnxReconScorer.DefaultUserModelsDir}";
+                    : $"Для Stage 2 нейросети поместите recon-model.onnx в:\n{ReconModelPaths.DefaultUserModelsDir}";
             }
         }
         catch

@@ -7,55 +7,14 @@ namespace UrbexT.Desktop;
 
 public partial class App : Application
 {
-    private static int _globalHooksWired;
-    private static int _fatalDialogShown;
-
-    static App()
-    {
-        EnsureGlobalExceptionHooks();
-    }
-
     public App()
     {
-        EnsureGlobalExceptionHooks();
         DispatcherUnhandledException += OnAppDispatcherUnhandledException;
-    }
-
-    private static string GetCrashLogPath()
-    {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "UrbexT");
-        Directory.CreateDirectory(dir);
-        return Path.Combine(dir, "crash.log");
-    }
-
-    private static void EnsureGlobalExceptionHooks()
-    {
-        if (Interlocked.Exchange(ref _globalHooksWired, 1) != 0) return;
-
-        TaskScheduler.UnobservedTaskException += (_, args) =>
-        {
-            WriteCrashLog("UnobservedTaskException", args.Exception);
-            args.SetObserved();
-        };
-
-        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-        {
-            if (args.ExceptionObject is Exception ex)
-            {
-                WriteCrashLog("DomainUnhandledException", ex);
-                if (args.IsTerminating)
-                {
-                    ShowFatalErrorOnce("Критическая ошибка Urbex-T", ex);
-                }
-            }
-        };
     }
 
     private void OnAppDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        WriteCrashLog("DispatcherUnhandledException", e.Exception);
+        Program.WriteCrashLog("DispatcherUnhandledException", e.Exception);
         if (MainWindow is { IsVisible: true })
         {
             e.Handled = true;
@@ -63,7 +22,7 @@ public partial class App : Application
         }
 
         e.Handled = true;
-        ShowFatalErrorOnce("Ошибка запуска Urbex-T", e.Exception);
+        Program.ShowFatalErrorOnce("Ошибка запуска Urbex-T", e.Exception);
         try
         {
             Shutdown(1);
@@ -81,45 +40,33 @@ public partial class App : Application
 
         try
         {
+            Program.WriteStartupBreadcrumb("stage: App.OnStartup creating MainWindow");
             var window = new MainWindow();
+            Program.WriteStartupBreadcrumb("stage: MainWindow constructed");
+
+            window.ContentRendered += (_, _) =>
+            {
+                Program.WriteStartupBreadcrumb("stage: MainWindow ContentRendered");
+                window.OnFirstFrameRendered();
+            };
+
             MainWindow = window;
             window.Show();
+            window.Activate();
+            Program.WriteStartupBreadcrumb("stage: MainWindow.Show completed");
         }
         catch (Exception ex)
         {
-            WriteCrashLog("Startup", ex);
-            ShowFatalErrorOnce("Не удалось запустить Urbex-T", ex);
-            Shutdown(1);
-        }
-    }
-
-    private static void ShowFatalErrorOnce(string header, Exception ex)
-    {
-        if (Interlocked.Exchange(ref _fatalDialogShown, 1) != 0) return;
-        try
-        {
-            var logPath = GetCrashLogPath();
-            MessageBox.Show(
-                $"{header}:\n\n{ex.GetBaseException().Message}\n\nЛог: {logPath}",
-                "Urbex-T — Ошибка запуска",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
-        }
-        catch
-        {
-            // Ignore MessageBox failure
-        }
-    }
-
-    private static void WriteCrashLog(string source, Exception ex)
-    {
-        try
-        {
-            File.AppendAllText(GetCrashLogPath(), $"[{DateTime.UtcNow:O}] {source}: {ex}\n\n");
-        }
-        catch
-        {
-            // Ignore logging error
+            Program.WriteCrashLog("App.OnStartup", ex);
+            Program.ShowFatalErrorOnce("Не удалось запустить Urbex-T", ex);
+            try
+            {
+                Shutdown(1);
+            }
+            catch
+            {
+                // Ignore shutdown errors
+            }
         }
     }
 }
