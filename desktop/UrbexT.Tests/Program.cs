@@ -952,7 +952,7 @@ var tests = new List<(string Name, Action Run)>
     ("25. Overpass prefix tags (abandoned:*, disused:*) & rural house leniency vs dense city", () =>
     {
         var query = SatelliteAnalyzer.BuildOverpassQuery(56.10, 60.10, 56.20, 60.20);
-        AssertTrue(query.Contains("out center tags 1200;"), "Expected Overpass limit 1200");
+        AssertTrue(query.Contains("out center tags 1500;"), "Expected Overpass limit 1500");
         AssertTrue(query.Contains("abandoned|disused|ruins"), "Expected prefix regex query for colon tags");
 
         var json = """
