@@ -2634,8 +2634,8 @@ var tests = new List<(string Name, Action Run)>
         var payload = SeedData.CreateSeedPayload(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         payload.Settings.ReconDisableAiInScan = true;
         payload.Settings.ReconRelaxedCvMode = true;
-        var json = UrbexDbCodec.Serialize(UrbexDbCodec.CreateBundle(payload, "!testnode"));
-        var parsed = UrbexDbCodec.Parse(json);
+        var json = UrbexDbCodec.SerializeUrbexDb(payload, "!testnode");
+        var parsed = UrbexDbCodec.ParseAndVerify(json);
         AssertTrue(parsed.Ok && parsed.Bundle is not null, "Should roundtrip .urbexdb with new recon toggles");
         AssertTrue(parsed.Bundle!.Payload.Settings.ReconDisableAiInScan, "ReconDisableAiInScan roundtrips true");
         AssertTrue(parsed.Bundle!.Payload.Settings.ReconRelaxedCvMode, "ReconRelaxedCvMode roundtrips true");
