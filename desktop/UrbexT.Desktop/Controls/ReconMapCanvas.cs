@@ -177,9 +177,35 @@ public sealed class ReconMapCanvas : FrameworkElement
     public double CursorLat { get; private set; } = 55.751244;
     public double CursorLon { get; private set; } = 37.618423;
 
+    private bool _isCropPickerMode;
+    private bool _isPickingRect;
+    private Point _pickStartMouse;
+    private Point _pickCurrentMouse;
+
+    private static readonly SolidColorBrush PickerFillBrush = CreateFrozenBrush(Color.FromArgb(46, 109, 179, 134));
+    private static readonly Pen PickerBorderPen = CreateFrozenPen(Color.FromArgb(235, 109, 179, 134), 2.0, new DashStyle([5, 3], 0));
+    private static readonly SolidColorBrush PickerHoverBgBrush = CreateFrozenBrush(Color.FromArgb(220, 12, 18, 15));
+
+    public bool IsCropPickerMode
+    {
+        get => _isCropPickerMode;
+        set
+        {
+            if (_isCropPickerMode == value) return;
+            _isCropPickerMode = value;
+            _isPickingRect = false;
+            _isDragging = false;
+            _dragMoved = false;
+            Cursor = value ? Cursors.Cross : Cursors.Hand;
+            InvalidateVisual();
+        }
+    }
+
     public event Action<double, double, int>? CameraChanged;
     public event Action<double, double>? CursorMoved;
     public event Action<ReconCandidate?>? CandidateClicked;
+    public event Action<double, double, double, double>? CropRegionPicked;
+    public event Action? CropPickerCancelled;
 
     public ReconMapCanvas()
     {
@@ -489,6 +515,15 @@ public sealed class ReconMapCanvas : FrameworkElement
     {
         base.OnMouseLeftButtonDown(e);
         Focus();
+        if (_isCropPickerMode)
+        {
+            _isPickingRect = true;
+            _pickStartMouse = e.GetPosition(this);
+            _pickCurrentMouse = _pickStartMouse;
+            CaptureMouse();
+            InvalidateVisual();
+            return;
+        }
         _isDragging = true;
         _dragMoved = false;
         _dragStartMouse = e.GetPosition(this);
@@ -497,10 +532,47 @@ public sealed class ReconMapCanvas : FrameworkElement
         CaptureMouse();
     }
 
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonDown(e);
+        if (_isCropPickerMode)
+        {
+            _isPickingRect = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            CropPickerCancelled?.Invoke();
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (_isCropPickerMode && e.Key == Key.Escape)
+        {
+            _isPickingRect = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            CropPickerCancelled?.Invoke();
+            e.Handled = true;
+        }
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         var cur = e.GetPosition(this);
+        if (_isPickingRect)
+        {
+            _pickCurrentMouse = cur;
+            if (ActualWidth > 2 && ActualHeight > 2)
+            {
+                var (cLat, cLon) = GeoMath.ScreenToLatLon(cur.X, cur.Y, CenterLat, CenterLon, ZoomLevel, ActualWidth, ActualHeight);
+                CursorLat = cLat;
+                CursorLon = cLon;
+                CursorMoved?.Invoke(cLat, cLon);
+            }
+            InvalidateVisual();
+            return;
+        }
         if (_isDragging)
         {
             var dx = cur.X - _dragStartMouse.X;
@@ -532,6 +604,36 @@ public sealed class ReconMapCanvas : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
+        if (_isPickingRect)
+        {
+            var endPt = e.GetPosition(this);
+            var startPt = _pickStartMouse;
+            _isPickingRect = false;
+            ReleaseMouseCapture();
+            InvalidateVisual();
+
+            if (ActualWidth > 2 && ActualHeight > 2)
+            {
+                var dx = Math.Abs(endPt.X - startPt.X);
+                var dy = Math.Abs(endPt.Y - startPt.Y);
+                if (dx >= 14 && dy >= 14)
+                {
+                    var p1 = GeoMath.ScreenToLatLon(Math.Min(startPt.X, endPt.X), Math.Min(startPt.Y, endPt.Y), CenterLat, CenterLon, ZoomLevel, ActualWidth, ActualHeight);
+                    var p2 = GeoMath.ScreenToLatLon(Math.Max(startPt.X, endPt.X), Math.Max(startPt.Y, endPt.Y), CenterLat, CenterLon, ZoomLevel, ActualWidth, ActualHeight);
+                    CropRegionPicked?.Invoke(Math.Min(p1.lat, p2.lat), Math.Max(p1.lat, p2.lat), Math.Min(p1.lon, p2.lon), Math.Max(p1.lon, p2.lon));
+                }
+                else
+                {
+                    // Single click: pick a ~110x110 m crop centered on the clicked building
+                    var (cLat, cLon) = GeoMath.ScreenToLatLon(endPt.X, endPt.Y, CenterLat, CenterLon, ZoomLevel, ActualWidth, ActualHeight);
+                    const double halfMeters = 55.0;
+                    var dLat = halfMeters / 111_000.0;
+                    var dLon = halfMeters / Math.Max(15_000.0, 111_000.0 * Math.Cos(cLat * Math.PI / 180.0));
+                    CropRegionPicked?.Invoke(cLat - dLat, cLat + dLat, cLon - dLon, cLon + dLon);
+                }
+            }
+            return;
+        }
         if (!_isDragging) return;
         _isDragging = false;
         ReleaseMouseCapture();
@@ -549,6 +651,7 @@ public sealed class ReconMapCanvas : FrameworkElement
         base.OnLostMouseCapture(e);
         _isDragging = false;
         _dragMoved = false;
+        _isPickingRect = false;
     }
 
     private ReconCandidate? HitTestCandidate(double x, double y)
@@ -1070,6 +1173,36 @@ public sealed class ReconMapCanvas : FrameworkElement
         dc.DrawLine(CenterReticlePen, new Point(cx + 4, cy), new Point(cx + 12, cy));
         dc.DrawLine(CenterReticlePen, new Point(cx, cy - 12), new Point(cx, cy - 4));
         dc.DrawLine(CenterReticlePen, new Point(cx, cy + 4), new Point(cx, cy + 12));
+
+        // 8b. Active Eyedropper / Crop Picker Selection Rectangle
+        if (_isCropPickerMode && _isPickingRect)
+        {
+            var rx = Math.Min(_pickStartMouse.X, _pickCurrentMouse.X);
+            var ry = Math.Min(_pickStartMouse.Y, _pickCurrentMouse.Y);
+            var rw = Math.Abs(_pickCurrentMouse.X - _pickStartMouse.X);
+            var rh = Math.Abs(_pickCurrentMouse.Y - _pickStartMouse.Y);
+            if (rw >= 6 && rh >= 6)
+            {
+                var pRect = new Rect(rx, ry, rw, rh);
+                dc.DrawRectangle(PickerFillBrush, PickerBorderPen, pRect);
+
+                var tl = GeoMath.ScreenToLatLon(rx, ry, CenterLat, CenterLon, ZoomLevel, w, h);
+                var br = GeoMath.ScreenToLatLon(rx + rw, ry + rh, CenterLat, CenterLon, ZoomLevel, w, h);
+                var widthM = GeoMath.HaversineDistanceM(tl.lat, tl.lon, tl.lat, br.lon);
+                var heightM = GeoMath.HaversineDistanceM(tl.lat, tl.lon, br.lat, tl.lon);
+                var dimTxt = new FormattedText(
+                    $"Кроп ~{Math.Round(widthM):0} × {Math.Round(heightM):0} м",
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    _monoTypeface,
+                    11,
+                    ScaleTextBrush,
+                    dpi);
+                var badge = new Rect(rx, Math.Max(6, ry - dimTxt.Height - 10), dimTxt.Width + 12, dimTxt.Height + 6);
+                dc.DrawRoundedRectangle(PickerHoverBgBrush, PickerBorderPen, badge, 5, 5);
+                dc.DrawText(dimTxt, new Point(badge.X + 6, badge.Y + 3));
+            }
+        }
 
         // 9. Bottom-left Scale Bar
         var scaleMeters = MapCanvas.GetScaleBarMeters(ZoomLevel, CenterLat);

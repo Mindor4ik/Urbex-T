@@ -45,6 +45,19 @@
                 </Border>
             </StackPanel>
 
+            <!-- Active Eyedropper / Crop Picker Hint Banner -->
+            <Border x:Name="CropPickerHintPill" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top"
+                    Margin="0,14,0,0" Panel.ZIndex="22"
+                    Background="#F0131C17" BorderBrush="#6DB386" BorderThickness="1.2" CornerRadius="9" Padding="12,6">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="7" Height="7" Fill="#6DB386" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="CropPickerHintText" Text="Пипетка: клик по зданию или выделите рамку · ПКМ / Esc — отмена"
+                               FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                    <Button Content="Отмена" Style="{StaticResource GhostButton}" Padding="7,1" Margin="8,0,0,0" FontSize="10.5"
+                            Foreground="#DF9E43" Click="OnCancelCropPickerClick"/>
+                </StackPanel>
+            </Border>
+
             <!-- Collapsible Location Search Popover -->
             <Border x:Name="SearchPopoverCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="0,14,68,0" Width="350" Panel.ZIndex="20"
@@ -254,10 +267,17 @@
                             <Path x:Name="LayersToggleIcon" Data="{StaticResource IconLayersGeom}" Stroke="#98A49E" StrokeThickness="1.8"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform"/>
                         </Button>
-                        <Button x:Name="KnownToggleBtn" Width="36" Height="32" Style="{StaticResource FilterPillActiveButton}" Padding="0"
+                        <Button x:Name="KnownToggleBtn" Width="36" Height="32" Style="{StaticResource FilterPillActiveButton}" Padding="0" Margin="0,0,0,4"
                                 Click="OnToggleKnownClick" ToolTip="Показывать известные объекты базы на карте">
                             <Path x:Name="KnownToggleIcon" Data="{StaticResource IconBuildingGeom}" Stroke="#6DB386" StrokeThickness="1.8"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform"/>
+                        </Button>
+                        <Border Height="1" Background="#252E2A" Margin="4,1,4,4"/>
+                        <Button x:Name="CropPickerBtn" Width="36" Height="32" Style="{StaticResource FilterPillButton}" Padding="0"
+                                Click="OnToggleCropPickerClick" ToolTip="Пипетка: кликните по зданию или выделите рамку для сохранения скриншота в датасет">
+                            <Path x:Name="CropPickerIcon" Data="M17.5,3.5 L20.5,6.5 C21.2,7.2 21.2,8.3 20.5,9 L17,12.5 L11.5,7 L15,3.5 C15.7,2.8 16.8,2.8 17.5,3.5 Z M11,7.5 L16.5,13 L9,20.5 L4,21 L4.5,16 L11,7.5 Z"
+                                  Stroke="#DF9E43" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Width="15" Height="15" Stretch="Uniform"/>
                         </Button>
                     </StackPanel>
                 </Border>
@@ -476,7 +496,7 @@
                                         <TextBlock Text="Сверка во времени (Esri Wayback ~5 лет + 2-ИСЗ)" FontSize="11.5" Foreground="#E6EBE8" MaxWidth="345" TextTrimming="CharacterEllipsis"/>
                                     </CheckBox>
 
-                                    <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,4">
+                                    <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,0,4">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
@@ -484,8 +504,10 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock x:Name="DatasetStatusText" Grid.Column="0" Text="Датасет: 0 (+0 / -0)"
                                                        FontFamily="Consolas" FontSize="10.5" Foreground="#98A49E" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock x:Name="OnnxStatusText" Grid.Column="1" Text="AI: Stage 1 CV"
-                                                       FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            <Button x:Name="OnnxToggleBtn" Grid.Column="1" Style="{StaticResource TacticalButton}" Padding="7,2" Margin="6,0,0,0"
+                                                    ToolTip="Включить / выключить Stage 2 ИИ (ONNX) при сканировании" Click="OnToggleAiInScanClick">
+                                                <TextBlock x:Name="OnnxStatusText" Text="AI: Stage 1 CV" FontFamily="Consolas" FontSize="10" FontWeight="SemiBold" Foreground="#6DB386"/>
+                                            </Button>
                                         </Grid>
                                     </Border>
                                 </StackPanel>

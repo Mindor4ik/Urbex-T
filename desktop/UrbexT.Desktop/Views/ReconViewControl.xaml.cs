@@ -250,6 +250,9 @@ public partial class ReconViewControl : UserControl
     public event Action<UrbexObject>? AddCandidateToDatabaseRequested;
     public event Action<double, double, int>? ShowOnMapRequested;
     public event Action? AiModelChanged;
+    public event Action? SettingsChanged;
+    private bool _isCapturingCrop;
+    private bool _keepPickerAfterCapture = true;
 
     public ReconViewControl()
     {
@@ -282,6 +285,8 @@ public partial class ReconViewControl : UserControl
         };
         ReconCanvas.CursorMoved += (lat, lon) => UpdateHudCoords(lat, lon);
         ReconCanvas.CandidateClicked += OnCanvasCandidateClicked;
+        ReconCanvas.CropRegionPicked += (latMin, latMax, lonMin, lonMax) => _ = CaptureCropFromRegionAsync(latMin, latMax, lonMin, lonMax);
+        ReconCanvas.CropPickerCancelled += () => SetCropPickerActive(false);
 
         _options.AutoPyramidScan = true;
         if (ZoneSizeSlider is not null)
@@ -393,18 +398,231 @@ public partial class ReconViewControl : UserControl
             }
             if (OnnxStatusText is not null)
             {
-                OnnxStatusText.Text = onnx.Loaded
-                    ? $"AI: ONNX ({onnx.ProviderLabel})"
-                    : "AI: Stage 1 CV";
-                OnnxStatusText.Foreground = onnx.Loaded ? GreenTextBrush : MutedTextBrush;
-                OnnxStatusText.ToolTip = onnx.Loaded
-                    ? $"Модель: {onnx.ModelPath}"
-                    : $"Для Stage 2 нейросети поместите recon-model.onnx в:\n{ReconModelPaths.DefaultUserModelsDir}";
+                var disabled = _settings.ReconDisableAiInScan;
+                if (disabled)
+                {
+                    OnnxStatusText.Text = "ИИ: ВЫКЛ (КЗ)";
+                    OnnxStatusText.Foreground = AmberTextBrush;
+                    if (OnnxToggleBtn is not null)
+                        OnnxToggleBtn.ToolTip = "Нейросеть Stage 2 (ONNX) выключена — сканирование идёт только компьютерным зрением. Нажмите, чтобы включить.";
+                }
+                else if (onnx.Loaded)
+                {
+                    OnnxStatusText.Text = $"ИИ: ВКЛ ({onnx.ProviderLabel})";
+                    OnnxStatusText.Foreground = GreenTextBrush;
+                    if (OnnxToggleBtn is not null)
+                        OnnxToggleBtn.ToolTip = $"Модель активна: {onnx.ModelPath}\nНажмите, чтобы выключить ИИ и сканировать чистым КЗ.";
+                }
+                else
+                {
+                    OnnxStatusText.Text = "ИИ: Stage 1 CV";
+                    OnnxStatusText.Foreground = MutedTextBrush;
+                    if (OnnxToggleBtn is not null)
+                        OnnxToggleBtn.ToolTip = $"Модель Stage 2 не установлена ({ReconModelPaths.DefaultUserModelsDir}).\nНажмите, чтобы заранее отключить ИИ.";
+                }
             }
         }
         catch
         {
             // Ignore non-critical telemetry label update failure
+        }
+    }
+
+    private void OnToggleAiInScanClick(object sender, RoutedEventArgs e)
+    {
+        _settings.ReconDisableAiInScan = !_settings.ReconDisableAiInScan;
+        SettingsChanged?.Invoke();
+        RefreshDatasetAndModelStatus();
+        _modelBuilder?.SyncScanPreferences(_settings.ReconRelaxedCvMode, _settings.ReconDisableAiInScan);
+    }
+
+    private void OnToggleCropPickerClick(object sender, RoutedEventArgs e)
+    {
+        SetCropPickerActive(!ReconCanvas.IsCropPickerMode);
+    }
+
+    private void OnCancelCropPickerClick(object sender, RoutedEventArgs e)
+    {
+        SetCropPickerActive(false);
+    }
+
+    private void SetCropPickerActive(bool active)
+    {
+        ReconCanvas.IsCropPickerMode = active;
+        if (CropPickerHintPill is not null)
+            CropPickerHintPill.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (CropPickerBtn is not null)
+            CropPickerBtn.Style = (Style)FindResource(active ? "FilterPillActiveButton" : "FilterPillButton");
+        if (active) ReconCanvas.Focus();
+    }
+
+    private async Task CaptureCropFromRegionAsync(double latMin, double latMax, double lonMin, double lonMax)
+    {
+        if (_isCapturingCrop || _tiles is null) return;
+        _isCapturingCrop = true;
+        if (CropPickerHintText is not null)
+            CropPickerHintText.Text = "Захват чистого снимка Z18...";
+
+        try
+        {
+            const int capZoom = 18;
+            var n = (double)(1 << capZoom);
+            static (double wx, double wy) LatLonToWorldPx(double lat, double lon, double tilesN)
+            {
+                var cLat = Math.Clamp(lat, -85.0511, 85.0511);
+                var rad = cLat * Math.PI / 180.0;
+                var wx = (lon + 180.0) / 360.0 * tilesN * 256.0;
+                var wy = (1.0 - Math.Log(Math.Tan(rad) + 1.0 / Math.Cos(rad)) / Math.PI) / 2.0 * tilesN * 256.0;
+                return (wx, wy);
+            }
+
+            var pTl = LatLonToWorldPx(latMax, lonMin, n);
+            var pBr = LatLonToWorldPx(latMin, lonMax, n);
+            var minPx = Math.Min(pTl.wx, pBr.wx);
+            var maxPx = Math.Max(pTl.wx, pBr.wx);
+            var minPy = Math.Min(pTl.wy, pBr.wy);
+            var maxPy = Math.Max(pTl.wy, pBr.wy);
+
+            var minTx = (int)Math.Floor(minPx / 256.0);
+            var maxTx = (int)Math.Floor(Math.Max(minPx, maxPx - 0.1) / 256.0);
+            var minTy = (int)Math.Floor(minPy / 256.0);
+            var maxTy = (int)Math.Floor(Math.Max(minPy, maxPy - 0.1) / 256.0);
+
+            // Safety cap: max 5x5 Z18 tiles (~420x420 m)
+            if (maxTx - minTx + 1 > 5) maxTx = minTx + 4;
+            if (maxTy - minTy + 1 > 5) maxTy = minTy + 4;
+
+            var cols = maxTx - minTx + 1;
+            var rows = maxTy - minTy + 1;
+            var mosW = cols * 256;
+            var mosH = rows * 256;
+            var mosaic = new byte[mosW * mosH * 4];
+            var parentCache = new ConcurrentDictionary<(int z, int ptx, int pty), Task<byte[]?>>();
+            var preferFresh = ForceFreshTilesCheck.IsChecked == true;
+            _tiles.SetActiveSource(TileSourceCombo.SelectedValue as string ?? _options.SatelliteSource);
+
+            var gotAnyTile = false;
+            var tasks = new List<Task>();
+            for (var ty = minTy; ty <= maxTy; ty++)
+            {
+                for (var tx = minTx; tx <= maxTx; tx++)
+                {
+                    var lx = tx - minTx;
+                    var ly = ty - minTy;
+                    var cTx = tx;
+                    var cTy = ty;
+                    tasks.Add(Task.Run(async () =>
+                    {
+                        var fetched = await FetchTileBgraWithFallbackAsync(
+                            capZoom, cTx, cTy, parentCache, preferFresh, populateUiCache: true, CancellationToken.None)
+                            .ConfigureAwait(false);
+                        if (fetched.Bgra is not { Length: 256 * 256 * 4 } tile) return;
+                        gotAnyTile = true;
+                        for (var r = 0; r < 256; r++)
+                        {
+                            var dstOff = ((ly * 256 + r) * mosW + lx * 256) * 4;
+                            Buffer.BlockCopy(tile, r * 256 * 4, mosaic, dstOff, 256 * 4);
+                        }
+                    }));
+                }
+            }
+            await Task.WhenAll(tasks);
+
+            if (!gotAnyTile)
+            {
+                UpdateBottomIdleStatus("Пипетка: не удалось загрузить тайлы выбранной области.", RedTextBrush.Color);
+                return;
+            }
+
+            var cropX = Math.Clamp((int)Math.Floor(minPx - minTx * 256.0), 0, mosW - 1);
+            var cropY = Math.Clamp((int)Math.Floor(minPy - minTy * 256.0), 0, mosH - 1);
+            var cropW = Math.Clamp((int)Math.Ceiling(maxPx - minPx), 32, mosW - cropX);
+            var cropH = Math.Clamp((int)Math.Ceiling(maxPy - minPy), 32, mosH - cropY);
+
+            var bundle = ReconImageService.BuildCandidateCropBundle(
+                mosaic, mosW, mosH, cropX, cropY, cropW, cropH, drawCrosshairOverlay: false);
+            if (bundle.Bitmap is null || bundle.RawPngBytes is not { Length: > 32 })
+            {
+                UpdateBottomIdleStatus("Пипетка: не удалось сформировать PNG-снимок.", RedTextBrush.Color);
+                return;
+            }
+
+            var cLat = (latMin + latMax) * 0.5;
+            var cLon = (lonMin + lonMax) * 0.5;
+            var wM = GeoMath.HaversineDistanceM(cLat, lonMin, cLat, lonMax);
+            var hM = GeoMath.HaversineDistanceM(latMin, cLon, latMax, cLon);
+            var metaLine = $"Z{capZoom} · ~{Math.Round(wM):0}×{Math.Round(hM):0} м · {cLat:0.00000}, {cLon:0.00000}";
+
+            var dlg = new CropCaptureDialog(bundle.Bitmap, metaLine, _keepPickerAfterCapture, _settings.UiScalePercent)
+            {
+                Owner = Window.GetWindow(this),
+            };
+            var ok = dlg.ShowDialog() == true;
+            _keepPickerAfterCapture = dlg.KeepPickerActive;
+            if (!ok || dlg.ResultAction == CropCaptureAction.Cancel)
+            {
+                if (!_keepPickerAfterCapture) SetCropPickerActive(false);
+                return;
+            }
+
+            var cand = new ReconCandidate
+            {
+                Id = $"pick_{Guid.NewGuid():N}",
+                Title = dlg.SampleTitle,
+                Category = "ruins",
+                ConfidencePercent = dlg.ResultAction == CropCaptureAction.SavePositive ? 100 : (dlg.ResultAction == CropCaptureAction.SaveNegative ? 0 : 50),
+                RawHeuristicScore = dlg.ResultAction == CropCaptureAction.SavePositive ? 1.0 : 0.0,
+                Lat = cLat,
+                Lon = cLon,
+                LatMin = latMin,
+                LatMax = latMax,
+                LonMin = lonMin,
+                LonMax = lonMax,
+                EstimatedWidthM = Math.Round(wM, 1),
+                EstimatedLengthM = Math.Round(hM, 1),
+                EstimatedAreaM2 = Math.Round(wM * hM, 1),
+                Reasons = ["Ручной снимок (пипетка)"],
+            };
+            var optsCopy = new ReconScanOptions
+            {
+                Profile = ProfileCombo.SelectedValue as string ?? _options.Profile,
+                SatelliteSource = TileSourceCombo.SelectedValue as string ?? _options.SatelliteSource,
+                ScanZoom = capZoom,
+                GridTilesSize = _options.GridTilesSize,
+                MinConfidence = (int)Math.Round(ThresholdSlider.Value),
+                RelaxedCvMode = _settings.ReconRelaxedCvMode,
+            };
+
+            if (dlg.ResultAction == CropCaptureAction.SavePositive)
+            {
+                _dataset.RecordFeedback(cand, isPositive: true, optsCopy, 0.0, bundle.RawPngBytes);
+                UpdateBottomIdleStatus($"Пипетка: сохранено «+» Заброшка ({dlg.SampleTitle})", GreenTextBrush.Color);
+            }
+            else if (dlg.ResultAction == CropCaptureAction.SaveNegative)
+            {
+                _dataset.RecordFeedback(cand, isPositive: false, optsCopy, 0.0, bundle.RawPngBytes);
+                UpdateBottomIdleStatus($"Пипетка: сохранено «−» Фон ({dlg.SampleTitle})", AmberTextBrush.Color);
+            }
+            else
+            {
+                _dataset.RecordUnreviewedBatch([(cand, bundle.RawPngBytes)], optsCopy, 0.0);
+                UpdateBottomIdleStatus($"Пипетка: добавлено в очередь карточек ({dlg.SampleTitle})", SkyTextBrush.Color);
+            }
+
+            RefreshDatasetAndModelStatus();
+            _modelBuilder?.RefreshStatus();
+
+            if (!_keepPickerAfterCapture) SetCropPickerActive(false);
+        }
+        catch (Exception ex)
+        {
+            UpdateBottomIdleStatus($"Ошибка пипетки: {ex.Message}", RedTextBrush.Color);
+        }
+        finally
+        {
+            _isCapturingCrop = false;
+            if (CropPickerHintText is not null)
+                CropPickerHintText.Text = "Пипетка: клик по зданию или выделите рамку · ПКМ / Esc — отмена";
         }
     }
 
@@ -464,6 +682,8 @@ public partial class ReconViewControl : UserControl
         }
         UpdateOverlay();
         UpdateHud();
+        RefreshDatasetAndModelStatus();
+        _modelBuilder?.SyncScanPreferences(_settings.ReconRelaxedCvMode, _settings.ReconDisableAiInScan);
     }
 
     public void OpenModelBuilderTab(bool popOut = false)
@@ -499,6 +719,16 @@ public partial class ReconViewControl : UserControl
         };
         _modelBuilder.PopOutRequested += PopOutModelBuilderWindow;
         _modelBuilder.ShowOnMapRequested += (lat, lon, zoom) => ShowOnMapRequested?.Invoke(lat, lon, zoom);
+        _modelBuilder.CropPickerRequested += () => SetCropPickerActive(true);
+        _modelBuilder.ScanPreferencesChanged += (relaxedCv, disableAi) =>
+        {
+            _settings.ReconRelaxedCvMode = relaxedCv;
+            _settings.ReconDisableAiInScan = disableAi;
+            _options.RelaxedCvMode = relaxedCv;
+            SettingsChanged?.Invoke();
+            RefreshDatasetAndModelStatus();
+        };
+        _modelBuilder.SyncScanPreferences(_settings.ReconRelaxedCvMode, _settings.ReconDisableAiInScan);
         _modelBuilder.ReadinessUpdated += r => UpdateBuilderTabBadge(r);
         _modelBuilder.UnreviewedCountChanged += _ => UpdateBuilderTabBadge(null);
         ModelBuilderHost.Child = _modelBuilder;
@@ -1534,8 +1764,9 @@ public partial class ReconViewControl : UserControl
             var verifyDual = _options.VerifyWithSecondarySource;
             var knownSnapshot = _knownObjects.ToList();
             var parentCache = new ConcurrentDictionary<(int z, int ptx, int pty), Task<byte[]?>>();
-            var hasOnnx = SafeIsOnnxLoaded();
+            var hasOnnx = !_settings.ReconDisableAiInScan && SafeIsOnnxLoaded();
             _cachedOnnxLoaded = hasOnnx;
+            _options.RelaxedCvMode = _settings.ReconRelaxedCvMode;
             var useOsm = OsmCheckSwitch.IsChecked;
 
             // Lock exact scan region immediately and split into edge-to-edge sub-zones
@@ -1585,6 +1816,7 @@ public partial class ReconViewControl : UserControl
                 MinConfidence = _options.MinConfidence,
                 ExcludeKnownObjects = _options.ExcludeKnownObjects,
                 KnownExclusionRadiusM = _options.KnownExclusionRadiusM,
+                RelaxedCvMode = _options.RelaxedCvMode,
             };
 
             var liveTileStates = totalTiles <= 1600 ? new byte[totalTiles] : null;
@@ -2214,6 +2446,7 @@ public partial class ReconViewControl : UserControl
                             MinConfidence = Math.Max(36, _options.MinConfidence - 12),
                             ExcludeKnownObjects = scanOptions.ExcludeKnownObjects,
                             KnownExclusionRadiusM = scanOptions.KnownExclusionRadiusM,
+                            RelaxedCvMode = scanOptions.RelaxedCvMode,
                         };
                         var drillResults = new ConcurrentBag<(
                             (int MinTx, int MaxTx, int MinTy, int MaxTy, double PeakScore) Win,
@@ -2499,8 +2732,9 @@ public partial class ReconViewControl : UserControl
         var ct = _scanCts.Token;
         var scanSeq = Interlocked.Increment(ref _activeScanSeq);
 
-        var hasOnnx = SafeIsOnnxLoaded();
+        var hasOnnx = !_settings.ReconDisableAiInScan && SafeIsOnnxLoaded();
         _cachedOnnxLoaded = hasOnnx;
+        _options.RelaxedCvMode = _settings.ReconRelaxedCvMode;
         BeginStagePipeline(
             "file",
             _options.ScanZoom,
@@ -2547,6 +2781,7 @@ public partial class ReconViewControl : UserControl
                 MinConfidence = (int)Math.Round(ThresholdSlider.Value),
                 ExcludeKnownObjects = ExcludeKnownSwitch.IsChecked,
                 KnownExclusionRadiusM = _options.KnownExclusionRadiusM,
+                RelaxedCvMode = _settings.ReconRelaxedCvMode,
             };
             var knownSnapshot = _knownObjects.ToList();
 
@@ -2652,10 +2887,11 @@ public partial class ReconViewControl : UserControl
         var highCount = items.Count(i => i.Candidate.ConfidencePercent >= 70);
         var covWStr = result.CoverageWidthM >= 1000 ? $"{result.CoverageWidthM / 1000.0:0.#} км" : $"{result.CoverageWidthM:0} м";
         var winterNote = result.IsWinterScene ? $" · ❄ снег {Math.Round(result.SnowCoverageFrac * 100)}%" : "";
-        var aiTag = _cachedOnnxLoaded ? " · Stage2 ONNX" : "";
+        var aiTag = _settings.ReconDisableAiInScan ? " · без ИИ" : (_cachedOnnxLoaded ? " · Stage2 ONNX" : "");
+        var cvTag = _settings.ReconRelaxedCvMode ? " · Широкое КЗ" : "";
         var statusLine = items.Count == 0
-            ? $"{sourceLabel}: явных аномалий не найдено{winterNote}{aiTag} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс"
-            : $"{sourceLabel}: найдено {items.Count} (высокий скор: {highCount}){winterNote}{aiTag} · охват ~{covWStr} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс";
+            ? $"{sourceLabel}: явных аномалий не найдено{winterNote}{cvTag}{aiTag} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс"
+            : $"{sourceLabel}: найдено {items.Count} (высокий скор: {highCount}){winterNote}{cvTag}{aiTag} · охват ~{covWStr} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс";
 
         SummaryText.Text = items.Count == 0
             ? (result.IsWinterScene

@@ -56,6 +56,7 @@ public sealed class ReconScanOptions
     public int MinConfidence { get; set; } = 60; // 40..88
     public bool ExcludeKnownObjects { get; set; } = true;
     public double KnownExclusionRadiusM { get; set; } = 75.0;
+    public bool RelaxedCvMode { get; set; } = false; // Broad/less-strict CV mode to catch dark forest roofs, concrete halls & collect training data
 }
 
 public sealed class ReconHeatCell
@@ -2086,7 +2087,9 @@ public static class SatelliteAnalyzer
         }
 
         // 5. Peak-first bounded 8-connected clustering into candidate sites (prevents mega-blob chaining across dense yards)
-        var threshold = Math.Clamp(options.MinConfidence / 100.0, 0.30, 0.90);
+        var relaxedCv = options.RelaxedCvMode;
+        var baseThreshold = Math.Clamp(options.MinConfidence / 100.0, 0.30, 0.90);
+        var threshold = relaxedCv ? Math.Max(0.28, baseThreshold * 0.78) : baseThreshold;
         var seeds = new List<(double Score, int Gx, int Gy)>();
         for (var gy = 0; gy < rows; gy++)
         {
@@ -2152,9 +2155,11 @@ public static class SatelliteAnalyzer
             }
 
             // 5b. Cluster evidence gates & environmental anti-FP guards (zoom-aware, no artificial peak bypass)
-            var minClusterCells = (options.Profile == "forest_bunker" || isCoarseZoom)
+            var minClusterCells = relaxedCv
                 ? 1
-                : (isUltraFineZoom ? 4 : (isFineZoom ? 3 : 2));
+                : ((options.Profile == "forest_bunker" || isCoarseZoom)
+                    ? 1
+                    : (isUltraFineZoom ? 4 : (isFineZoom ? 3 : 2)));
             if (cluster.Count < minClusterCells) continue;
 
             var spanX = cMaxGx - cMinGx + 1;
@@ -2219,21 +2224,31 @@ public static class SatelliteAnalyzer
 
             if (!isCoarseZoom)
             {
-                // Reject thin 1D linear features (fences, guardrails, ditches, hedgerows)
-                if (thickness < 1.55 && aspectRatio >= 2.6 && avgMineral < 0.28)
-                    continue;
+                if (relaxedCv)
+                {
+                    // Relaxed/broad CV: keep only pure water / featureless dense bush rejection so dark forest roofs,
+                    // sandy/concrete clearings, and narrow diagonal barracks pass through for inspection & labeling.
+                    if (avgMineral < 0.08 && avgVeg > 0.58)
+                        continue;
+                }
+                else
+                {
+                    // Reject thin 1D linear features (fences, guardrails, ditches, hedgerows)
+                    if (thickness < 1.55 && aspectRatio >= 2.6 && avgMineral < 0.28)
+                        continue;
 
-                // Reject skeletal, non-cohesive meandering shrub/shore/fence ribbons
-                if (Math.Max(spanX, spanY) >= 4 && solidity < 0.36 && coreCells == 0 && avgMineral < 0.32)
-                    continue;
+                    // Reject skeletal, non-cohesive meandering shrub/shore/fence ribbons
+                    if (Math.Max(spanX, spanY) >= 4 && solidity < 0.36 && coreCells == 0 && avgMineral < 0.32)
+                        continue;
 
-                // Reject parallel plowed field rows / single-axis furrows lacking 2D building corners
-                if (avgCorner < 0.28 && avgMineral < 0.24)
-                    continue;
+                    // Reject parallel plowed field rows / single-axis furrows lacking 2D building corners
+                    if (avgCorner < 0.28 && avgMineral < 0.24)
+                        continue;
 
-                // Reject pure bush / shrub patches lacking cohesive concrete/roof mineral footprint
-                if (avgMineral < 0.14 && (avgVeg > 0.30 || avgCorner < 0.30) && options.Profile != "forest_bunker")
-                    continue;
+                    // Reject pure bush / shrub patches lacking cohesive concrete/roof mineral footprint
+                    if (avgMineral < 0.14 && (avgVeg > 0.30 || avgCorner < 0.30) && options.Profile != "forest_bunker")
+                        continue;
+                }
 
                 // Multi-signal evidence gate & forest/sand/linear-corridor/active-logistics rejection (single-pass sums)
                 var cAvgEdge = sumEdge * invN;
@@ -2262,7 +2277,7 @@ public static class SatelliteAnalyzer
                 var cAvgSwat = sumSwat * invN;
 
                 // Orientation-invariant PCA elongation & corridor continuation guard (catches diagonal dirt tracks, shorelines & rail corridors)
-                if (cluster.Count >= 3)
+                if (!relaxedCv && cluster.Count >= 3)
                 {
                     double meanGx = 0, meanGy = 0;
                     foreach (var cl in cluster) { meanGx += cl.Gx; meanGy += cl.Gy; }
@@ -2352,7 +2367,14 @@ public static class SatelliteAnalyzer
                         continue;
                 }
 
-                if (options.Profile != "forest_bunker")
+                if (relaxedCv)
+                {
+                    if (cAvgSwat >= 0.22 && cAvgRust < 0.06)
+                        continue;
+                    if (cAvgStd < 14.0 && cAvgRust < 0.05 && cAvgConc < 0.15)
+                        continue;
+                }
+                else if (options.Profile != "forest_bunker")
                 {
                     if (avgCorner < 0.24 && cAvgRust < 0.12)
                         continue;
@@ -2407,7 +2429,7 @@ public static class SatelliteAnalyzer
                 cluster, width, height, pxToLat, pxToLon, options.Profile);
 
             // Local 2-cell halo contrast guard: suppresses uniform suburban/cottage sprawl without hurting industrial ruins
-            if (!isCoarseZoom && cluster.Count > 0)
+            if (!isCoarseZoom && !relaxedCv && cluster.Count > 0)
             {
                 double haloMinSum = 0, haloEdgeSum = 0, haloDecaySum = 0, haloRustSum = 0;
                 int haloCnt = 0;
@@ -2460,15 +2482,22 @@ public static class SatelliteAnalyzer
                 options.Profile);
             if (structEv.ConfidenceDelta != 0)
             {
-                candidate.ConfidencePercent = ApplyLogitDelta(candidate.ConfidencePercent, structEv.ConfidenceDelta, 8, 96);
+                var appliedDelta = relaxedCv && structEv.ConfidenceDelta < 0
+                    ? Math.Max(-4, structEv.ConfidenceDelta / 3)
+                    : structEv.ConfidenceDelta;
+                candidate.ConfidencePercent = ApplyLogitDelta(candidate.ConfidencePercent, appliedDelta, 8, 96);
                 candidate.NonAiConfidencePercent = candidate.ConfidencePercent;
                 candidate.Reasons.AddRange(structEv.Reasons);
-                if (structEv.ConfidenceDelta < 0 && candidate.ConfidencePercent < options.MinConfidence) continue;
+                if (!relaxedCv && structEv.ConfidenceDelta < 0 && candidate.ConfidencePercent < options.MinConfidence) continue;
+            }
+            if (relaxedCv)
+            {
+                candidate.Reasons.Add("Широкое КЗ (ослабленная фильтрация)");
             }
 
             // Reject tiny micro-sheds/cars/gazebos at fine Z17/Z18 resolution
-            var minFootprintM2 = options.Profile == "forest_bunker" ? 85.0 : 125.0;
-            if (isFineZoom && !isCoarseZoom && candidate.EstimatedAreaM2 < minFootprintM2 && candidate.ConfidencePercent < 76)
+            var minFootprintM2 = relaxedCv ? 45.0 : (options.Profile == "forest_bunker" ? 85.0 : 125.0);
+            if (isFineZoom && !isCoarseZoom && candidate.EstimatedAreaM2 < minFootprintM2 && candidate.ConfidencePercent < (relaxedCv ? 55 : 76))
                 continue;
 
             if (options.ExcludeKnownObjects && existingObjects is { Count: > 0 })

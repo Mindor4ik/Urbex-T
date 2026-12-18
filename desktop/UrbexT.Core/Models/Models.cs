@@ -490,6 +490,12 @@ public sealed class AppSettings
     [JsonPropertyName("experimentalModelBuilderEnabled")]
     public bool ExperimentalModelBuilderEnabled { get; set; }
 
+    [JsonPropertyName("reconDisableAiInScan")]
+    public bool ReconDisableAiInScan { get; set; }
+
+    [JsonPropertyName("reconRelaxedCvMode")]
+    public bool ReconRelaxedCvMode { get; set; }
+
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
 }

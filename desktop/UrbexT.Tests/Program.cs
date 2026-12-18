@@ -2625,6 +2625,91 @@ var tests = new List<(string Name, Action Run)>
             try { if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true); } catch { }
         }
     }),
+    ("SatelliteAnalyzer & AppSettings: RelaxedCvMode catches dark forest compound & flags roundtrip .urbexdb", () =>
+    {
+        var defaults = new AppSettings();
+        AssertTrue(!defaults.ReconDisableAiInScan, "ReconDisableAiInScan defaults false");
+        AssertTrue(!defaults.ReconRelaxedCvMode, "ReconRelaxedCvMode defaults false");
+
+        var payload = SeedData.CreateSeedPayload(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        payload.Settings.ReconDisableAiInScan = true;
+        payload.Settings.ReconRelaxedCvMode = true;
+        var json = UrbexDbCodec.Serialize(UrbexDbCodec.CreateBundle(payload, "!testnode"));
+        var parsed = UrbexDbCodec.Parse(json);
+        AssertTrue(parsed.Ok && parsed.Bundle is not null, "Should roundtrip .urbexdb with new recon toggles");
+        AssertTrue(parsed.Bundle!.Payload.Settings.ReconDisableAiInScan, "ReconDisableAiInScan roundtrips true");
+        AssertTrue(parsed.Bundle!.Payload.Settings.ReconRelaxedCvMode, "ReconRelaxedCvMode roundtrips true");
+
+        // Synthetic 256x256 dense pine forest with a dark slate-roofed abandoned barracks in a clearing
+        const int w = 256, h = 256;
+        var px = new byte[w * h * 4];
+        var rng = new Random(42);
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = (y * w + x) * 4;
+                // Dark green pine canopy background
+                px[i] = (byte)(36 + rng.Next(-6, 7));     // B
+                px[i + 1] = (byte)(72 + rng.Next(-8, 9)); // G
+                px[i + 2] = (byte)(38 + rng.Next(-6, 7)); // R
+                px[i + 3] = 255;
+            }
+        }
+        // Sandy/overgrown clearing
+        for (var y = 85; y < 175; y++)
+        {
+            for (var x = 80; x < 180; x++)
+            {
+                var i = (y * w + x) * 4;
+                px[i] = (byte)(95 + rng.Next(-10, 11));
+                px[i + 1] = (byte)(118 + rng.Next(-10, 11));
+                px[i + 2] = (byte)(112 + rng.Next(-10, 11));
+                px[i + 3] = 255;
+            }
+        }
+        // Dark weathered slate roof rectangle with concrete trim, ribs, moss & broken roof openings (no synthetic rust)
+        for (var y = 104; y < 152; y++)
+        {
+            for (var x = 100; x < 160; x++)
+            {
+                var i = (y * w + x) * 4;
+                var border = (x < 103 || x >= 157 || y < 107 || y >= 149);
+                var hole = ((x >= 112 && x <= 122 && y >= 116 && y <= 128) || (x >= 134 && x <= 146 && y >= 122 && y <= 136));
+                var rib = (x % 6 < 2) ? 28 : 0;
+                var moss = ((x + y) % 9 == 0) ? 22 : 0;
+                if (border)
+                {
+                    px[i] = 162; px[i + 1] = 168; px[i + 2] = 165; px[i + 3] = 255;
+                }
+                else if (hole)
+                {
+                    px[i] = 14; px[i + 1] = 16; px[i + 2] = 15; px[i + 3] = 255;
+                }
+                else
+                {
+                    px[i] = (byte)Math.Clamp(62 + rib + rng.Next(-6, 7), 0, 255);
+                    px[i + 1] = (byte)Math.Clamp(68 + rib + moss + rng.Next(-6, 7), 0, 255);
+                    px[i + 2] = (byte)Math.Clamp(64 + rib + rng.Next(-6, 7), 0, 255);
+                    px[i + 3] = 255;
+                }
+            }
+        }
+
+        var relaxedOpts = new ReconScanOptions
+        {
+            Profile = "all",
+            ScanZoom = 18,
+            GridTilesSize = 1,
+            MinConfidence = 42,
+            ExcludeKnownObjects = false,
+            RelaxedCvMode = true,
+        };
+        var relaxedRes = SatelliteAnalyzer.AnalyzeStandaloneImage(w, h, px, 60.0, 30.0, 0.30, relaxedOpts);
+        AssertTrue(relaxedRes.Candidates.Count >= 1, $"RelaxedCvMode should detect dark-roofed forest barracks (got {relaxedRes.Candidates.Count})");
+        AssertTrue(relaxedRes.Candidates[0].Reasons.Any(r => r.Contains("Широкое КЗ", StringComparison.Ordinal)),
+            "RelaxedCvMode candidates should include relaxed-CV reason tag");
+    }),
 };
 
 var passed = 0;

@@ -63,6 +63,10 @@ public partial class ModelBuilderControl : UserControl
     public event Action<ModelBuilderReadiness>? ReadinessUpdated;
     public event Action<int>? UnreviewedCountChanged;
     public event Action<double, double, int>? ShowOnMapRequested;
+    public event Action? CropPickerRequested;
+    public event Action<bool, bool>? ScanPreferencesChanged;
+
+    private bool _syncingScanPrefs;
 
     public ModelBuilderControl()
     {
@@ -77,6 +81,31 @@ public partial class ModelBuilderControl : UserControl
     public void SetPopOutButtonVisible(bool visible)
     {
         PopOutBtn.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void SyncScanPreferences(bool relaxedCvMode, bool disableAiInScan)
+    {
+        _syncingScanPrefs = true;
+        try
+        {
+            RelaxedCvSwitch?.SetCheckedSilently(relaxedCvMode);
+            DisableAiSwitch?.SetCheckedSilently(disableAiInScan);
+        }
+        finally
+        {
+            _syncingScanPrefs = false;
+        }
+    }
+
+    private void OnScanPrefSwitchChanged(object sender, RoutedEventArgs e)
+    {
+        if (_syncingScanPrefs) return;
+        ScanPreferencesChanged?.Invoke(RelaxedCvSwitch.IsChecked, DisableAiSwitch.IsChecked);
+    }
+
+    private void OnRequestCropPickerClick(object sender, RoutedEventArgs e)
+    {
+        CropPickerRequested?.Invoke();
     }
 
     public void RefreshStatus(bool probePythonIfNeeded = false)

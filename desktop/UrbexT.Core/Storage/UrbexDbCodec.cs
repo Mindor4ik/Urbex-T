@@ -629,6 +629,8 @@ public static class UrbexDbCodec
             ExperimentalReconEnabled = GetBool(el, "experimentalReconEnabled") ?? fallback.ExperimentalReconEnabled,
             ExperimentalReconNoticeDismissed = GetBool(el, "experimentalReconNoticeDismissed") ?? fallback.ExperimentalReconNoticeDismissed,
             ExperimentalModelBuilderEnabled = GetBool(el, "experimentalModelBuilderEnabled") ?? fallback.ExperimentalModelBuilderEnabled,
+            ReconDisableAiInScan = GetBool(el, "reconDisableAiInScan") ?? fallback.ReconDisableAiInScan,
+            ReconRelaxedCvMode = GetBool(el, "reconRelaxedCvMode") ?? fallback.ReconRelaxedCvMode,
             UpdatedAt = GetLong(el, "updatedAt") ?? now,
         };
     }

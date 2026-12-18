@@ -128,6 +128,7 @@ public partial class MainWindow : Window
         MapView.CreatePointAtRequested += (lat, lon) => OpenCreateObjectDialog(lat, lon);
         MapView.SettingsChanged += SaveAndRefresh;
 
+        ReconView.SettingsChanged += SaveAndRefresh;
         ReconView.AddCandidateToDatabaseRequested += OpenCreateFromTemplateDialog;
         ReconView.ShowOnMapRequested += (lat, lon, zoom) =>
         {
