@@ -14,6 +14,7 @@ namespace UrbexT.Desktop.Controls;
 public sealed class MapCanvas : FrameworkElement
 {
     private TileCacheService? _tiles;
+    private Action? _tileReadyHandler;
     private IReadOnlyList<UrbexObject> _objects = [];
     private string? _selectedObjectId;
     private bool _isSatellite = true;
@@ -85,6 +86,10 @@ public sealed class MapCanvas : FrameworkElement
     private readonly Dictionary<Color, SolidColorBrush> _zoneSolidFillCache = new();
     private readonly Dictionary<string, MarkerVisualStyle> _markerStyleCache = new(StringComparer.Ordinal);
     private readonly Dictionary<(int Z, int Tx, int Ty), long> _tileSeenTicks = new();
+    private readonly Dictionary<(string Id, string Title), FormattedText> _labelTextCache = new();
+    private double _textCacheDpi = -1.0;
+    private (int Meters, int Zoom) _cachedScaleKey = (-1, -1);
+    private FormattedText? _cachedScaleText;
 
     private bool _isGliding;
     private double _glideStartLat;
@@ -127,8 +132,12 @@ public sealed class MapCanvas : FrameworkElement
 
     public void AttachTileService(TileCacheService service)
     {
+        if (_tiles is not null && _tileReadyHandler is not null)
+        {
+            _tiles.TileReady -= _tileReadyHandler;
+        }
         _tiles = service;
-        _tiles.TileReady += () =>
+        _tileReadyHandler ??= () =>
         {
             if (Interlocked.Exchange(ref _tileInvalidatePending, 1) == 0)
             {
@@ -139,6 +148,7 @@ public sealed class MapCanvas : FrameworkElement
                 });
             }
         };
+        _tiles.TileReady += _tileReadyHandler;
         InvalidateVisual();
     }
 
@@ -195,7 +205,8 @@ public sealed class MapCanvas : FrameworkElement
     {
         var elapsedMs = (Stopwatch.GetTimestamp() - _glideStartTicks) * 1000.0 / Stopwatch.Frequency;
         var t = Math.Clamp(elapsedMs / GlideDurationMs, 0.0, 1.0);
-        var ease = 1.0 - Math.Pow(1.0 - t, 3.0);
+        var u = 1.0 - t;
+        var ease = 1.0 - u * u * u;
 
         CenterLat = _glideStartLat + (_glideTargetLat - _glideStartLat) * ease;
         CenterLon = _glideStartLon + (_glideTargetLon - _glideStartLon) * ease;
@@ -231,7 +242,7 @@ public sealed class MapCanvas : FrameworkElement
 
     public static int GetScaleBarMeters(int zoomLevel, double centerLat)
     {
-        var metersPerPx = 156543.03392 * Math.Cos(centerLat * Math.PI / 180.0) / Math.Pow(2, zoomLevel);
+        var metersPerPx = 156543.03392 * Math.Cos(centerLat * Math.PI / 180.0) / GeoMath.ScaleForZoom(zoomLevel);
         var raw = Math.Max(10.0, metersPerPx * 96.0);
         int[] steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
         foreach (var step in steps)
@@ -325,6 +336,13 @@ public sealed class MapCanvas : FrameworkElement
         }
     }
 
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        _isDragging = false;
+        _dragMoved = false;
+    }
+
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonUp(e);
@@ -358,6 +376,13 @@ public sealed class MapCanvas : FrameworkElement
         if (w <= 2 || h <= 2) return;
 
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (Math.Abs(_textCacheDpi - dpi) > 0.01)
+        {
+            _labelTextCache.Clear();
+            _cachedScaleText = null;
+            _cachedScaleKey = (-1, -1);
+            _textCacheDpi = dpi;
+        }
 
         // 1. Base background
         dc.DrawRectangle(RootBgBrush, null, new Rect(0, 0, w, h));
@@ -478,16 +503,24 @@ public sealed class MapCanvas : FrameworkElement
 
             if (_showLabels && (ZoomLevel >= 13 || isSelected))
             {
-                var titleText = new FormattedText(
-                    obj.Title,
-                    CultureInfo.CurrentUICulture,
-                    FlowDirection.LeftToRight,
-                    _uiTypeface,
-                    11,
-                    LabelTextBrush,
-                    dpi);
-                titleText.MaxTextWidth = 220;
-                titleText.Trimming = TextTrimming.CharacterEllipsis;
+                var labelKey = (obj.Id, obj.Title);
+                if (!_labelTextCache.TryGetValue(labelKey, out var titleText))
+                {
+                    titleText = new FormattedText(
+                        obj.Title,
+                        CultureInfo.CurrentUICulture,
+                        FlowDirection.LeftToRight,
+                        _uiTypeface,
+                        11,
+                        LabelTextBrush,
+                        dpi)
+                    {
+                        MaxTextWidth = 220,
+                        Trimming = TextTrimming.CharacterEllipsis,
+                    };
+                    if (_labelTextCache.Count > 400) _labelTextCache.Clear();
+                    _labelTextCache[labelKey] = titleText;
+                }
                 const double padX = 7.0;
                 var labelRect = new Rect(mx + 15, my - 11, Math.Min(234, titleText.Width + padX * 2), titleText.Height + 5);
                 dc.DrawRoundedRectangle(LabelBgBrush, style.LabelBorderPen, labelRect, 6, 6);
@@ -507,17 +540,23 @@ public sealed class MapCanvas : FrameworkElement
 
         // 7. Bottom-left Web-style Metric Scale Bar + Zoom Badge
         var scaleMeters = GetScaleBarMeters(ZoomLevel, CenterLat);
-        var metersPerPx = Math.Max(0.01, 156543.03392 * Math.Cos(CenterLat * Math.PI / 180.0) / Math.Pow(2, ZoomLevel));
+        var metersPerPx = Math.Max(0.01, 156543.03392 * Math.Cos(CenterLat * Math.PI / 180.0) / GeoMath.ScaleForZoom(ZoomLevel));
         var barWidth = Math.Clamp(scaleMeters / metersPerPx, 48.0, 150.0);
-        var scaleLabel = scaleMeters >= 1000 ? $"{scaleMeters / 1000.0:0.#} км" : $"{scaleMeters} м";
-        var scaleText = new FormattedText(
-            $"{scaleLabel}  ·  Z{ZoomLevel}",
-            CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight,
-            _monoTypeface,
-            11,
-            LabelTextBrush,
-            dpi);
+        var scaleKey = (scaleMeters, ZoomLevel);
+        if (_cachedScaleText is null || _cachedScaleKey != scaleKey)
+        {
+            var scaleLabel = scaleMeters >= 1000 ? $"{scaleMeters / 1000.0:0.#} км" : $"{scaleMeters} м";
+            _cachedScaleText = new FormattedText(
+                $"{scaleLabel}  ·  Z{ZoomLevel}",
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                _monoTypeface,
+                11,
+                LabelTextBrush,
+                dpi);
+            _cachedScaleKey = scaleKey;
+        }
+        var scaleText = _cachedScaleText;
 
         var pillWidth = Math.Max(barWidth + 16, scaleText.Width + 20);
         var pillRect = new Rect(14, h - 46, pillWidth, 32);

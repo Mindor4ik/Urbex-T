@@ -50,8 +50,9 @@ public sealed class ReconScanOptions
     public string SatelliteSource { get; set; } = "google"; // google | arcgis
     public bool PreferFreshImagery { get; set; } = true;
     public bool VerifyWithSecondarySource { get; set; } = true;
-    public int ScanZoom { get; set; } = 18; // 16 | 17 | 18 (18 = max satellite resolution)
-    public int GridTilesSize { get; set; } = 15; // 5..360 Z18-equivalent grid tiles (~0.4..30 km)
+    public int ScanZoom { get; set; } = 18; // 15..18 (18 = max satellite resolution)
+    public bool AutoPyramidScan { get; set; } = false; // When true, auto-picks Z15/Z16 overview + Z18 drill-down for larger zones
+    public int GridTilesSize { get; set; } = 15; // 5..720 Z18-equivalent grid tiles (~0.4..60 km)
     public int MinConfidence { get; set; } = 60; // 40..88
     public bool ExcludeKnownObjects { get; set; } = true;
     public double KnownExclusionRadiusM { get; set; } = 75.0;
@@ -146,7 +147,9 @@ public sealed record OsmFeatureHint(
     string TagSummary,
     bool IsNonAbandonedLanduse = false,
     bool IsDenseUrbanCivic = false,
-    bool IsActiveInfrastructure = false);
+    bool IsActiveInfrastructure = false,
+    bool IsStrongActiveNegative = false,
+    bool IsIndustrialOrRemoteContext = false);
 
 public static class SatelliteAnalyzer
 {
@@ -189,7 +192,7 @@ public static class SatelliteAnalyzer
     }
 
     public const int MinGridTilesSize = 5;
-    public const int MaxGridTilesSize = 360;
+    public const int MaxGridTilesSize = 720;
     public const int SubZoneChunkTiles = 10;
     public const int SubZoneStrideTiles = 10; // Edge-to-edge (border-to-border) sub-zone partition without overlaps
 
@@ -199,7 +202,7 @@ public static class SatelliteAnalyzer
     public static int SliderPosToGridSize(double sliderPos0To100)
     {
         var t = Math.Clamp(sliderPos0To100 / 100.0, 0.0, 1.0);
-        var val = MinGridTilesSize + (MaxGridTilesSize - MinGridTilesSize) * (0.30 * t + 0.70 * Math.Pow(t, 2.5));
+        var val = MinGridTilesSize + (MaxGridTilesSize - MinGridTilesSize) * (0.15 * t + 0.85 * Math.Pow(t, 2.8));
         return Math.Clamp((int)Math.Round(val), MinGridTilesSize, MaxGridTilesSize);
     }
 
@@ -221,6 +224,105 @@ public static class SatelliteAnalyzer
         return bestPos;
     }
 
+    /// <summary>
+    /// Chooses the optimal overview zoom for the universal coarse-to-fine pyramid scan:
+    /// small zones scan directly at native Z18, medium zones screen at Z16 then drill into Z18,
+    /// and large zones (up to ~60 km) screen at Z15 then drill into Z18 on every hotspot.
+    /// </summary>
+    public static int ResolveAdaptiveOverviewZoom(int z18EquivalentTiles, bool autoPyramid, int manualScanZoom)
+    {
+        if (!autoPyramid) return Math.Clamp(manualScanZoom, 15, 18);
+        var z18 = ClampGridTilesSize(z18EquivalentTiles);
+        if (z18 <= 28) return 18;
+        if (z18 <= 160) return 16;
+        return 15;
+    }
+
+    /// <summary>
+    /// Builds a prioritized, deduplicated list of compact native Z18 tile windows around
+    /// overview candidates and high-scoring heatmap peaks for automatic coarse-to-fine refinement.
+    /// </summary>
+    public static List<(int MinTx, int MaxTx, int MinTy, int MaxTy, double PeakScore)> BuildZ18DrillDownWindows(
+        IReadOnlyList<ReconCandidate> overviewCandidates,
+        IReadOnlyList<ReconHeatCell> overviewHeat,
+        int overviewZoom,
+        int maxWindows = 24)
+    {
+        if (maxWindows <= 0 || overviewZoom >= 18) return [];
+        const int maxZ18 = (1 << 18) - 1;
+        var result = new List<(int MinTx, int MaxTx, int MinTy, int MaxTy, double PeakScore)>();
+        var usedCenters = new List<(int Cx, int Cy)>();
+
+        bool IsAlreadyCovered(int cx, int cy)
+        {
+            foreach (var u in usedCenters)
+            {
+                if (Math.Abs(u.Cx - cx) <= 2 && Math.Abs(u.Cy - cy) <= 2) return true;
+            }
+            return false;
+        }
+
+        void TryAddCenter(int minTx, int maxTx, int minTy, int maxTy, double peakScore)
+        {
+            minTy = Math.Clamp(minTy, 0, maxZ18);
+            maxTy = Math.Clamp(maxTy, minTy, maxZ18);
+            minTx = Math.Clamp(minTx, 0, maxZ18);
+            maxTx = Math.Clamp(maxTx, minTx, maxZ18);
+            // Bound each window to at most 4x4 Z18 tiles (~340x340 m) so drill-down stays crisp and fast
+            var cx = (minTx + maxTx) / 2;
+            var cy = (minTy + maxTy) / 2;
+            if (maxTx - minTx + 1 > 4)
+            {
+                minTx = Math.Clamp(cx - 1, 0, maxZ18);
+                maxTx = Math.Clamp(minTx + 3, minTx, maxZ18);
+            }
+            if (maxTy - minTy + 1 > 4)
+            {
+                minTy = Math.Clamp(cy - 1, 0, maxZ18);
+                maxTy = Math.Clamp(minTy + 3, minTy, maxZ18);
+            }
+            if (maxTx - minTx + 1 < 3)
+            {
+                minTx = Math.Clamp(cx - 1, 0, maxZ18);
+                maxTx = Math.Clamp(minTx + 2, minTx, maxZ18);
+            }
+            if (maxTy - minTy + 1 < 3)
+            {
+                minTy = Math.Clamp(cy - 1, 0, maxZ18);
+                maxTy = Math.Clamp(minTy + 2, minTy, maxZ18);
+            }
+            if (IsAlreadyCovered(cx, cy)) return;
+            usedCenters.Add((cx, cy));
+            result.Add((minTx, maxTx, minTy, maxTy, peakScore));
+        }
+
+        // 1) Prioritize overview candidates (sorted by confidence then area)
+        foreach (var cand in overviewCandidates
+            .OrderByDescending(c => c.ConfidencePercent)
+            .ThenByDescending(c => c.EstimatedAreaM2))
+        {
+            if (result.Count >= maxWindows) break;
+            var win = GetTargetZ18Window(cand, padTiles: 1);
+            TryAddCenter(win.minTx, win.maxTx, win.minTy, win.maxTy, cand.ConfidencePercent / 100.0);
+        }
+
+        // 2) Fill remaining budget with uncovered high-scoring heatmap peaks so faint ruins at Z15/Z16 get checked at Z18
+        if (result.Count < maxWindows && overviewHeat.Count > 0)
+        {
+            foreach (var hc in overviewHeat
+                .Where(h => h.Score >= 0.42)
+                .OrderByDescending(h => h.Score))
+            {
+                if (result.Count >= maxWindows) break;
+                var cx = Math.Clamp((int)Math.Floor(GeoMath.LonToTileX(hc.Lon, 18)), 0, maxZ18);
+                var cy = Math.Clamp((int)Math.Floor(GeoMath.LatToTileY(hc.Lat, 18)), 0, maxZ18);
+                TryAddCenter(cx - 1, cx + 1, cy - 1, cy + 1, hc.Score);
+            }
+        }
+
+        return result;
+    }
+
     public static int GetEffectiveGridTilesAtZoom(int z18EquivalentTiles, int scanZoom)
     {
         var z18 = ClampGridTilesSize(z18EquivalentTiles);
@@ -236,6 +338,44 @@ public static class SatelliteAnalyzer
         var clamped = Math.Clamp(gridTilesSize, 48, 400);
         var side = Math.Clamp((int)Math.Round(clamped / 8.0), 6, 50);
         return (15, side);
+    }
+
+    public static int CountSubZoneChunks(
+        int gridCols,
+        int gridRows,
+        int chunkTiles = SubZoneChunkTiles,
+        int strideTiles = SubZoneStrideTiles)
+    {
+        gridCols = Math.Max(1, gridCols);
+        gridRows = Math.Max(1, gridRows);
+        chunkTiles = Math.Clamp(chunkTiles, 4, 14);
+        strideTiles = Math.Clamp(strideTiles, 2, chunkTiles);
+        if (gridCols <= chunkTiles + 2 && gridRows <= chunkTiles + 2) return 1;
+
+        static int CountAxisSlices(int total, int win, int stride)
+        {
+            if (total <= win + 2) return 1;
+            if (stride >= win) return Math.Max(1, (int)Math.Ceiling((double)total / win));
+            var count = 0;
+            var lastStart = -1;
+            var pos = 0;
+            while (true)
+            {
+                if (pos + win >= total)
+                {
+                    var snapped = Math.Max(0, total - win);
+                    if (lastStart != snapped) count++;
+                    break;
+                }
+                count++;
+                lastStart = pos;
+                pos += stride;
+            }
+            return count;
+        }
+
+        return CountAxisSlices(gridCols, chunkTiles, strideTiles)
+             * CountAxisSlices(gridRows, chunkTiles, strideTiles);
     }
 
     public static List<SubZoneChunk> BuildSubZoneChunks(
@@ -318,6 +458,356 @@ public static class SatelliteAnalyzer
         return result;
     }
 
+    /// <summary>
+    /// Builds compact 4x4 seam-bridge windows along internal boundaries between edge-to-edge
+    /// sub-zone chunks where heatmap cells already indicate activity near the seam.
+    /// Keeps SubZoneStrideTiles unchanged while recovering structures split across chunk borders.
+    /// </summary>
+    public static List<SubZoneChunk> BuildActiveSeamWindows(
+        IReadOnlyList<SubZoneChunk> chunks,
+        IReadOnlyList<ReconHeatCell> heatCells,
+        int minTileX,
+        int minTileY,
+        int gridCols,
+        int gridRows,
+        int zoom,
+        int maxWindows = 12)
+    {
+        if (chunks.Count <= 1 || heatCells.Count == 0 || maxWindows <= 0 || gridCols < 4 || gridRows < 4)
+            return [];
+
+        var vSeams = new HashSet<int>();
+        var hSeams = new HashSet<int>();
+        foreach (var ch in chunks)
+        {
+            if (ch.OffsetCol > 0) vSeams.Add(minTileX + ch.OffsetCol);
+            if (ch.OffsetRow > 0) hSeams.Add(minTileY + ch.OffsetRow);
+        }
+        if (vSeams.Count == 0 && hSeams.Count == 0) return [];
+
+        const int halfSpan = 2; // 4x4 tiles centered on the seam
+        var winKeys = new HashSet<(int wx, int wy)>();
+        var maxTileX = minTileX + gridCols;
+        var maxTileY = minTileY + gridRows;
+
+        foreach (var hc in heatCells)
+        {
+            if (hc.Score < 0.34) continue;
+            var tx = GeoMath.LonToTileX(hc.Lon, zoom);
+            var ty = GeoMath.LatToTileY(hc.Lat, zoom);
+            var tileIx = (int)Math.Floor(tx);
+            var tileIy = (int)Math.Floor(ty);
+
+            foreach (var sx in vSeams)
+            {
+                if (Math.Abs(tx - sx) <= 1.5)
+                {
+                    var wx = Math.Clamp(sx - halfSpan, minTileX, Math.Max(minTileX, maxTileX - halfSpan * 2));
+                    var wy = Math.Clamp(tileIy - halfSpan, minTileY, Math.Max(minTileY, maxTileY - halfSpan * 2));
+                    winKeys.Add((wx, wy));
+                }
+            }
+            foreach (var sy in hSeams)
+            {
+                if (Math.Abs(ty - sy) <= 1.5)
+                {
+                    var wx = Math.Clamp(tileIx - halfSpan, minTileX, Math.Max(minTileX, maxTileX - halfSpan * 2));
+                    var wy = Math.Clamp(sy - halfSpan, minTileY, Math.Max(minTileY, maxTileY - halfSpan * 2));
+                    winKeys.Add((wx, wy));
+                }
+            }
+        }
+
+        if (winKeys.Count == 0) return [];
+
+        // Prioritize seam windows with the highest local peak heat score
+        var scored = new List<(int wx, int wy, double Peak)>(winKeys.Count);
+        foreach (var (wx, wy) in winKeys)
+        {
+            double peak = 0;
+            foreach (var hc in heatCells)
+            {
+                if (hc.Score <= peak) continue;
+                var tx = GeoMath.LonToTileX(hc.Lon, zoom);
+                var ty = GeoMath.LatToTileY(hc.Lat, zoom);
+                if (tx >= wx && tx <= wx + halfSpan * 2 && ty >= wy && ty <= wy + halfSpan * 2)
+                    peak = hc.Score;
+            }
+            scored.Add((wx, wy, peak));
+        }
+
+        var selected = scored
+            .OrderByDescending(s => s.Peak)
+            .ThenBy(s => s.wy)
+            .ThenBy(s => s.wx)
+            .Take(maxWindows)
+            .ToList();
+
+        var result = new List<SubZoneChunk>(selected.Count);
+        for (var i = 0; i < selected.Count; i++)
+        {
+            var (wx, wy, _) = selected[i];
+            var cCols = Math.Min(halfSpan * 2, maxTileX - wx);
+            var cRows = Math.Min(halfSpan * 2, maxTileY - wy);
+            if (cCols >= 2 && cRows >= 2)
+            {
+                result.Add(new SubZoneChunk(i, selected.Count, wx - minTileX, wy - minTileY, wx, wy, cCols, cRows));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Fast 16x16 check detecting historical tiles obscured by clouds, thick haze, or heavy snow cover
+    /// so unreliable Wayback dates are ignored instead of falsely penalizing genuine ruins.
+    /// </summary>
+    public static bool IsCloudHazeOrSnowTileBgra(byte[] bgra, int width = 256, int height = 256)
+    {
+        if (width < 16 || height < 16 || bgra.LongLength < (long)width * height * 4L)
+            return true;
+
+        const int grid = 16;
+        const int total = grid * grid;
+        var brightNeutral = 0;
+        double sumLum = 0, sumLum2 = 0, sumSat = 0;
+
+        for (var gy = 0; gy < grid; gy++)
+        {
+            var py = (int)((gy + 0.5) * height / grid);
+            var rowBase = py * width * 4;
+            for (var gx = 0; gx < grid; gx++)
+            {
+                var px = (int)((gx + 0.5) * width / grid);
+                var idx = rowBase + px * 4;
+                var b = bgra[idx];
+                var g = bgra[idx + 1];
+                var r = bgra[idx + 2];
+                var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                var cMax = Math.Max(r, Math.Max(g, b));
+                var cMin = Math.Min(r, Math.Min(g, b));
+                var sat = cMax > 0 ? (cMax - cMin) / (double)cMax : 0.0;
+
+                sumLum += lum;
+                sumLum2 += lum * lum;
+                sumSat += sat;
+                if (lum > 205.0 && sat < 0.17) brightNeutral++;
+            }
+        }
+
+        if (brightNeutral / (double)total >= 0.42) return true;
+
+        var meanLum = sumLum / total;
+        var variance = Math.Max(0.0, sumLum2 / total - meanLum * meanLum);
+        var stdLum = Math.Sqrt(variance);
+        var meanSat = sumSat / total;
+
+        return meanLum > 165.0 && stdLum < 22.0 && meanSat < 0.16;
+    }
+
+    /// <summary>
+    /// Aggregates verification results across 1..3 clear historical Wayback epochs so a single
+    /// noisy/cloudy/shadowed release cannot veto a genuine ruin while multi-epoch agreement earns a boost.
+    /// </summary>
+    public static (int Delta, string? Note, bool Confirmed) AggregateMultiEpochTemporalOutcomes(
+        IReadOnlyList<(int Delta, string? Note, bool Confirmed, string? EpochLabel)> outcomes)
+    {
+        if (outcomes.Count == 0) return (0, null, false);
+        if (outcomes.Count == 1) return (outcomes[0].Delta, outcomes[0].Note, outcomes[0].Confirmed);
+
+        var confirmedList = outcomes.Where(o => o.Confirmed).ToList();
+        var rejectedList = outcomes.Where(o => !o.Confirmed && o.Delta <= -6).ToList();
+        var orderedDeltas = outcomes.Select(o => o.Delta).OrderBy(d => d).ToList();
+        var medianDelta = orderedDeltas[orderedDeltas.Count / 2];
+
+        var labels = string.Join(" / ", outcomes
+            .Select(o => o.EpochLabel)
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Distinct(StringComparer.Ordinal));
+        var epochPrefix = string.IsNullOrEmpty(labels) ? "Wayback" : $"Wayback ({labels})";
+
+        if (confirmedList.Count >= 2)
+        {
+            var avgConfDelta = (int)Math.Round(confirmedList.Average(o => o.Delta));
+            var finalDelta = Math.Clamp(Math.Max(avgConfDelta, medianDelta) + 2, -16, 18);
+            return (finalDelta, $"{epochPrefix}: подтверждено {confirmedList.Count}/{outcomes.Count} эпох", true);
+        }
+
+        if (confirmedList.Count == 1 && rejectedList.Count > 0)
+        {
+            // Conflicting epochs (e.g. seasonal/shadow artifact in one date): avoid harsh false veto
+            var neutralized = Math.Clamp(medianDelta, -4, 6);
+            return (neutralized, $"{epochPrefix}: расхождение между датами (проверено {outcomes.Count} эпохи)", false);
+        }
+
+        if (confirmedList.Count == 1)
+        {
+            return (confirmedList[0].Delta, confirmedList[0].Note, true);
+        }
+
+        if (rejectedList.Count >= 2)
+        {
+            var avgRej = (int)Math.Round(rejectedList.Average(o => o.Delta));
+            return (Math.Clamp(avgRej, -20, -4), $"{epochPrefix}: не подтверждено ({rejectedList.Count}/{outcomes.Count} эпох)", false);
+        }
+
+        return (medianDelta, outcomes[0].Note, false);
+    }
+
+    /// <summary>
+    /// Orders sub-zone chunks from the sector center outward so the user's focal area
+    /// is fetched, analyzed, and displayed on the radar first while preserving chunk coordinates.
+    /// </summary>
+    public static List<SubZoneChunk> OrderChunksCenterOut(
+        IReadOnlyList<SubZoneChunk> chunks,
+        int gridCols,
+        int gridRows)
+    {
+        if (chunks.Count <= 1) return [.. chunks];
+        var centerCol = gridCols * 0.5;
+        var centerRow = gridRows * 0.5;
+        return chunks
+            .OrderBy(ch =>
+            {
+                var dx = ch.OffsetCol + ch.Cols * 0.5 - centerCol;
+                var dy = ch.OffsetRow + ch.Rows * 0.5 - centerRow;
+                return dx * dx + dy * dy;
+            })
+            .ThenBy(ch => ch.OffsetRow)
+            .ThenBy(ch => ch.OffsetCol)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Ultra-fast 16x16 sparse triage returning [0..1] likelihood that a 256x256 tile
+    /// contains man-made structure or edges vs uniform water, snow, placeholder, or flat canopy.
+    /// </summary>
+    public static double EstimateTileInterest(byte[] bgra, int width = 256, int height = 256)
+    {
+        if (width < 16 || height < 16 || bgra.LongLength < (long)width * height * 4L)
+            return 0.0;
+
+        const int grid = 16;
+        Span<float> lums = stackalloc float[grid * grid];
+        var minLum = 255f;
+        var maxLum = 0f;
+        var flatCount = 0;
+
+        for (var gy = 0; gy < grid; gy++)
+        {
+            var py = (int)((gy + 0.5) * height / grid);
+            var rowBase = py * width * 4;
+            for (var gx = 0; gx < grid; gx++)
+            {
+                var px = (int)((gx + 0.5) * width / grid);
+                var idx = rowBase + px * 4;
+                var b = bgra[idx];
+                var g = bgra[idx + 1];
+                var r = bgra[idx + 2];
+                var lum = 0.299f * r + 0.587f * g + 0.114f * b;
+                lums[gy * grid + gx] = lum;
+                if (lum < minLum) minLum = lum;
+                if (lum > maxLum) maxLum = lum;
+
+                var cMax = Math.Max(r, Math.Max(g, b));
+                var cMin = Math.Min(r, Math.Min(g, b));
+                var sat = cMax > 0 ? (cMax - cMin) / (float)cMax : 0f;
+
+                var isSnow = lum > 212f && sat < 0.16f;
+                var isWater = b > r + 14 && lum < 105f && sat > 0.18f;
+                var isFlatCanopy = g > r + 14 && g > b + 12 && sat > 0.24f;
+                if (isSnow || isWater || isFlatCanopy) flatCount++;
+            }
+        }
+
+        var edgeHits = 0;
+        for (var gy = 0; gy < grid; gy++)
+        {
+            var row = gy * grid;
+            for (var gx = 0; gx < grid; gx++)
+            {
+                var l = lums[row + gx];
+                if (gx + 1 < grid && Math.Abs(l - lums[row + gx + 1]) > 16f) edgeHits++;
+                if (gy + 1 < grid && Math.Abs(l - lums[row + grid + gx]) > 16f) edgeHits++;
+            }
+        }
+
+        var lumRange = maxLum - minLum;
+        var flatFrac = flatCount / (float)(grid * grid);
+        if (lumRange < 10f && edgeHits == 0) return 0.0;
+        if (flatFrac > 0.97f && edgeHits == 0 && lumRange < 24f) return 0.0;
+
+        var rangeScore = Math.Clamp((lumRange - 8.0) / 85.0, 0.0, 1.0);
+        var edgeScore = Math.Clamp(edgeHits / 42.0, 0.0, 1.0);
+        var activeFrac = 1.0 - flatFrac;
+        return Math.Clamp(0.45 * edgeScore + 0.30 * rangeScore + 0.25 * activeFrac, 0.0, 1.0);
+    }
+
+    /// <summary>
+    /// Returns true only when every tile in a sub-zone patch set is completely uniform/empty
+    /// (blank placeholder, pure snowfield, open water, or unbroken flat canopy with zero edges).
+    /// </summary>
+    public static bool ShouldSkipEmptyChunk(IReadOnlyList<ReconTilePatch> patches)
+    {
+        if (patches.Count == 0) return true;
+        for (var i = 0; i < patches.Count; i++)
+        {
+            var p = patches[i];
+            if (p.BgraPixels is null || p.Width <= 0 || p.Height <= 0) continue;
+            if (EstimateTileInterest(p.BgraPixels, p.Width, p.Height) > 0.015)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Applies calibrated multi-signal consensus bonus (Wayback + ONNX + OSM) and joint rejection
+    /// penalty after all verification stages complete, then enforces the final threshold cleanly.
+    /// </summary>
+    public static List<ReconCandidate> ApplyConsensusFusionAndFilter(
+        List<ReconCandidate> candidates,
+        int minConfidence)
+    {
+        foreach (var c in candidates)
+        {
+            var onnxStrong = c.MlModelScore is >= 0.65;
+            var onnxReject = c.MlModelScore is < 0.32;
+            var temporalStrong = c.TemporalVerified;
+            var temporalReject = c.TemporalDeltaPercent <= -6;
+            var osmStrong = c.OsmBoosted;
+
+            var confirmCount = (onnxStrong ? 1 : 0) + (temporalStrong ? 1 : 0) + (osmStrong ? 1 : 0);
+            if (confirmCount >= 2)
+            {
+                var boost = confirmCount >= 3 ? 6 : 4;
+                c.ConfidencePercent = ApplyLogitDelta(c.ConfidencePercent, boost, 8, 99);
+                var note = $"Консенсус {confirmCount}/3 сигналов (+{boost}%)";
+                if (!c.Reasons.Contains(note))
+                    c.Reasons.Insert(0, note);
+            }
+            else if (temporalReject && onnxReject && !osmStrong)
+            {
+                c.ConfidencePercent = ApplyLogitDelta(c.ConfidencePercent, -6, 8, 99);
+                const string rejectNote = "Отклонено совместно (Wayback + ONNX, -6%)";
+                if (!c.Reasons.Contains(rejectNote))
+                    c.Reasons.Add(rejectNote);
+            }
+        }
+
+        var final = candidates
+            .Where(c => c.OsmBoosted || c.ConfidencePercent >= minConfidence)
+            .OrderByDescending(c => c.ConfidencePercent)
+            .ThenByDescending(c => c.EstimatedAreaM2)
+            .ThenByDescending(c => c.RawHeuristicScore)
+            .ThenBy(c => c.Lat)
+            .ThenBy(c => c.Lon)
+            .ToList();
+
+        for (var i = 0; i < final.Count; i++)
+            final[i].Index = i + 1;
+
+        return final;
+    }
+
     public static List<ReconCandidate> DeduplicateAndRankCandidates(
         IEnumerable<ReconCandidate> rawCandidates,
         int zoom,
@@ -333,6 +823,7 @@ public static class SatelliteAnalyzer
         int maxCandidates)
     {
         var deduped = new List<ReconCandidate>(Math.Min(256, maxCandidates));
+        var latBandDeg = Math.Max(dedupDistM, 14.0) / 111_000.0 + 0.0005;
         foreach (var cand in rawCandidates
                      .OrderByDescending(c => c.ConfidencePercent)
                      .ThenByDescending(c => c.EstimatedAreaM2)
@@ -341,8 +832,18 @@ public static class SatelliteAnalyzer
                      .ThenBy(c => c.Lon))
         {
             var suppressed = false;
+            var lonBandDeg = latBandDeg / Math.Max(0.15, Math.Cos(cand.Lat * Math.PI / 180.0));
             foreach (var prev in deduped)
             {
+                if (Math.Abs(prev.Lat - cand.Lat) > latBandDeg || Math.Abs(prev.Lon - cand.Lon) > lonBandDeg)
+                {
+                    var hasBoxOverlapPossible = prev.LatMax > prev.LatMin && prev.LonMax > prev.LonMin
+                        && cand.LatMax > cand.LatMin && cand.LonMax > cand.LonMin
+                        && prev.LatMax > cand.LatMin && cand.LatMax > prev.LatMin
+                        && prev.LonMax > cand.LonMin && cand.LonMax > prev.LonMin;
+                    if (!hasBoxOverlapPossible) continue;
+                }
+
                 var dist = GeoMath.HaversineDistanceM(prev.Lat, prev.Lon, cand.Lat, cand.Lon);
                 if (dist < 14.0)
                 {
@@ -427,8 +928,10 @@ public static class SatelliteAnalyzer
         int cropH)
     {
         if (cropW <= 0 || cropH <= 0) return null;
+        var outLen = (long)cropW * cropH * 4L;
+        if (outLen <= 0 || outLen > 64L * 1024L * 1024L) return null;
         const int tilePx = 256;
-        var outBuf = new byte[cropW * cropH * 4];
+        var outBuf = new byte[(int)outLen];
         var copiedAny = false;
 
         var txStart = Math.Max(0, cropX / tilePx);
@@ -2164,9 +2667,9 @@ public static class SatelliteAnalyzer
         var polygon = new List<GeoPoint>
         {
             new() { Lat = Math.Round(latMax, 6), Lon = Math.Round(lonMin, 6) },
-            new() { Lat = Math.Round(latMax, 6), Lon = Math.Round(lonRight, 6) },
-            new() { Lat = Math.Round(latBot, 6), Lon = Math.Round(lonRight, 6) },
-            new() { Lat = Math.Round(latBot, 6), Lon = Math.Round(lonMin, 6) },
+            new() { Lat = Math.Round(latMax, 6), Lon = Math.Round(lonMax, 6) },
+            new() { Lat = Math.Round(latMin, 6), Lon = Math.Round(lonMax, 6) },
+            new() { Lat = Math.Round(latMin, 6), Lon = Math.Round(lonMin, 6) },
         };
 
         var cropW = Math.Max(32, Math.Min(side, mosaicW - cropX));
@@ -2332,12 +2835,14 @@ public static class SatelliteAnalyzer
         sb.Append($"nwr[\"landuse\"=\"brownfield\"]({bbox});");
         sb.Append($"nwr[\"military\"=\"bunker\"]({bbox});");
         sb.Append($"nwr[\"historic\"=\"ruins\"]({bbox});");
-        sb.Append($"way[\"building\"~\"apartments|school|hospital|commercial|retail|office|university|supermarket|mall|house|detached|residential|garage|garages|warehouse|logistics|greenhouse|civic|kindergarten\"]({bbox});");
-        sb.Append($"nwr[\"landuse\"~\"residential|allotments|cemetery|farmland|orchard|commercial|retail|railway\"]({bbox});");
+        sb.Append($"nwr[\"railway\"~\"abandoned|disused\"]({bbox});");
+        sb.Append($"way[\"building\"~\"apartments|school|hospital|commercial|retail|office|university|supermarket|mall|house|detached|residential|garage|garages|warehouse|logistics|greenhouse|civic|kindergarten|construction\"]({bbox});");
+        sb.Append($"nwr[\"landuse\"~\"residential|allotments|cemetery|farmland|orchard|commercial|retail|railway|construction|industrial\"]({bbox});");
         sb.Append($"way[\"amenity\"~\"parking|school|hospital|kindergarten|university\"]({bbox});");
         sb.Append($"nwr[\"railway\"~\"yard|station|turntable\"]({bbox});");
         sb.Append($"nwr[\"power\"~\"tower|substation\"]({bbox});");
-        sb.Append(");out center tags 1200;");
+        sb.Append($"way[\"highway\"=\"track\"]({bbox});");
+        sb.Append(");out center tags 1500;");
         return sb.ToString();
     }
 
@@ -2392,22 +2897,33 @@ public static class SatelliteAnalyzer
                         (bVal.Equals("ruins", StringComparison.OrdinalIgnoreCase) || bVal.Equals("collapsed", StringComparison.OrdinalIgnoreCase)))
                     || (tags.TryGetValue("landuse", out var lVal) && lVal.Equals("brownfield", StringComparison.OrdinalIgnoreCase))
                     || (tags.TryGetValue("military", out var mVal) && mVal.Equals("bunker", StringComparison.OrdinalIgnoreCase))
-                    || (tags.TryGetValue("historic", out var hVal) && hVal.Equals("ruins", StringComparison.OrdinalIgnoreCase));
+                    || (tags.TryGetValue("historic", out var hVal) && hVal.Equals("ruins", StringComparison.OrdinalIgnoreCase))
+                    || (tags.TryGetValue("railway", out var abRw) && abRw is "abandoned" or "disused");
+
+                var isStrongActiveNegative = !isAbandoned && (
+                    (tags.TryGetValue("building", out var sb) &&
+                     sb is "school" or "hospital" or "kindergarten" or "university" or "supermarket" or "mall" or "construction")
+                    || (tags.TryGetValue("landuse", out var sl) && sl is "construction")
+                    || (tags.TryGetValue("amenity", out var sa) && sa is "parking" or "school" or "hospital" or "kindergarten" or "university"));
+
+                var isIndustrialOrRemote = !isAbandoned && !isStrongActiveNegative && (
+                    (tags.TryGetValue("landuse", out var ilu) && ilu is "industrial")
+                    || (tags.TryGetValue("highway", out var hw) && hw is "track"));
 
                 var isDenseUrbanCivic = !isAbandoned && (
                     (tags.TryGetValue("building", out var ub) &&
                      ub is "apartments" or "school" or "hospital" or "commercial" or "retail"
                          or "civic" or "kindergarten" or "office" or "university" or "supermarket" or "mall"
-                         or "warehouse" or "logistics")
+                         or "warehouse" or "logistics" or "construction")
                     || (tags.TryGetValue("amenity", out var uam) && uam is "school" or "hospital" or "kindergarten" or "university"));
 
                 var isActiveCivic = !isAbandoned && tags.TryGetValue("building", out var ab) &&
                     ab is "apartments" or "school" or "hospital" or "commercial" or "retail" or "office" or "university" or "supermarket" or "mall"
                         or "house" or "detached" or "residential" or "garage" or "garages"
-                        or "warehouse" or "logistics" or "greenhouse" or "civic" or "kindergarten";
+                        or "warehouse" or "logistics" or "greenhouse" or "civic" or "kindergarten" or "construction";
 
                 var isNonAbandonedLanduse = !isAbandoned && (
-                    (tags.TryGetValue("landuse", out var lu) && lu is "residential" or "allotments" or "cemetery" or "farmland" or "orchard" or "commercial" or "retail" or "railway")
+                    (tags.TryGetValue("landuse", out var lu) && lu is "residential" or "allotments" or "cemetery" or "farmland" or "orchard" or "commercial" or "retail" or "railway" or "construction")
                     || (tags.TryGetValue("amenity", out var am) && am is "parking" or "school" or "hospital" or "kindergarten" or "university"));
 
                 var isActiveInfra = !isAbandoned && (
@@ -2416,16 +2932,31 @@ public static class SatelliteAnalyzer
 
                 var name = tags.TryGetValue("name", out var n) && !string.IsNullOrWhiteSpace(n)
                     ? n.Trim()
-                    : (isAbandoned ? "Объект OSM (забр./руины)" : (isActiveInfra ? "Ж/Д или энергообъект OSM" : (isNonAbandonedLanduse ? "Жилая/хоз. зона OSM" : "Активное здание OSM")));
+                    : (isAbandoned ? "Объект OSM (забр./руины)"
+                        : (isStrongActiveNegative ? "Активный соц./стройобъект OSM"
+                        : (isActiveInfra ? "Ж/Д или энергообъект OSM"
+                        : (isIndustrialOrRemote ? "Промзона/глухой подъезд OSM"
+                        : (isNonAbandonedLanduse ? "Жилая/хоз. зона OSM" : "Активное здание OSM")))));
 
                 var summary = string.Join(", ", tags
-                    .Where(kv => kv.Key is "abandoned" or "disused" or "ruins" or "building" or "landuse" or "military" or "historic" or "amenity" or "railway" or "power"
+                    .Where(kv => kv.Key is "abandoned" or "disused" or "ruins" or "building" or "landuse" or "military" or "historic" or "amenity" or "railway" or "power" or "highway"
                                  || kv.Key.StartsWith("abandoned:", StringComparison.OrdinalIgnoreCase)
                                  || kv.Key.StartsWith("disused:", StringComparison.OrdinalIgnoreCase)
                                  || kv.Key.StartsWith("ruins:", StringComparison.OrdinalIgnoreCase))
                     .Select(kv => $"{kv.Key}={kv.Value}"));
 
-                list.Add(new OsmFeatureHint(name, lat, lon, isAbandoned, isActiveCivic, summary, isNonAbandonedLanduse, isDenseUrbanCivic, isActiveInfra));
+                list.Add(new OsmFeatureHint(
+                    name,
+                    lat,
+                    lon,
+                    isAbandoned,
+                    isActiveCivic,
+                    summary,
+                    isNonAbandonedLanduse,
+                    isDenseUrbanCivic,
+                    isActiveInfra,
+                    isStrongActiveNegative,
+                    isIndustrialOrRemote));
             }
         }
         catch
@@ -2444,6 +2975,10 @@ public static class SatelliteAnalyzer
 
         foreach (var cand in candidates)
         {
+            OsmFeatureHint? nearestStrongNeg = null;
+            double bestStrongNegDist = 60.0;
+            OsmFeatureHint? nearestPositiveCtx = null;
+            double bestPosCtxDist = 120.0;
             OsmFeatureHint? nearestAbandoned = null;
             double bestAbDist = 90.0;
             OsmFeatureHint? nearestInfra = null;
@@ -2475,6 +3010,11 @@ public static class SatelliteAnalyzer
                     bestAbDist = d;
                     nearestAbandoned = f;
                 }
+                else if (f.IsStrongActiveNegative && d < bestStrongNegDist)
+                {
+                    bestStrongNegDist = d;
+                    nearestStrongNeg = f;
+                }
                 else if (f.IsActiveInfrastructure && d < bestInfraDist)
                 {
                     bestInfraDist = d;
@@ -2490,6 +3030,11 @@ public static class SatelliteAnalyzer
                     bestLuDist = d;
                     nearestLanduse = f;
                 }
+                else if (f.IsIndustrialOrRemoteContext && d < bestPosCtxDist)
+                {
+                    bestPosCtxDist = d;
+                    nearestPositiveCtx = f;
+                }
             }
 
             if (nearestAbandoned is not null)
@@ -2501,6 +3046,13 @@ public static class SatelliteAnalyzer
                 cand.OsmNote = $"OSM подтверждает ({Math.Round(bestAbDist)} м): {nearestAbandoned.Name} [{nearestAbandoned.TagSummary}]";
                 if (!cand.Reasons.Contains("Подтверждено тегами OSM"))
                     cand.Reasons.Insert(0, "Подтверждено тегами OSM");
+            }
+            else if (nearestStrongNeg is not null)
+            {
+                cand.ConfidencePercent = ApplyLogitDelta(cand.ConfidencePercent, -24, 8, 95);
+                if (cand.NonAiConfidencePercent.HasValue)
+                    cand.NonAiConfidencePercent = ApplyLogitDelta(cand.NonAiConfidencePercent.Value, -24, 8, 95);
+                cand.OsmNote = $"OSM: активный соц. объект / стройка ({nearestStrongNeg.TagSummary})";
             }
             else if (nearestInfra is not null)
             {
@@ -2532,6 +3084,15 @@ public static class SatelliteAnalyzer
                 cand.OsmNote = isDenseResidential
                     ? $"OSM: плотная жилая / хоз. зона ({nearestLanduse.TagSummary})"
                     : $"OSM: сельская жилая зона ({nearestLanduse.TagSummary}, штраф смягчён)";
+            }
+            else if (nearestPositiveCtx is not null && !hasDenseUrbanContext && nearbyActiveCount < 4)
+            {
+                cand.ConfidencePercent = ApplyLogitDelta(cand.ConfidencePercent, +6, 8, 99);
+                if (cand.NonAiConfidencePercent.HasValue)
+                    cand.NonAiConfidencePercent = ApplyLogitDelta(cand.NonAiConfidencePercent.Value, +6, 8, 99);
+                cand.OsmNote = $"OSM: промзона / глухой подъезд ({nearestPositiveCtx.TagSummary}, +6%)";
+                if (!cand.Reasons.Contains("Контекст OSM: промзона / глухая дорога"))
+                    cand.Reasons.Add("Контекст OSM: промзона / глухая дорога");
             }
         }
     }
@@ -2623,6 +3184,118 @@ public static class SatelliteAnalyzer
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Selects up to N distinct historical Esri Wayback releases around target ages (e.g. 2, 5, 8 years ago),
+    /// preferring warm/snow-free months (May–September) when multiple releases exist near each target date.
+    /// </summary>
+    public static List<WaybackReleaseInfo> ParseWaybackReleasesJson(
+        string json,
+        int[]? targetYearsAgo = null,
+        DateTimeOffset? referenceNow = null)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var releases = new List<WaybackReleaseInfo>();
+
+            void TryReadItem(JsonElement el, int fallbackNum)
+            {
+                if (el.ValueKind != JsonValueKind.Object) return;
+                var releaseNum = fallbackNum;
+                if (el.TryGetProperty("releaseNum", out var rnProp) && rnProp.TryGetInt32(out var rn))
+                    releaseNum = rn;
+                if (releaseNum <= 0) return;
+
+                var itemUrl = el.TryGetProperty("itemURL", out var urlProp) ? urlProp.GetString() ?? "" : "";
+                if (string.IsNullOrWhiteSpace(itemUrl))
+                {
+                    itemUrl = $"https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/{releaseNum}/{{level}}/{{row}}/{{col}}";
+                }
+
+                var label = el.TryGetProperty("releaseDateLabel", out var lblProp)
+                    ? lblProp.GetString() ?? ""
+                    : "";
+                long epochMs = 0;
+                if (el.TryGetProperty("releaseDate", out var rdProp) && rdProp.ValueKind == JsonValueKind.Number && rdProp.TryGetInt64(out var ms))
+                {
+                    epochMs = ms;
+                }
+                if (string.IsNullOrWhiteSpace(label) && epochMs > 0)
+                {
+                    label = DateTimeOffset.FromUnixTimeMilliseconds(epochMs).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                }
+                else if (string.IsNullOrWhiteSpace(label) && el.TryGetProperty("itemTitle", out var titleProp))
+                {
+                    label = titleProp.GetString() ?? releaseNum.ToString(CultureInfo.InvariantCulture);
+                }
+                if (epochMs == 0 && !string.IsNullOrWhiteSpace(label) && DateTimeOffset.TryParse(label, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsedDt))
+                {
+                    epochMs = parsedDt.ToUnixTimeMilliseconds();
+                }
+
+                releases.Add(new WaybackReleaseInfo(releaseNum, string.IsNullOrWhiteSpace(label) ? $"#{releaseNum}" : label, itemUrl, epochMs));
+            }
+
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    var keyNum = int.TryParse(prop.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
+                    TryReadItem(prop.Value, keyNum);
+                }
+            }
+            else if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    TryReadItem(item, 0);
+                }
+            }
+
+            if (releases.Count == 0) return [];
+
+            var targets = targetYearsAgo is { Length: > 0 } ? targetYearsAgo : [2, 5, 8];
+            var now = referenceNow ?? DateTimeOffset.UtcNow;
+            var dated = releases.Where(r => r.ReleaseEpochMs > 0).ToList();
+            if (dated.Count == 0)
+            {
+                var fallbackSingle = ParseWaybackConfigJson(json, 5, now);
+                return fallbackSingle is not null ? [fallbackSingle] : [];
+            }
+
+            var selected = new List<WaybackReleaseInfo>(targets.Length);
+            var usedNums = new HashSet<int>();
+            foreach (var yearsAgo in targets)
+            {
+                var targetMs = now.AddYears(-Math.Clamp(yearsAgo, 1, 12)).ToUnixTimeMilliseconds();
+                var candidate = dated
+                    .Where(r => !usedNums.Contains(r.ReleaseNum))
+                    .OrderBy(r =>
+                    {
+                        var daysDiff = Math.Abs(r.ReleaseEpochMs - targetMs) / 86_400_000.0;
+                        var month = DateTimeOffset.FromUnixTimeMilliseconds(r.ReleaseEpochMs).Month;
+                        // Prefer snow-free warm season (May..Sep) when dates are close
+                        var seasonPenalty = month is >= 5 and <= 9 ? 0.0 : (month is 4 or 10 ? 90.0 : 210.0);
+                        return daysDiff + seasonPenalty;
+                    })
+                    .FirstOrDefault();
+
+                if (candidate is not null)
+                {
+                    selected.Add(candidate);
+                    usedNums.Add(candidate.ReleaseNum);
+                }
+            }
+
+            return selected;
+        }
+        catch
+        {
+            return [];
         }
     }
 
@@ -2868,6 +3541,7 @@ public static class SatelliteAnalyzer
                 var samples = new List<(float Lc, float Lh, bool VegC, bool VegH)>(Math.Min(expectedSamples, 16384));
                 double sumLc = 0, sumLc2 = 0, sumLh = 0, sumLh2 = 0;
                 double sumGc = 0, sumGh = 0, sumGcGh = 0, sumGc2 = 0, sumGh2 = 0;
+                int gradN = 0;
                 int vegC = 0, vegH = 0, darkC = 0, darkH = 0, nonVegC = 0, nonVegH = 0, histStrongEdge = 0;
 
                 for (var y = y0; y <= y1; y += evalStep)
@@ -2896,6 +3570,7 @@ public static class SatelliteAnalyzer
                             sumGcGh += gradC * gradH;
                             sumGc2 += gradC * gradC;
                             sumGh2 += gradH * gradH;
+                            gradN++;
                             if (gradH > 68f) histStrongEdge++;
                         }
 
@@ -2915,11 +3590,15 @@ public static class SatelliteAnalyzer
                 var stdC = Math.Sqrt(Math.Max(1.0, (sumLc2 / n) - meanLc * meanLc));
                 var stdH = Math.Sqrt(Math.Max(1.0, (sumLh2 / n) - meanLh * meanLh));
 
-                var meanGc = sumGc / n;
-                var meanGh = sumGh / n;
-                var varGc = Math.Max(1e-3, (sumGc2 / n) - meanGc * meanGc);
-                var varGh = Math.Max(1e-3, (sumGh2 / n) - meanGh * meanGh);
-                var structCorr = ((sumGcGh / n) - meanGc * meanGh) / Math.Sqrt(varGc * varGh);
+                double structCorr = 0.0;
+                if (gradN >= 16)
+                {
+                    var meanGc = sumGc / gradN;
+                    var meanGh = sumGh / gradN;
+                    var varGc = Math.Max(1e-3, (sumGc2 / gradN) - meanGc * meanGc);
+                    var varGh = Math.Max(1e-3, (sumGh2 / gradN) - meanGh * meanGh);
+                    structCorr = ((sumGcGh / gradN) - meanGc * meanGh) / Math.Sqrt(varGc * varGh);
+                }
 
                 var vegFracC = (double)vegC / n;
                 var vegFracH = (double)vegH / n;
@@ -3251,7 +3930,7 @@ public static class SatelliteAnalyzer
 
     public static bool IsPlaceholderTileBgra(byte[] bgra, int width = 256, int height = 256)
     {
-        if (width <= 0 || height <= 0 || bgra.Length < width * height * 4) return true;
+        if (width <= 0 || height <= 0 || bgra.LongLength < (long)width * height * 4L) return true;
         int b0 = bgra[0], g0 = bgra[1], r0 = bgra[2];
         var maxRgb = Math.Max(r0, Math.Max(g0, b0));
         var minRgb = Math.Min(r0, Math.Min(g0, b0));
@@ -3286,7 +3965,7 @@ public static class SatelliteAnalyzer
     {
         const int outSize = 256;
         var dst = new byte[outSize * outSize * 4];
-        if (zoomDelta <= 0 || parentW <= 0 || parentH <= 0 || parentBgra.Length < parentW * parentH * 4)
+        if (zoomDelta <= 0 || parentW <= 0 || parentH <= 0 || parentBgra.LongLength < (long)parentW * parentH * 4L)
             return dst;
 
         var scale = 1 << Math.Clamp(zoomDelta, 1, 4);
@@ -3296,21 +3975,37 @@ public static class SatelliteAnalyzer
         var sy0 = Math.Clamp(subY, 0, scale - 1) * cropH;
         var sxMax = Math.Min(parentW - 1.001, sx0 + cropW - 1.0);
         var syMax = Math.Min(parentH - 1.001, sy0 + cropH - 1.0);
+        var sxClampMax = Math.Max(sx0, sxMax);
+        var syClampMax = Math.Max(sy0, syMax);
+
+        Span<int> x0Lut = stackalloc int[outSize];
+        Span<int> x1Lut = stackalloc int[outSize];
+        Span<double> fxLut = stackalloc double[outSize];
+        for (var x = 0; x < outSize; x++)
+        {
+            var sx = Math.Clamp(sx0 + ((x + 0.5) / scale) - 0.5, sx0, sxClampMax);
+            var x0 = Math.Clamp((int)Math.Floor(sx), 0, parentW - 1);
+            x0Lut[x] = x0;
+            x1Lut[x] = Math.Min(parentW - 1, x0 + 1);
+            fxLut[x] = sx - x0;
+        }
 
         for (var y = 0; y < outSize; y++)
         {
-            var sy = Math.Clamp(sy0 + ((y + 0.5) / scale) - 0.5, sy0, Math.Max(sy0, syMax));
+            var sy = Math.Clamp(sy0 + ((y + 0.5) / scale) - 0.5, sy0, syClampMax);
             var y0 = Math.Clamp((int)Math.Floor(sy), 0, parentH - 1);
             var y1 = Math.Min(parentH - 1, y0 + 1);
             var fy = sy - y0;
             var invFy = 1.0 - fy;
+            var row0 = y0 * parentW;
+            var row1 = y1 * parentW;
+            var dstRow = y * outSize;
 
             for (var x = 0; x < outSize; x++)
             {
-                var sx = Math.Clamp(sx0 + ((x + 0.5) / scale) - 0.5, sx0, Math.Max(sx0, sxMax));
-                var x0 = Math.Clamp((int)Math.Floor(sx), 0, parentW - 1);
-                var x1 = Math.Min(parentW - 1, x0 + 1);
-                var fx = sx - x0;
+                var x0 = x0Lut[x];
+                var x1 = x1Lut[x];
+                var fx = fxLut[x];
                 var invFx = 1.0 - fx;
 
                 var w00 = invFx * invFy;
@@ -3318,11 +4013,11 @@ public static class SatelliteAnalyzer
                 var w01 = invFx * fy;
                 var w11 = fx * fy;
 
-                var i00 = (y0 * parentW + x0) * 4;
-                var i10 = (y0 * parentW + x1) * 4;
-                var i01 = (y1 * parentW + x0) * 4;
-                var i11 = (y1 * parentW + x1) * 4;
-                var di = (y * outSize + x) * 4;
+                var i00 = (row0 + x0) * 4;
+                var i10 = (row0 + x1) * 4;
+                var i01 = (row1 + x0) * 4;
+                var i11 = (row1 + x1) * 4;
+                var di = (dstRow + x) * 4;
 
                 dst[di] = (byte)Math.Clamp(Math.Round(parentBgra[i00] * w00 + parentBgra[i10] * w10 + parentBgra[i01] * w01 + parentBgra[i11] * w11), 0, 255);
                 dst[di + 1] = (byte)Math.Clamp(Math.Round(parentBgra[i00 + 1] * w00 + parentBgra[i10 + 1] * w10 + parentBgra[i01 + 1] * w01 + parentBgra[i11 + 1] * w11), 0, 255);

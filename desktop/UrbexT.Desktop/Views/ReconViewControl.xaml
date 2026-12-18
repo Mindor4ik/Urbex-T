@@ -370,7 +370,7 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="Мин (5×5 · 0.4 км)" FontSize="9.5" Foreground="#6B7771"/>
                                             <TextBlock x:Name="ZoneSubzonesHintText" Grid.Column="2" Text="Разбиение: 4×10×10" FontSize="9.5" Foreground="#6DB386"/>
-                                            <TextBlock Grid.Column="4" Text="Макс (360×360 · ~30 км)" FontSize="9.5" Foreground="#6B7771"/>
+                                            <TextBlock Grid.Column="4" Text="Макс (720×720 · ~60 км)" FontSize="9.5" Foreground="#6B7771"/>
                                         </Grid>
                                     </StackPanel>
 
@@ -380,21 +380,24 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="Детализация ИСЗ" FontSize="11" Foreground="#98A49E" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="ZoomGsdHintText" Grid.Column="1" Text="~0.6 м/пикс · Z18 для целей" FontFamily="Consolas" FontSize="11" Foreground="#6DB386"/>
+                                            <TextBlock Text="Режим точности ИСЗ" FontSize="11" Foreground="#98A49E" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="ZoomGsdHintText" Grid.Column="1" Text="Авто · Z18 напрямую" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#6DB386"/>
                                         </Grid>
-                                        <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="2">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <Button x:Name="Zoom16Btn" Grid.Column="0" Content="Z16 Быстр." Style="{StaticResource FilterPillButton}" Padding="4,4" FontSize="11" Click="OnScanZoomClick" Tag="16"/>
-                                                <Button x:Name="Zoom17Btn" Grid.Column="1" Content="Z17 Выс." Style="{StaticResource FilterPillButton}" Padding="4,4" FontSize="11" Click="OnScanZoomClick" Tag="17"/>
-                                                <Button x:Name="Zoom18Btn" Grid.Column="2" Content="Z18 Макс." Style="{StaticResource FilterPillActiveButton}" Padding="4,4" FontSize="11" Click="OnScanZoomClick" Tag="18"/>
-                                            </Grid>
-                                        </Border>
+                                        <Slider x:Name="PrecisionSlider" Style="{StaticResource TacticalSlider}" Minimum="0" Maximum="3" Value="2"
+                                                TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,3"
+                                                ValueChanged="OnPrecisionSliderChanged"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Z16 Обзор" FontSize="9.5" Foreground="#6B7771" HorizontalAlignment="Left"/>
+                                            <TextBlock Grid.Column="1" Text="Z17 Выс." FontSize="9.5" Foreground="#6B7771" HorizontalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="Авто → Z18" FontSize="9.5" Foreground="#6DB386" HorizontalAlignment="Center"/>
+                                            <TextBlock Grid.Column="3" Text="Z18 Всё" FontSize="9.5" Foreground="#6B7771" HorizontalAlignment="Right"/>
+                                        </Grid>
                                     </StackPanel>
 
                                     <Grid Margin="0,0,0,6">

@@ -136,13 +136,17 @@ export async function downloadImageUrlToDataUrl(rawUrl: string): Promise<Embedde
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12_000);
-    const response = await fetch(parsed.toString(), {
-      mode: 'cors',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+    let response: Response;
+    try {
+      response = await fetch(parsed.toString(), {
+        mode: 'cors',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (response.ok) {
       const blob = await response.blob();

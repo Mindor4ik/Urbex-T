@@ -37,6 +37,7 @@ public static class ImageHelper
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
                 bmp.UriSource = new Uri(trimmed, UriKind.Absolute);
                 bmp.EndInit();
+                if (bmp.CanFreeze && !bmp.IsFrozen) bmp.Freeze();
                 return bmp;
             }
         }

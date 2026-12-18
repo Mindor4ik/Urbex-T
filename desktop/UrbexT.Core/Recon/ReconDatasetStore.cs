@@ -243,28 +243,38 @@ public sealed class ReconDatasetStore
     private static void WriteAllBytesAtomic(string path, byte[] data)
     {
         var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        var moved = false;
         try
         {
             File.WriteAllBytes(tmp, data);
             File.Move(tmp, path, overwrite: true);
+            moved = true;
         }
         finally
         {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            if (!moved)
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
     }
 
     private static void WriteAllTextAtomic(string path, string content)
     {
         var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        var moved = false;
         try
         {
             File.WriteAllText(tmp, content);
             File.Move(tmp, path, overwrite: true);
+            moved = true;
         }
         finally
         {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            if (!moved)
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
     }
 }

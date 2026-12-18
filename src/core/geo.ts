@@ -152,25 +152,34 @@ export function pixelToLatLon(
   };
 }
 
+function scaleForZoom(zoom: number): number {
+  const zi = zoom | 0;
+  if (zoom === zi) {
+    if (zi >= 0 && zi <= 30) return 1 << zi;
+    if (zi < 0 && zi >= -30) return 1 / (1 << -zi);
+  }
+  return Math.pow(2, zoom);
+}
+
 export function lonToTileX(lon: number, zoom: number): number {
-  return ((lon + 180) / 360) * Math.pow(2, zoom);
+  return ((lon + 180) / 360) * scaleForZoom(zoom);
 }
 
 export function latToTileY(lat: number, zoom: number): number {
   const rad = (Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180;
   return (
     ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) *
-    Math.pow(2, zoom)
+    scaleForZoom(zoom)
   );
 }
 
 export function tileXToLon(x: number, zoom: number): number {
-  return (x / Math.pow(2, zoom)) * 360 - 180;
+  return (x / scaleForZoom(zoom)) * 360 - 180;
 }
 
 export function tileYToLat(y: number, zoom: number): number {
-  const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, zoom);
-  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  const n = Math.PI - (2 * Math.PI * y) / scaleForZoom(zoom);
+  return (180 / Math.PI) * Math.atan(Math.sinh(n));
 }
 
 export type GpsSignalLevel = 'good' | 'moderate' | 'poor';

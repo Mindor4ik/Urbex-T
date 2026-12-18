@@ -14,6 +14,34 @@ public sealed record StructuralEvidence(
 public static class ReconStructuralVerifier
 {
     private static readonly double[] PerimeterScales = [0.85, 1.0, 1.15];
+    private const int TrailRayCount = 24;
+    private static readonly (double Dx, double Dy)[] TrailRayDirs = BuildTrailRayDirs();
+    private static readonly (int Ox, int Oy)[] PortalRingOffsets = BuildPortalRingOffsets();
+
+    private static (double Dx, double Dy)[] BuildTrailRayDirs()
+    {
+        var dirs = new (double Dx, double Dy)[TrailRayCount];
+        for (var k = 0; k < TrailRayCount; k++)
+        {
+            var th = 2.0 * Math.PI * k / TrailRayCount;
+            dirs[k] = (Math.Cos(th), Math.Sin(th));
+        }
+        return dirs;
+    }
+
+    private static (int Ox, int Oy)[] BuildPortalRingOffsets()
+    {
+        var list = new List<(int Ox, int Oy)>(24);
+        for (var rr = 2; rr <= 4; rr++)
+        {
+            for (var t = 0; t < 8; t++)
+            {
+                var th = t * Math.PI / 4.0;
+                list.Add(((int)Math.Round(rr * Math.Cos(th)), (int)Math.Round(rr * Math.Sin(th))));
+            }
+        }
+        return list.ToArray();
+    }
 
     public static StructuralEvidence VerifyOnTiles(
         ReconCandidate cand,
@@ -146,10 +174,10 @@ public static class ReconStructuralVerifier
                 cls[i] = (isRust || isConcrete) ? (byte)3 : (byte)0;
             }
 
-            var lx0 = Math.Clamp((int)Math.Round(bx0 - gx0), 1, w - 2);
-            var lx1 = Math.Clamp((int)Math.Round(bx1 - gx0), lx0 + 2, w - 2);
-            var ly0 = Math.Clamp((int)Math.Round(by0 - gy0), 1, h - 2);
-            var ly1 = Math.Clamp((int)Math.Round(by1 - gy0), ly0 + 2, h - 2);
+            var lx0 = Math.Clamp((int)Math.Round(bx0 - gx0), 1, Math.Max(1, w - 4));
+            var lx1 = Math.Clamp((int)Math.Round(bx1 - gx0), lx0 + 2, Math.Max(lx0 + 2, w - 2));
+            var ly0 = Math.Clamp((int)Math.Round(by0 - gy0), 1, Math.Max(1, h - 4));
+            var ly1 = Math.Clamp((int)Math.Round(by1 - gy0), ly0 + 2, Math.Max(ly0 + 2, h - 2));
 
             return VerifyWindow(cand, lum, cls, w, h, mpp, lx0, ly0, lx1, ly1, profile, zoom);
         }
@@ -177,7 +205,9 @@ public static class ReconStructuralVerifier
         string profile)
     {
         var empty = new StructuralEvidence(0, 0, 0, 0, 0, []);
-        if (mosaicW < 24 || mosaicH < 24 || zoom < 16 || mosaicLum.Length < mosaicW * mosaicH || mosaicClass.Length < mosaicW * mosaicH)
+        if (mosaicW < 24 || mosaicH < 24 || zoom < 16) return empty;
+        var reqLen = (long)mosaicW * mosaicH;
+        if (mosaicLum.Length < reqLen || mosaicClass.Length < reqLen)
             return empty;
 
         var cx = (boxLeftPx + boxRightPx) * 0.5;
@@ -208,10 +238,10 @@ public static class ReconStructuralVerifier
                 Array.Copy(mosaicClass, srcOff, winCls, dstOff, winW);
             }
 
-            var lx0 = Math.Clamp(boxLeftPx - wx0, 1, winW - 2);
-            var lx1 = Math.Clamp(boxRightPx - wx0, lx0 + 2, winW - 2);
-            var ly0 = Math.Clamp(boxTopPx - wy0, 1, winH - 2);
-            var ly1 = Math.Clamp(boxBotPx - wy0, ly0 + 2, winH - 2);
+            var lx0 = Math.Clamp(boxLeftPx - wx0, 1, Math.Max(1, winW - 4));
+            var lx1 = Math.Clamp(boxRightPx - wx0, lx0 + 2, Math.Max(lx0 + 2, winW - 2));
+            var ly0 = Math.Clamp(boxTopPx - wy0, 1, Math.Max(1, winH - 4));
+            var ly1 = Math.Clamp(boxBotPx - wy0, ly0 + 2, Math.Max(ly0 + 2, winH - 2));
 
             return VerifyWindow(cand, winLum, winCls, winW, winH, mpp, lx0, ly0, lx1, ly1, profile, zoom);
         }
@@ -348,10 +378,12 @@ public static class ReconStructuralVerifier
 
             foreach (var s in PerimeterScales)
             {
-                var rx0 = Math.Clamp(bcx - (int)(hw * s), 2, w - 3);
-                var rx1 = Math.Clamp(bcx + (int)(hw * s), rx0 + 4, w - 3);
-                var ry0 = Math.Clamp(bcy - (int)(hh * s), 2, h - 3);
-                var ry1 = Math.Clamp(bcy + (int)(hh * s), ry0 + 4, h - 3);
+                var maxRx0 = Math.Max(2, w - 7);
+                var maxRy0 = Math.Max(2, h - 7);
+                var rx0 = Math.Clamp(bcx - (int)(hw * s), 2, maxRx0);
+                var rx1 = Math.Clamp(bcx + (int)(hw * s), rx0 + 4, Math.Max(rx0 + 4, w - 3));
+                var ry0 = Math.Clamp(bcy - (int)(hh * s), 2, maxRy0);
+                var ry1 = Math.Clamp(bcy + (int)(hh * s), ry0 + 4, Math.Max(ry0 + 4, h - 3));
 
                 var cov = Math.Min(
                     Math.Min(SideCov(mag, w, n, rx0, ry0, rx1, ry0, true), SideCov(mag, w, n, rx0, ry1, rx1, ry1, true)),
@@ -387,7 +419,7 @@ public static class ReconStructuralVerifier
             var throughRoad = false;
             if (zoom >= 17 && profile is "forest_bunker" or "all")
             {
-                const int rays = 24;
+                const int rays = TrailRayCount;
                 var r0 = Math.Max(hw, hh) + 4;
                 var rMax = Math.Min(Math.Min(w, h) / 2 - 2, (int)(170.0 / Math.Max(0.2, mpp)));
                 if (rMax > r0 + 12)
@@ -398,9 +430,7 @@ public static class ReconStructuralVerifier
 
                     for (var k = 0; k < rays; k++)
                     {
-                        var th = 2.0 * Math.PI * k / rays;
-                        var dx = Math.Cos(th);
-                        var dy = Math.Sin(th);
+                        var (dx, dy) = TrailRayDirs[k];
                         int trail = 0, gap = 0, maxGap = 0, steps = 0;
 
                         for (var rr = r0; rr <= rMax; rr += 2)
@@ -527,19 +557,17 @@ public static class ReconStructuralVerifier
 
                         core++;
                         var nearMineral = false;
-                        for (var rr = 2; rr <= 4 && !nearMineral; rr++)
+                        for (var oi = 0; oi < PortalRingOffsets.Length; oi++)
                         {
-                            for (var t = 0; t < 8; t++)
+                            var (ox, oy) = PortalRingOffsets[oi];
+                            var px = x + ox;
+                            var py = y + oy;
+                            if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                            var rc = cls[py * w + px];
+                            if (rc == 3 || (rc == 0 && lum[py * w + px] >= 84f))
                             {
-                                var px = x + (int)Math.Round(rr * Math.Cos(t * Math.PI / 4.0));
-                                var py = y + (int)Math.Round(rr * Math.Sin(t * Math.PI / 4.0));
-                                if (px < 0 || py < 0 || px >= w || py >= h) continue;
-                                var rc = cls[py * w + px];
-                                if (rc == 3 || (rc == 0 && lum[py * w + px] >= 84f))
-                                {
-                                    nearMineral = true;
-                                    break;
-                                }
+                                nearMineral = true;
+                                break;
                             }
                         }
                         if (nearMineral) adj++;

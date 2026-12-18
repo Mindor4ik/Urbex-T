@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
@@ -28,6 +29,7 @@ public sealed class ReconMapCanvas : FrameworkElement
     }
 
     private TileCacheService? _tiles;
+    private Action? _tileReadyHandler;
     private IReadOnlyList<UrbexObject> _knownObjects = [];
     private IReadOnlyList<ReconHeatCell> _heatCells = [];
     private IReadOnlyList<ReconCandidate> _candidates = [];
@@ -151,6 +153,14 @@ public sealed class ReconMapCanvas : FrameworkElement
     private readonly Typeface _monoTypeface = new(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private readonly Dictionary<(int Z, int Tx, int Ty), long> _tileSeenTicks = new();
     private readonly Dictionary<(int Num, int Tier), FormattedText> _indexTextCache = new();
+    private readonly Dictionary<(int Index, int ConfPct), FormattedText> _pillTextCache = new();
+    private readonly Dictionary<(int Zoom, int Grid, int Count), FormattedText> _zoneBadgeCache = new();
+    private (int Cols, int Rows) _cachedActiveChunkKey = (-1, -1);
+    private FormattedText? _cachedActiveChunkText;
+    private (string Label, int Pct) _cachedSarBadgeKey = (string.Empty, -1);
+    private FormattedText? _cachedSarBadgeText;
+    private (int Meters, int Zoom, int ScanZoom) _cachedScaleKey = (-1, -1, -1);
+    private FormattedText? _cachedScaleText;
     private double _indexTextCacheDpi = -1.0;
 
     private bool _isGliding;
@@ -186,8 +196,12 @@ public sealed class ReconMapCanvas : FrameworkElement
 
     public void AttachTileService(TileCacheService service)
     {
+        if (_tiles is not null && _tileReadyHandler is not null)
+        {
+            _tiles.TileReady -= _tileReadyHandler;
+        }
         _tiles = service;
-        _tiles.TileReady += () =>
+        _tileReadyHandler ??= () =>
         {
             if (Interlocked.Exchange(ref _tileInvalidatePending, 1) == 0)
             {
@@ -198,6 +212,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                 });
             }
         };
+        _tiles.TileReady += _tileReadyHandler;
         InvalidateVisual();
     }
 
@@ -353,7 +368,8 @@ public sealed class ReconMapCanvas : FrameworkElement
         {
             var elapsedMs = (Stopwatch.GetTimestamp() - _glideStartTicks) * 1000.0 / Stopwatch.Frequency;
             var t = Math.Clamp(elapsedMs / GlideDurationMs, 0.0, 1.0);
-            var ease = 1.0 - Math.Pow(1.0 - t, 3.0);
+            var u = 1.0 - t;
+            var ease = 1.0 - u * u * u;
 
             CenterLat = _glideStartLat + (_glideTargetLat - _glideStartLat) * ease;
             CenterLon = _glideStartLon + (_glideTargetLon - _glideStartLon) * ease;
@@ -528,6 +544,13 @@ public sealed class ReconMapCanvas : FrameworkElement
         }
     }
 
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        _isDragging = false;
+        _dragMoved = false;
+    }
+
     private ReconCandidate? HitTestCandidate(double x, double y)
     {
         if (!_showCandidates) return null;
@@ -565,6 +588,19 @@ public sealed class ReconMapCanvas : FrameworkElement
         if (w <= 2 || h <= 2) return;
 
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (Math.Abs(_indexTextCacheDpi - dpi) > 0.01)
+        {
+            _indexTextCache.Clear();
+            _pillTextCache.Clear();
+            _zoneBadgeCache.Clear();
+            _cachedActiveChunkText = null;
+            _cachedActiveChunkKey = (-1, -1);
+            _cachedSarBadgeText = null;
+            _cachedSarBadgeKey = (string.Empty, -1);
+            _cachedScaleText = null;
+            _cachedScaleKey = (-1, -1, -1);
+            _indexTextCacheDpi = dpi;
+        }
 
         // 1. Dark Root Background
         dc.DrawRectangle(RootBgBrush, null, new Rect(0, 0, w, h));
@@ -667,15 +703,21 @@ public sealed class ReconMapCanvas : FrameworkElement
 
                 if (zRect.Width >= 72 && zRect.Height >= 32)
                 {
-                    var gridText = zone.GridSize > 1 ? $"{zone.GridSize}×{zone.GridSize}" : "ФАЙЛ";
-                    var zLabel = new FormattedText(
-                        $"СКАН · Z{zone.ScanZoom} · {gridText} · {zone.CandidatesCount} об.",
-                        CultureInfo.InvariantCulture,
-                        FlowDirection.LeftToRight,
-                        _monoTypeface,
-                        10,
-                        ScannedZoneLabelBrush,
-                        dpi);
+                    var zoneKey = (zone.ScanZoom, zone.GridSize, zone.CandidatesCount);
+                    if (!_zoneBadgeCache.TryGetValue(zoneKey, out var zLabel))
+                    {
+                        var gridText = zone.GridSize > 1 ? $"{zone.GridSize}×{zone.GridSize}" : "ФАЙЛ";
+                        zLabel = new FormattedText(
+                            $"СКАН · Z{zone.ScanZoom} · {gridText} · {zone.CandidatesCount} об.",
+                            CultureInfo.InvariantCulture,
+                            FlowDirection.LeftToRight,
+                            _monoTypeface,
+                            10,
+                            ScannedZoneLabelBrush,
+                            dpi);
+                        if (_zoneBadgeCache.Count > 200) _zoneBadgeCache.Clear();
+                        _zoneBadgeCache[zoneKey] = zLabel;
+                    }
 
                     var bw = zLabel.Width + 10;
                     var bh = zLabel.Height + 4;
@@ -767,30 +809,29 @@ public sealed class ReconMapCanvas : FrameworkElement
             clipGeo.Freeze();
             dc.PushClip(clipGeo);
 
-            // Live per-tile download & analysis status grid directly bound to map coordinates
+            // Live per-tile download & analysis status grid using linear Web Mercator projection
             var tileStates = _liveTileStates;
-            var totalLiveTiles = _liveGridCols * _liveGridRows;
-            if (tileStates is not null && totalLiveTiles > 0 && tileStates.Length >= totalLiveTiles && _liveGridCols <= 40 && _liveGridRows <= 40)
+            var gridWithinCap = _liveGridCols > 0 && _liveGridRows > 0 && _liveGridCols <= 40 && _liveGridRows <= 40;
+            var totalLiveTiles = gridWithinCap ? _liveGridCols * _liveGridRows : 0;
+            var liveScaleToView = GeoMath.ScaleForZoom(ZoomLevel - _liveGridZoom) * tileSize;
+            if (tileStates is not null && totalLiveTiles > 0 && tileStates.Length >= totalLiveTiles)
             {
                 var dlFill = DlTileFillBrushes[Math.Clamp((int)Math.Round(pulse01 * (DlTileFillBrushes.Length - 1)), 0, DlTileFillBrushes.Length - 1)];
                 var dlPen = DlTileBorderPen;
 
                 for (var gy = 0; gy < _liveGridRows; gy++)
                 {
-                    var txTopLat = GeoMath.TileYToLat(_liveGridMinTy + gy, _liveGridZoom);
-                    var txBotLat = GeoMath.TileYToLat(_liveGridMinTy + gy + 1, _liveGridZoom);
+                    var sy = (_liveGridMinTy + gy) * liveScaleToView - topLeftWorldY;
+                    if (sy + liveScaleToView < -10 || sy > h + 10) continue;
+                    var rowOffset = gy * _liveGridCols;
+
                     for (var gx = 0; gx < _liveGridCols; gx++)
                     {
-                        var st = tileStates[gy * _liveGridCols + gx];
-                        var txLeftLon = GeoMath.TileXToLon(_liveGridMinTx + gx, _liveGridZoom);
-                        var txRightLon = GeoMath.TileXToLon(_liveGridMinTx + gx + 1, _liveGridZoom);
-                        var pTl = GeoMath.LatLonToScreen(txTopLat, txLeftLon, CenterLat, CenterLon, ZoomLevel, w, h);
-                        var pBr = GeoMath.LatLonToScreen(txBotLat, txRightLon, CenterLat, CenterLon, ZoomLevel, w, h);
-                        var tileRect = new Rect(
-                            new Point(Math.Min(pTl.x, pBr.x), Math.Min(pTl.y, pBr.y)),
-                            new Point(Math.Max(pTl.x, pBr.x), Math.Max(pTl.y, pBr.y)));
-                        if (tileRect.Right < -10 || tileRect.Left > w + 10 || tileRect.Bottom < -10 || tileRect.Top > h + 10)
-                            continue;
+                        var sx = (_liveGridMinTx + gx) * liveScaleToView - topLeftWorldX;
+                        if (sx + liveScaleToView < -10 || sx > w + 10) continue;
+
+                        var st = tileStates[rowOffset + gx];
+                        var tileRect = new Rect(sx, sy, liveScaleToView, liveScaleToView);
 
                         if (st == 1)
                         {
@@ -804,7 +845,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                         {
                             dc.DrawRectangle(TileAnalyzedFillBrush, TileAnalyzedPen, tileRect);
                         }
-                        else if (tileRect.Width >= 10 && tileRect.Height >= 10)
+                        else if (liveScaleToView >= 10)
                         {
                             dc.DrawRectangle(TilePendingFillBrush, TilePendingPen, tileRect);
                         }
@@ -818,20 +859,14 @@ public sealed class ReconMapCanvas : FrameworkElement
                 {
                     var st = _liveSubZoneStates[si];
                     var ch = subChunks[si];
-                    var cTl = GeoMath.LatLonToScreen(
-                        GeoMath.TileYToLat(ch.MinTileY, _liveGridZoom),
-                        GeoMath.TileXToLon(ch.MinTileX, _liveGridZoom),
-                        CenterLat, CenterLon, ZoomLevel, w, h);
-                    var cBr = GeoMath.LatLonToScreen(
-                        GeoMath.TileYToLat(ch.MinTileY + ch.Rows, _liveGridZoom),
-                        GeoMath.TileXToLon(ch.MinTileX + ch.Cols, _liveGridZoom),
-                        CenterLat, CenterLon, ZoomLevel, w, h);
-                    var chRect = new Rect(
-                        new Point(Math.Min(cTl.x, cBr.x), Math.Min(cTl.y, cBr.y)),
-                        new Point(Math.Max(cTl.x, cBr.x), Math.Max(cTl.y, cBr.y)));
-                    if (chRect.Right < -10 || chRect.Left > w + 10 || chRect.Bottom < -10 || chRect.Top > h + 10)
+                    var sx = ch.MinTileX * liveScaleToView - topLeftWorldX;
+                    var sy = ch.MinTileY * liveScaleToView - topLeftWorldY;
+                    var cw = ch.Cols * liveScaleToView;
+                    var chH = ch.Rows * liveScaleToView;
+                    if (sx + cw < -10 || sx > w + 10 || sy + chH < -10 || sy > h + 10)
                         continue;
 
+                    var chRect = new Rect(sx, sy, cw, chH);
                     if (st == 2)
                     {
                         dc.DrawRectangle(TileAnalyzedFillBrush, TileAnalyzedPen, chRect);
@@ -840,7 +875,7 @@ public sealed class ReconMapCanvas : FrameworkElement
                     {
                         dc.DrawRectangle(TileReadyFillBrush, TileReadyPen, chRect);
                     }
-                    else if (chRect.Width >= 8 && chRect.Height >= 8)
+                    else if (cw >= 8 && chH >= 8)
                     {
                         dc.DrawRectangle(TilePendingFillBrush, TilePendingPen, chRect);
                     }
@@ -851,32 +886,32 @@ public sealed class ReconMapCanvas : FrameworkElement
             var activeRect = sectorRect;
             if (_hasActiveChunk && _activeChunkCols > 0 && _activeChunkRows > 0)
             {
-                var cTl = GeoMath.LatLonToScreen(
-                    GeoMath.TileYToLat(_activeChunkMinTy, _liveGridZoom),
-                    GeoMath.TileXToLon(_activeChunkMinTx, _liveGridZoom),
-                    CenterLat, CenterLon, ZoomLevel, w, h);
-                var cBr = GeoMath.LatLonToScreen(
-                    GeoMath.TileYToLat(_activeChunkMinTy + _activeChunkRows, _liveGridZoom),
-                    GeoMath.TileXToLon(_activeChunkMinTx + _activeChunkCols, _liveGridZoom),
-                    CenterLat, CenterLon, ZoomLevel, w, h);
-                var candActive = new Rect(
-                    new Point(Math.Min(cTl.x, cBr.x), Math.Min(cTl.y, cBr.y)),
-                    new Point(Math.Max(cTl.x, cBr.x), Math.Max(cTl.y, cBr.y)));
-                if (candActive.Width >= 8 && candActive.Height >= 8)
+                var ax = _activeChunkMinTx * liveScaleToView - topLeftWorldX;
+                var ay = _activeChunkMinTy * liveScaleToView - topLeftWorldY;
+                var aw = _activeChunkCols * liveScaleToView;
+                var ah = _activeChunkRows * liveScaleToView;
+                var candActive = new Rect(ax, ay, aw, ah);
+                if (aw >= 8 && ah >= 8)
                 {
                     activeRect = candActive;
                     dc.DrawRectangle(ActiveChunkFillBrush, ActiveChunkBorderPen, activeRect);
                     DrawCornerBrackets(dc, activeRect, ChunkCornerPen, 14);
-                    if (activeRect.Width >= 90 && activeRect.Height >= 28)
+                    if (aw >= 90 && ah >= 28)
                     {
-                        var zoneTxt = new FormattedText(
-                            $"ИССЛЕДУЕТСЯ · {_activeChunkCols}×{_activeChunkRows}",
-                            CultureInfo.InvariantCulture,
-                            FlowDirection.LeftToRight,
-                            _monoTypeface,
-                            9.5,
-                            ActiveChunkTextBrush,
-                            dpi);
+                        var chunkKey = (_activeChunkCols, _activeChunkRows);
+                        if (_cachedActiveChunkText is null || _cachedActiveChunkKey != chunkKey)
+                        {
+                            _cachedActiveChunkText = new FormattedText(
+                                $"ИССЛЕДУЕТСЯ · {_activeChunkCols}×{_activeChunkRows}",
+                                CultureInfo.InvariantCulture,
+                                FlowDirection.LeftToRight,
+                                _monoTypeface,
+                                9.5,
+                                ActiveChunkTextBrush,
+                                dpi);
+                            _cachedActiveChunkKey = chunkKey;
+                        }
+                        var zoneTxt = _cachedActiveChunkText;
                         var zBg = new Rect(activeRect.Left + 6, activeRect.Top + 6, zoneTxt.Width + 10, zoneTxt.Height + 4);
                         dc.DrawRoundedRectangle(ActiveChunkLabelBgBrush, ActiveChunkBorderPen, zBg, 4, 4);
                         dc.DrawText(zoneTxt, new Point(zBg.X + 5, zBg.Y + 2));
@@ -919,14 +954,20 @@ public sealed class ReconMapCanvas : FrameworkElement
             {
                 var pct = (int)Math.Clamp(Math.Round(_liveScanProgress * 100.0), 0, 100);
                 var phaseCaption = string.IsNullOrWhiteSpace(_scanPhaseLabel) ? "СКАН ИСЗ" : _scanPhaseLabel;
-                var sarBadge = new FormattedText(
-                    $"{phaseCaption} · {pct}%",
-                    CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    _monoTypeface,
-                    10.5,
-                    ScanLaserDotBrush,
-                    dpi);
+                var sarKey = (phaseCaption, pct);
+                if (_cachedSarBadgeText is null || _cachedSarBadgeKey != sarKey)
+                {
+                    _cachedSarBadgeText = new FormattedText(
+                        $"{phaseCaption} · {pct}%",
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        _monoTypeface,
+                        10.5,
+                        ScanLaserDotBrush,
+                        dpi);
+                    _cachedSarBadgeKey = sarKey;
+                }
+                var sarBadge = _cachedSarBadgeText;
                 var sarW = Math.Max(148.0, sarBadge.Width + 24);
                 var sarH = sarBadge.Height + 12;
                 var sarX = sectorRect.Left + (sectorRect.Width - sarW) / 2.0;
@@ -949,11 +990,6 @@ public sealed class ReconMapCanvas : FrameworkElement
         // 7. Detected Candidate Bounding Boxes & Numbered Markers
         if (_showCandidates && _candidates.Count > 0)
         {
-            if (Math.Abs(_indexTextCacheDpi - dpi) > 0.01)
-            {
-                _indexTextCache.Clear();
-                _indexTextCacheDpi = dpi;
-            }
 
             foreach (var cand in _candidates)
             {
@@ -1006,14 +1042,20 @@ public sealed class ReconMapCanvas : FrameworkElement
 
                 if (ZoomLevel >= 14 || isSel)
                 {
-                    var badgeText = new FormattedText(
-                        $"#{cand.Index} · {cand.ConfidencePercent}%",
-                        CultureInfo.InvariantCulture,
-                        FlowDirection.LeftToRight,
-                        _monoTypeface,
-                        10.5,
-                        ScaleTextBrush,
-                        dpi);
+                    var pillKey = (cand.Index, cand.ConfidencePercent);
+                    if (!_pillTextCache.TryGetValue(pillKey, out var badgeText))
+                    {
+                        badgeText = new FormattedText(
+                            $"#{cand.Index} · {cand.ConfidencePercent}%",
+                            CultureInfo.InvariantCulture,
+                            FlowDirection.LeftToRight,
+                            _monoTypeface,
+                            10.5,
+                            ScaleTextBrush,
+                            dpi);
+                        if (_pillTextCache.Count > 400) _pillTextCache.Clear();
+                        _pillTextCache[pillKey] = badgeText;
+                    }
                     var pill = new Rect(mx + 14, my - 10, badgeText.Width + 12, badgeText.Height + 4);
                     dc.DrawRoundedRectangle(CandidatePillBgBrush, tier.PillPen, pill, 6, 6);
                     dc.DrawText(badgeText, new Point(pill.X + 6, pill.Y + 2));
@@ -1031,17 +1073,23 @@ public sealed class ReconMapCanvas : FrameworkElement
 
         // 9. Bottom-left Scale Bar
         var scaleMeters = MapCanvas.GetScaleBarMeters(ZoomLevel, CenterLat);
-        var metersPerPx = Math.Max(0.01, 156543.03392 * Math.Cos(CenterLat * Math.PI / 180.0) / Math.Pow(2, ZoomLevel));
+        var metersPerPx = Math.Max(0.01, 156543.03392 * Math.Cos(CenterLat * Math.PI / 180.0) / GeoMath.ScaleForZoom(ZoomLevel));
         var barWidth = Math.Clamp(scaleMeters / metersPerPx, 48.0, 150.0);
-        var scaleLabel = scaleMeters >= 1000 ? $"{scaleMeters / 1000.0:0.#} км" : $"{scaleMeters} м";
-        var scaleText = new FormattedText(
-            $"{scaleLabel}  ·  Z{ZoomLevel}  ·  Скан Z{_scanZoom}",
-            CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight,
-            _monoTypeface,
-            11,
-            ScaleTextBrush,
-            dpi);
+        var scaleKey = (scaleMeters, ZoomLevel, _scanZoom);
+        if (_cachedScaleText is null || _cachedScaleKey != scaleKey)
+        {
+            var scaleLabel = scaleMeters >= 1000 ? $"{scaleMeters / 1000.0:0.#} км" : $"{scaleMeters} м";
+            _cachedScaleText = new FormattedText(
+                $"{scaleLabel}  ·  Z{ZoomLevel}  ·  Скан Z{_scanZoom}",
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                _monoTypeface,
+                11,
+                ScaleTextBrush,
+                dpi);
+            _cachedScaleKey = scaleKey;
+        }
+        var scaleText = _cachedScaleText;
         var pillRect = new Rect(14, h - 46, Math.Max(barWidth + 16, scaleText.Width + 20), 32);
         dc.DrawRoundedRectangle(ScalePillBgBrush, ScalePillBorderPen, pillRect, 8, 8);
         var bx1 = pillRect.X + 9;
@@ -1131,90 +1179,100 @@ public sealed class ReconMapCanvas : FrameworkElement
         }
 
         var len = texW * texH;
-        var weightField = new float[len];
-        var intensityField = new float[len];
-        var invSpan = 1.0 / Math.Max(0.1, 1.0 - visMin);
-        var stepStride = Math.Max(1, activeCount / 3600);
-        var seenVisible = 0;
-
-        for (var i = 0; i < _heatCells.Count; i++)
+        var weightField = ArrayPool<float>.Shared.Rent(len);
+        var intensityField = ArrayPool<float>.Shared.Rent(len);
+        Array.Clear(weightField, 0, len);
+        Array.Clear(intensityField, 0, len);
+        try
         {
-            var c = _heatCells[i];
-            if (c.Score < visMin) continue;
-            if ((seenVisible++ % stepStride) != 0) continue;
+            var invSpan = 1.0 / Math.Max(0.1, 1.0 - visMin);
+            var stepStride = Math.Max(1, activeCount / 3600);
+            var seenVisible = 0;
 
-            var intensity = (float)Math.Clamp((c.Score - visMin) * invSpan, 0.0, 1.0);
-            var cxNorm = (GeoMath.LonToTileX(c.Lon, 18) - worldXMin) / worldW;
-            var cyNorm = (GeoMath.LatToTileY(c.Lat, 18) - worldYMin) / worldH;
-            var cwNorm = (GeoMath.LonToTileX(c.LonMax, 18) - GeoMath.LonToTileX(c.LonMin, 18)) / worldW;
-            var chNorm = Math.Abs(GeoMath.LatToTileY(c.LatMin, 18) - GeoMath.LatToTileY(c.LatMax, 18)) / worldH;
-
-            var cx = cxNorm * (texW - 1);
-            var cy = cyNorm * (texH - 1);
-            var radX = Math.Max(3.2, cwNorm * texW * 1.25);
-            var radY = Math.Max(3.2, chNorm * texH * 1.25);
-
-            var x0 = Math.Clamp((int)Math.Floor(cx - radX), 0, texW - 1);
-            var x1 = Math.Clamp((int)Math.Ceiling(cx + radX), 0, texW - 1);
-            var y0 = Math.Clamp((int)Math.Floor(cy - radY), 0, texH - 1);
-            var y1 = Math.Clamp((int)Math.Ceiling(cy + radY), 0, texH - 1);
-            var invRx = 1.0 / radX;
-            var invRy = 1.0 / radY;
-
-            for (var py = y0; py <= y1; py++)
+            for (var i = 0; i < _heatCells.Count; i++)
             {
-                var dy = (py - cy) * invRy;
-                var dy2 = dy * dy;
-                var rowBase = py * texW;
-                for (var px = x0; px <= x1; px++)
+                var c = _heatCells[i];
+                if (c.Score < visMin) continue;
+                if ((seenVisible++ % stepStride) != 0) continue;
+
+                var intensity = (float)Math.Clamp((c.Score - visMin) * invSpan, 0.0, 1.0);
+                var cxNorm = (GeoMath.LonToTileX(c.Lon, 18) - worldXMin) / worldW;
+                var cyNorm = (GeoMath.LatToTileY(c.Lat, 18) - worldYMin) / worldH;
+                var cwNorm = (GeoMath.LonToTileX(c.LonMax, 18) - GeoMath.LonToTileX(c.LonMin, 18)) / worldW;
+                var chNorm = Math.Abs(GeoMath.LatToTileY(c.LatMin, 18) - GeoMath.LatToTileY(c.LatMax, 18)) / worldH;
+
+                var cx = cxNorm * (texW - 1);
+                var cy = cyNorm * (texH - 1);
+                var radX = Math.Max(3.2, cwNorm * texW * 1.25);
+                var radY = Math.Max(3.2, chNorm * texH * 1.25);
+
+                var x0 = Math.Clamp((int)Math.Floor(cx - radX), 0, texW - 1);
+                var x1 = Math.Clamp((int)Math.Ceiling(cx + radX), 0, texW - 1);
+                var y0 = Math.Clamp((int)Math.Floor(cy - radY), 0, texH - 1);
+                var y1 = Math.Clamp((int)Math.Ceiling(cy + radY), 0, texH - 1);
+                var invRx = 1.0 / radX;
+                var invRy = 1.0 / radY;
+
+                for (var py = y0; py <= y1; py++)
                 {
-                    var dx = (px - cx) * invRx;
-                    var d2 = dx * dx + dy2;
-                    if (d2 >= 1.0) continue;
-                    var falloff = (float)((1.0 - d2) * (1.0 - d2));
-                    var wVal = (0.38f + 0.62f * intensity) * falloff;
-                    var idx = rowBase + px;
-                    if (wVal > weightField[idx]) weightField[idx] = wVal;
-                    if (intensity > intensityField[idx] && falloff > 0.08f) intensityField[idx] = intensity;
+                    var dy = (py - cy) * invRy;
+                    var dy2 = dy * dy;
+                    var rowBase = py * texW;
+                    for (var px = x0; px <= x1; px++)
+                    {
+                        var dx = (px - cx) * invRx;
+                        var d2 = dx * dx + dy2;
+                        if (d2 >= 1.0) continue;
+                        var falloff = (float)((1.0 - d2) * (1.0 - d2));
+                        var wVal = (0.38f + 0.62f * intensity) * falloff;
+                        var idx = rowBase + px;
+                        if (wVal > weightField[idx]) weightField[idx] = wVal;
+                        if (intensity > intensityField[idx] && falloff > 0.08f) intensityField[idx] = intensity;
+                    }
                 }
             }
-        }
 
-        var pixels = new byte[len * 4];
-        for (var idx = 0; idx < len; idx++)
+            var pixels = new byte[len * 4];
+            for (var idx = 0; idx < len; idx++)
+            {
+                var wVal = weightField[idx];
+                if (wVal <= 0.01f) continue;
+
+                var t = intensityField[idx];
+                byte r, g, b;
+                if (t < 0.45f)
+                {
+                    var u = t / 0.45f;
+                    r = (byte)Math.Round(91 + (223 - 91) * u);
+                    g = (byte)Math.Round(157 + (158 - 157) * u);
+                    b = (byte)Math.Round(114 + (67 - 114) * u);
+                }
+                else
+                {
+                    var u = (t - 0.45f) / 0.55f;
+                    r = (byte)Math.Round(223 + (220 - 223) * u);
+                    g = (byte)Math.Round(158 + (104 - 158) * u);
+                    b = (byte)Math.Round(67 + (96 - 67) * u);
+                }
+
+                var alpha = (byte)Math.Clamp(wVal * 198.0f, 0.0f, 204.0f);
+                var aNorm = alpha / 255.0f;
+                var di = idx * 4;
+                pixels[di] = (byte)Math.Round(b * aNorm);
+                pixels[di + 1] = (byte)Math.Round(g * aNorm);
+                pixels[di + 2] = (byte)Math.Round(r * aNorm);
+                pixels[di + 3] = alpha;
+            }
+
+            var bmp = BitmapSource.Create(texW, texH, 96, 96, PixelFormats.Pbgra32, null, pixels, texW * 4);
+            bmp.Freeze();
+            _cachedHeatmapBitmap = bmp;
+        }
+        finally
         {
-            var wVal = weightField[idx];
-            if (wVal <= 0.01f) continue;
-
-            var t = intensityField[idx];
-            byte r, g, b;
-            if (t < 0.45f)
-            {
-                var u = t / 0.45f;
-                r = (byte)Math.Round(91 + (223 - 91) * u);
-                g = (byte)Math.Round(157 + (158 - 157) * u);
-                b = (byte)Math.Round(114 + (67 - 114) * u);
-            }
-            else
-            {
-                var u = (t - 0.45f) / 0.55f;
-                r = (byte)Math.Round(223 + (220 - 223) * u);
-                g = (byte)Math.Round(158 + (104 - 158) * u);
-                b = (byte)Math.Round(67 + (96 - 67) * u);
-            }
-
-            var alpha = (byte)Math.Clamp(wVal * 198.0f, 0.0f, 204.0f);
-            var aNorm = alpha / 255.0f;
-            var di = idx * 4;
-            pixels[di] = (byte)Math.Round(b * aNorm);
-            pixels[di + 1] = (byte)Math.Round(g * aNorm);
-            pixels[di + 2] = (byte)Math.Round(r * aNorm);
-            pixels[di + 3] = alpha;
+            ArrayPool<float>.Shared.Return(weightField);
+            ArrayPool<float>.Shared.Return(intensityField);
         }
-
-        var bmp = BitmapSource.Create(texW, texH, 96, 96, PixelFormats.Pbgra32, null, pixels, texW * 4);
-        bmp.Freeze();
-        _cachedHeatmapBitmap = bmp;
     }
 
     private static SolidColorBrush CreateFrozenBrush(Color c)

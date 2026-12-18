@@ -18,7 +18,7 @@ public static class ReconOnnxTensorHelper
 {
     public const int DefaultInputSize = 224;
     private static readonly float[] Mean = [0.485f, 0.456f, 0.406f];
-    private static readonly float[] Std = [0.229f, 0.224f, 0.225f];
+    private static readonly float[] InvStd = [1f / 0.229f, 1f / 0.224f, 1f / 0.225f];
 
     public static OnnxInputLayoutCheck ClassifyInputShape(int[]? inDims, int expectedSize = DefaultInputSize)
     {
@@ -111,7 +111,7 @@ public static class ReconOnnxTensorHelper
 
     public static float[] PreprocessBgraToTensor(byte[] bgra, int srcW, int srcH, bool nhwc, int targetSize = DefaultInputSize)
     {
-        if (srcW <= 0 || srcH <= 0 || bgra.Length < srcW * srcH * 4)
+        if (srcW <= 0 || srcH <= 0 || bgra.LongLength < (long)srcW * srcH * 4L)
             throw new ArgumentException("Invalid BGRA pixel buffer dimensions.", nameof(bgra));
         if (targetSize <= 0)
             throw new ArgumentOutOfRangeException(nameof(targetSize));
@@ -119,41 +119,67 @@ public static class ReconOnnxTensorHelper
         var planeSize = targetSize * targetSize;
         var dst = new float[3 * planeSize];
 
+        Span<int> x0Lut = targetSize <= 512 ? stackalloc int[targetSize] : new int[targetSize];
+        Span<int> x1Lut = targetSize <= 512 ? stackalloc int[targetSize] : new int[targetSize];
+        Span<float> fxLut = targetSize <= 512 ? stackalloc float[targetSize] : new float[targetSize];
+        var scaleX = (float)srcW / targetSize;
+        var maxX = srcW - 1;
+        for (var dx = 0; dx < targetSize; dx++)
+        {
+            var sx = (dx + 0.5f) * scaleX - 0.5f;
+            var x0 = Math.Clamp((int)MathF.Floor(sx), 0, maxX);
+            x0Lut[dx] = x0;
+            x1Lut[dx] = Math.Min(maxX, x0 + 1);
+            fxLut[dx] = Math.Clamp(sx - x0, 0f, 1f);
+        }
+
+        const float inv255 = 1f / 255f;
+        var mean0 = Mean[0];
+        var mean1 = Mean[1];
+        var mean2 = Mean[2];
+        var invStd0 = InvStd[0];
+        var invStd1 = InvStd[1];
+        var invStd2 = InvStd[2];
+        var scaleY = (float)srcH / targetSize;
+        var maxY = srcH - 1;
+
         for (var dy = 0; dy < targetSize; dy++)
         {
-            var sy = (dy + 0.5) * srcH / targetSize - 0.5;
-            var y0 = Math.Clamp((int)Math.Floor(sy), 0, srcH - 1);
-            var y1 = Math.Min(srcH - 1, y0 + 1);
-            var fy = Math.Clamp(sy - y0, 0.0, 1.0);
-            var invFy = 1.0 - fy;
+            var sy = (dy + 0.5f) * scaleY - 0.5f;
+            var y0 = Math.Clamp((int)MathF.Floor(sy), 0, maxY);
+            var y1 = Math.Min(maxY, y0 + 1);
+            var fy = Math.Clamp(sy - y0, 0f, 1f);
+            var invFy = 1f - fy;
+            var row0 = y0 * srcW;
+            var row1 = y1 * srcW;
+            var dstRow = dy * targetSize;
 
             for (var dx = 0; dx < targetSize; dx++)
             {
-                var sx = (dx + 0.5) * srcW / targetSize - 0.5;
-                var x0 = Math.Clamp((int)Math.Floor(sx), 0, srcW - 1);
-                var x1 = Math.Min(srcW - 1, x0 + 1);
-                var fx = Math.Clamp(sx - x0, 0.0, 1.0);
-                var invFx = 1.0 - fx;
+                var x0 = x0Lut[dx];
+                var x1 = x1Lut[dx];
+                var fx = fxLut[dx];
+                var invFx = 1f - fx;
 
                 var w00 = invFx * invFy;
                 var w10 = fx * invFy;
                 var w01 = invFx * fy;
                 var w11 = fx * fy;
 
-                var i00 = (y0 * srcW + x0) * 4;
-                var i10 = (y0 * srcW + x1) * 4;
-                var i01 = (y1 * srcW + x0) * 4;
-                var i11 = (y1 * srcW + x1) * 4;
+                var i00 = (row0 + x0) * 4;
+                var i10 = (row0 + x1) * 4;
+                var i01 = (row1 + x0) * 4;
+                var i11 = (row1 + x1) * 4;
 
-                var b = (float)((bgra[i00] * w00 + bgra[i10] * w10 + bgra[i01] * w01 + bgra[i11] * w11) / 255.0);
-                var g = (float)((bgra[i00 + 1] * w00 + bgra[i10 + 1] * w10 + bgra[i01 + 1] * w01 + bgra[i11 + 1] * w11) / 255.0);
-                var r = (float)((bgra[i00 + 2] * w00 + bgra[i10 + 2] * w10 + bgra[i01 + 2] * w01 + bgra[i11 + 2] * w11) / 255.0);
+                var b = (bgra[i00] * w00 + bgra[i10] * w10 + bgra[i01] * w01 + bgra[i11] * w11) * inv255;
+                var g = (bgra[i00 + 1] * w00 + bgra[i10 + 1] * w10 + bgra[i01 + 1] * w01 + bgra[i11 + 1] * w11) * inv255;
+                var r = (bgra[i00 + 2] * w00 + bgra[i10 + 2] * w10 + bgra[i01 + 2] * w01 + bgra[i11 + 2] * w11) * inv255;
 
-                var nr = (r - Mean[0]) / Std[0];
-                var ng = (g - Mean[1]) / Std[1];
-                var nb = (b - Mean[2]) / Std[2];
+                var nr = (r - mean0) * invStd0;
+                var ng = (g - mean1) * invStd1;
+                var nb = (b - mean2) * invStd2;
 
-                var idx = dy * targetSize + dx;
+                var idx = dstRow + dx;
                 if (nhwc)
                 {
                     var off = idx * 3;
@@ -199,45 +225,54 @@ public static class ReconOnnxTensorHelper
         }
 
         var dst = new float[expectedLen];
-        for (var r = 0; r < size; r++)
-        {
-            var rowOut = r * size;
-            for (var c = 0; c < size; c++)
-            {
-                var cc = flip ? size - 1 - c : c;
-                int sr, sc;
-                switch (rot)
-                {
-                    case 1: // 90 CW
-                        sr = size - 1 - cc;
-                        sc = r;
-                        break;
-                    case 2: // 180 CW
-                        sr = size - 1 - r;
-                        sc = size - 1 - cc;
-                        break;
-                    case 3: // 270 CW
-                        sr = cc;
-                        sc = size - 1 - r;
-                        break;
-                    default: // 0 + flip
-                        sr = r;
-                        sc = cc;
-                        break;
-                }
+        var last = size - 1;
+        var mode = (rot << 1) | (flip ? 1 : 0);
 
-                var si = sr * size + sc;
-                var di = rowOut + c;
-                if (nhwc)
+        if (nhwc)
+        {
+            for (var r = 0; r < size; r++)
+            {
+                var rowOut = r * size;
+                for (var c = 0; c < size; c++)
                 {
+                    int si;
+                    switch (mode)
+                    {
+                        case 1: si = r * size + (last - c); break;                     // 0 + flip
+                        case 2: si = (last - c) * size + r; break;                     // 90 CW
+                        case 3: si = c * size + r; break;                              // 90 CW + flip
+                        case 4: si = (last - r) * size + (last - c); break;            // 180 CW
+                        case 5: si = (last - r) * size + c; break;                     // 180 CW + flip
+                        case 6: si = c * size + (last - r); break;                     // 270 CW
+                        default: si = (last - c) * size + (last - r); break;           // 270 CW + flip
+                    }
                     var sOff = si * 3;
-                    var dOff = di * 3;
+                    var dOff = (rowOut + c) * 3;
                     dst[dOff] = src[sOff];
                     dst[dOff + 1] = src[sOff + 1];
                     dst[dOff + 2] = src[sOff + 2];
                 }
-                else
+            }
+        }
+        else
+        {
+            for (var r = 0; r < size; r++)
+            {
+                var rowOut = r * size;
+                for (var c = 0; c < size; c++)
                 {
+                    int si;
+                    switch (mode)
+                    {
+                        case 1: si = r * size + (last - c); break;
+                        case 2: si = (last - c) * size + r; break;
+                        case 3: si = c * size + r; break;
+                        case 4: si = (last - r) * size + (last - c); break;
+                        case 5: si = (last - r) * size + c; break;
+                        case 6: si = c * size + (last - r); break;
+                        default: si = (last - c) * size + (last - r); break;
+                    }
+                    var di = rowOut + c;
                     dst[di] = src[si];
                     dst[planeSize + di] = src[planeSize + si];
                     dst[2 * planeSize + di] = src[2 * planeSize + si];

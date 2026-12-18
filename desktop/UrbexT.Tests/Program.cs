@@ -1622,11 +1622,11 @@ var tests = new List<(string Name, Action Run)>
         var posRes = SatelliteAnalyzer.AnalyzeTileMosaic([new ReconTilePatch(178788, 80108, w, h, canopyRuin)], 178788, 80108, 1, 18, opts);
         AssertTrue(posRes.Candidates.Count >= 1, $"Expected concrete truss ruin in cool-teal pine canopy to be detected, got {posRes.Candidates.Count}");
     }),
-    ("39. Continuous zone slider maps [0..100] monotonically to [5..360] and preserves area across zooms", () =>
+    ("39. Continuous zone slider maps [0..100] monotonically to [5..720], preserves area, and picks adaptive pyramid zooms", () =>
     {
         AssertEqual(SatelliteAnalyzer.SliderPosToGridSize(0), SatelliteAnalyzer.MinGridTilesSize, "Slider 0 -> min 5 tiles");
-        AssertEqual(SatelliteAnalyzer.SliderPosToGridSize(100), SatelliteAnalyzer.MaxGridTilesSize, "Slider 100 -> max 360 tiles");
-        AssertEqual(SatelliteAnalyzer.MaxGridTilesSize, 360, "MaxGridTilesSize is 360 (~30x30 km at Z18)");
+        AssertEqual(SatelliteAnalyzer.SliderPosToGridSize(100), SatelliteAnalyzer.MaxGridTilesSize, "Slider 100 -> max 720 tiles");
+        AssertEqual(SatelliteAnalyzer.MaxGridTilesSize, 720, "MaxGridTilesSize is 720 (~60x60 km at Z18)");
         var prev = 0;
         for (var p = 0; p <= 100; p++)
         {
@@ -1636,10 +1636,31 @@ var tests = new List<(string Name, Action Run)>
         }
         var defPos = SatelliteAnalyzer.GridSizeToSliderPos(15);
         AssertEqual(SatelliteAnalyzer.SliderPosToGridSize(defPos), 15, "Default 15 tiles roundtrips via slider");
-        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(360, 18), 360, "Z18 uses full 360 tiles");
-        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(360, 17), 180, "Z17 halves tile side to keep area");
-        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(360, 16), 90, "Z16 quarters tile side to keep area");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(720, 18), 720, "Z18 uses full 720 tiles");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(720, 17), 360, "Z17 halves tile side to keep area");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(720, 16), 180, "Z16 quarters tile side to keep area");
+        AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(720, 15), 90, "Z15 eighths tile side to keep area");
         AssertEqual(SatelliteAnalyzer.GetEffectiveGridTilesAtZoom(5, 16), 3, "Small zone clamps >= 3 tiles at Z16");
+        AssertEqual(SatelliteAnalyzer.ResolveAdaptiveOverviewZoom(15, true, 18), 18, "Auto mode uses direct Z18 on small zones");
+        AssertEqual(SatelliteAnalyzer.ResolveAdaptiveOverviewZoom(80, true, 18), 16, "Auto mode uses Z16 overview on medium zones");
+        AssertEqual(SatelliteAnalyzer.ResolveAdaptiveOverviewZoom(720, true, 18), 15, "Auto mode uses Z15 overview on mega zones");
+        AssertEqual(SatelliteAnalyzer.ResolveAdaptiveOverviewZoom(720, false, 16), 16, "Manual mode respects explicit zoom");
+        var sampleCand = new ReconCandidate
+        {
+            Id = "ov-1",
+            Lat = 55.75,
+            Lon = 37.62,
+            LatMin = 55.749,
+            LatMax = 55.751,
+            LonMin = 37.619,
+            LonMax = 37.621,
+            ConfidencePercent = 72,
+            EstimatedAreaM2 = 1200,
+        };
+        var drillWins = SatelliteAnalyzer.BuildZ18DrillDownWindows([sampleCand], [], 15, 8);
+        AssertTrue(drillWins.Count == 1, "BuildZ18DrillDownWindows emits bounded Z18 ROI window");
+        AssertTrue((drillWins[0].MaxTx - drillWins[0].MinTx + 1) is >= 3 and <= 4, "Drill-down window width is 3..4 Z18 tiles");
+        AssertTrue((drillWins[0].MaxTy - drillWins[0].MinTy + 1) is >= 3 and <= 4, "Drill-down window height is 3..4 Z18 tiles");
     }),
     ("40. BuildSubZoneChunks splits large grids edge-to-edge without overlaps and preserves ruin detection", () =>
     {

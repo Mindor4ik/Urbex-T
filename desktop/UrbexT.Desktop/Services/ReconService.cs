@@ -178,7 +178,7 @@ public static class ReconImageService
         double boxRelW = 0.68,
         double boxRelH = 0.68)
     {
-        if (mosaicW <= 0 || mosaicH <= 0 || cropW <= 0 || cropH <= 0 || mosaicBgra.Length < mosaicW * mosaicH * 4)
+        if (mosaicW <= 0 || mosaicH <= 0 || cropW <= 0 || cropH <= 0 || mosaicBgra.LongLength < (long)mosaicW * mosaicH * 4L)
             return new CandidateCropBundle(null, null, null, 0, 0, null);
 
         var safeX = Math.Clamp(cropX, 0, mosaicW - 1);
@@ -266,7 +266,7 @@ public static class ReconImageService
 
     public static BitmapSource? CreatePreviewBitmap(byte[] bgra, int width, int height)
     {
-        if (width <= 0 || height <= 0 || bgra.Length < width * height * 4) return null;
+        if (width <= 0 || height <= 0 || bgra.LongLength < (long)width * height * 4L) return null;
         var bmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
         bmp.Freeze();
         return bmp;
@@ -283,20 +283,36 @@ public static class ReconImageService
         int dstH)
     {
         var dst = new byte[dstW * dstH * 4];
+        var x0Lut = new int[dstW];
+        var x1Lut = new int[dstW];
+        var fxLut = new double[dstW];
+        var srcXMax = srcX0 + srcW - 1;
+        var srcYMax = srcY0 + srcH - 1;
+        for (var dx = 0; dx < dstW; dx++)
+        {
+            var sxFloat = srcX0 + (dx + 0.5) * srcW / dstW - 0.5;
+            var x0 = Math.Clamp((int)Math.Floor(sxFloat), srcX0, srcXMax);
+            x0Lut[dx] = x0;
+            x1Lut[dx] = Math.Min(srcXMax, x0 + 1);
+            fxLut[dx] = Math.Clamp(sxFloat - x0, 0.0, 1.0);
+        }
+
         void ProcessRow(int dy)
         {
             var syFloat = srcY0 + (dy + 0.5) * srcH / dstH - 0.5;
-            var y0 = Math.Clamp((int)Math.Floor(syFloat), srcY0, srcY0 + srcH - 1);
-            var y1 = Math.Min(srcY0 + srcH - 1, y0 + 1);
+            var y0 = Math.Clamp((int)Math.Floor(syFloat), srcY0, srcYMax);
+            var y1 = Math.Min(srcYMax, y0 + 1);
             var fy = Math.Clamp(syFloat - y0, 0.0, 1.0);
             var invFy = 1.0 - fy;
+            var row0 = y0 * srcStrideW;
+            var row1 = y1 * srcStrideW;
+            var dstRow = dy * dstW;
 
             for (var dx = 0; dx < dstW; dx++)
             {
-                var sxFloat = srcX0 + (dx + 0.5) * srcW / dstW - 0.5;
-                var x0 = Math.Clamp((int)Math.Floor(sxFloat), srcX0, srcX0 + srcW - 1);
-                var x1 = Math.Min(srcX0 + srcW - 1, x0 + 1);
-                var fx = Math.Clamp(sxFloat - x0, 0.0, 1.0);
+                var x0 = x0Lut[dx];
+                var x1 = x1Lut[dx];
+                var fx = fxLut[dx];
                 var invFx = 1.0 - fx;
 
                 var w00 = invFx * invFy;
@@ -304,11 +320,11 @@ public static class ReconImageService
                 var w01 = invFx * fy;
                 var w11 = fx * fy;
 
-                var i00 = (y0 * srcStrideW + x0) * 4;
-                var i10 = (y0 * srcStrideW + x1) * 4;
-                var i01 = (y1 * srcStrideW + x0) * 4;
-                var i11 = (y1 * srcStrideW + x1) * 4;
-                var di = (dy * dstW + dx) * 4;
+                var i00 = (row0 + x0) * 4;
+                var i10 = (row0 + x1) * 4;
+                var i01 = (row1 + x0) * 4;
+                var i11 = (row1 + x1) * 4;
+                var di = (dstRow + dx) * 4;
 
                 dst[di] = (byte)Math.Clamp(Math.Round(src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11), 0, 255);
                 dst[di + 1] = (byte)Math.Clamp(Math.Round(src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11), 0, 255);
@@ -343,22 +359,26 @@ public static class ReconImageService
         var range = maxL - minL;
         if (range < 24 || range > 215) return;
 
-        // Gentle 38% contrast blend so natural colors stay authentic while dark ruins lift cleanly
+        // Gentle 38% contrast blend via precomputed 256-entry LUT so dark ruins lift cleanly with minimal CPU cost
         var gain = Math.Clamp(225.0 / range, 1.05, 1.42);
         var center = (minL + maxL) * 0.5;
+        var lut = new byte[256];
+        for (var v = 0; v < 256; v++)
+        {
+            var stretched = center + (v - center) * gain;
+            var blended = v * 0.62 + stretched * 0.38;
+            lut[v] = (byte)Math.Clamp(Math.Round(blended), 0, 255);
+        }
+
         void ProcessRow(int y)
         {
             var rowOff = y * w * 4;
             for (var x = 0; x < w; x++)
             {
                 var bi = rowOff + x * 4;
-                for (var c = 0; c < 3; c++)
-                {
-                    var orig = bgra[bi + c];
-                    var stretched = center + (orig - center) * gain;
-                    var blended = orig * 0.62 + stretched * 0.38;
-                    bgra[bi + c] = (byte)Math.Clamp(Math.Round(blended), 0, 255);
-                }
+                bgra[bi] = lut[bgra[bi]];
+                bgra[bi + 1] = lut[bgra[bi + 1]];
+                bgra[bi + 2] = lut[bgra[bi + 2]];
                 bgra[bi + 3] = 255;
             }
         }

@@ -327,61 +327,79 @@ function normalizeArchive(rawList: RawArchiveCompat[]): ArchiveItem[] {
  */
 export function stripJsonComments(raw: string): string {
   const input = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-  let out = '';
+  const len = input.length;
+  let chunks: string[] | null = null;
+  let chunkStart = 0;
   let inString = false;
   let escaped = false;
   let i = 0;
 
-  while (i < input.length) {
-    const ch = input[i];
-    const next = i + 1 < input.length ? input[i + 1] : '';
+  while (i < len) {
+    const ch = input.charCodeAt(i);
 
     if (inString) {
-      out += ch;
       if (escaped) {
         escaped = false;
-      } else if (ch === '\\') {
+      } else if (ch === 92 /* \ */) {
         escaped = true;
-      } else if (ch === '"') {
+      } else if (ch === 34 /* " */) {
         inString = false;
       }
       i++;
       continue;
     }
 
-    if (ch === '"') {
+    if (ch === 34 /* " */) {
       inString = true;
-      out += ch;
       i++;
       continue;
     }
 
-    if (ch === '/' && next === '/') {
-      i += 2;
-      while (i < input.length && input[i] !== '\n' && input[i] !== '\r') {
-        i++;
-      }
-      continue;
-    }
-
-    if (ch === '/' && next === '*') {
-      i += 2;
-      while (i < input.length) {
-        if (input[i] === '*' && i + 1 < input.length && input[i + 1] === '/') {
-          i += 2;
-          break;
+    if (ch === 47 /* / */ && i + 1 < len) {
+      const next = input.charCodeAt(i + 1);
+      if (next === 47 /* / */) {
+        if (chunks === null) chunks = [];
+        if (i > chunkStart) chunks.push(input.slice(chunkStart, i));
+        i += 2;
+        while (i < len) {
+          const c = input.charCodeAt(i);
+          if (c === 10 /* \n */ || c === 13 /* \r */) break;
+          i++;
         }
-        if (input[i] === '\n') out += '\n';
-        i++;
+        chunkStart = i;
+        continue;
       }
-      continue;
+
+      if (next === 42 /* * */) {
+        if (chunks === null) chunks = [];
+        if (i > chunkStart) chunks.push(input.slice(chunkStart, i));
+        i += 2;
+        let newlines = 0;
+        while (i < len) {
+          const c = input.charCodeAt(i);
+          if (c === 42 /* * */ && i + 1 < len && input.charCodeAt(i + 1) === 47 /* / */) {
+            i += 2;
+            break;
+          }
+          if (c === 10 /* \n */) newlines++;
+          i++;
+        }
+        if (newlines > 0) chunks.push('\n'.repeat(newlines));
+        chunkStart = i;
+        continue;
+      }
     }
 
-    out += ch;
     i++;
   }
 
-  return out;
+  if (chunks === null) {
+    return input;
+  }
+  if (chunkStart < len) {
+    chunks.push(input.slice(chunkStart));
+  }
+  return chunks.join('');
 }
 
 export function parseAndVerifyUrbexDb(raw: string): ParseUrbexDbResult {

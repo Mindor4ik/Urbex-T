@@ -92,24 +92,35 @@ public static class GeoMath
         return string.Create(CultureInfo.InvariantCulture, $"{zone}{band} {easting:000000}E {northing:0000000}N");
     }
 
-    // Web Mercator slippy tile projection (for crisp tile-aligned rendering at any zoom 3..18)
+    // Web Mercator slippy tile projection (fast bit-shift for integer zoom levels 0..30)
+    public static double ScaleForZoom(double zoom)
+    {
+        var zi = (int)zoom;
+        if (zoom == zi)
+        {
+            if ((uint)zi <= 30) return 1 << zi;
+            if (zi < 0 && zi >= -30) return 1.0 / (1 << -zi);
+        }
+        return Math.Pow(2.0, zoom);
+    }
+
     public static double LonToTileX(double lon, double zoom) =>
-        (lon + 180.0) / 360.0 * Math.Pow(2.0, zoom);
+        (lon + 180.0) / 360.0 * ScaleForZoom(zoom);
 
     public static double LatToTileY(double lat, double zoom)
     {
         var clamped = Math.Clamp(lat, -85.05112878, 85.05112878);
         var rad = clamped * Math.PI / 180.0;
-        return (1.0 - Math.Log(Math.Tan(rad) + 1.0 / Math.Cos(rad)) / Math.PI) / 2.0 * Math.Pow(2.0, zoom);
+        return (1.0 - Math.Log(Math.Tan(rad) + 1.0 / Math.Cos(rad)) / Math.PI) / 2.0 * ScaleForZoom(zoom);
     }
 
     public static double TileXToLon(double x, double zoom) =>
-        x / Math.Pow(2.0, zoom) * 360.0 - 180.0;
+        x / ScaleForZoom(zoom) * 360.0 - 180.0;
 
     public static double TileYToLat(double y, double zoom)
     {
-        var n = Math.PI - 2.0 * Math.PI * y / Math.Pow(2.0, zoom);
-        return 180.0 / Math.PI * Math.Atan(0.5 * (Math.Exp(n) - Math.Exp(-n)));
+        var n = Math.PI - 2.0 * Math.PI * y / ScaleForZoom(zoom);
+        return 180.0 / Math.PI * Math.Atan(Math.Sinh(n));
     }
 
     public static (double x, double y) LatLonToScreen(
@@ -160,7 +171,9 @@ public static class GeoMath
     public static double ComputePolygonAreaM2(IReadOnlyList<GeoPoint>? points)
     {
         if (points is null || points.Count < 3) return 0;
-        var avgLat = points.Average(p => p.Lat);
+        var latSum = 0.0;
+        for (var i = 0; i < points.Count; i++) latSum += points[i].Lat;
+        var avgLat = latSum / points.Count;
         const double metersPerDegLat = 111_320.0;
         var metersPerDegLon = 111_320.0 * Math.Max(0.1, Math.Cos(avgLat * Math.PI / 180.0));
         var oLat = points[0].Lat;
