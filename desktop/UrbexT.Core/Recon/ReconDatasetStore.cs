@@ -154,7 +154,8 @@ public sealed class ReconDatasetStore
     public int RecordUnreviewedBatch(
         IEnumerable<(ReconCandidate Candidate, byte[]? RawCropPngBytes)> items,
         ReconScanOptions options,
-        double snowCoverageFrac = 0.0)
+        double snowCoverageFrac = 0.0,
+        bool skipCoordDedup = false)
     {
         Directory.CreateDirectory(_unreviewedDir);
 
@@ -162,13 +163,16 @@ public sealed class ReconDatasetStore
         if (existingUnreviewed.Count >= MaxUnreviewedQueueCount) return 0;
 
         var knownCoords = new List<(double Lat, double Lon)>(existingUnreviewed.Count + 64);
-        foreach (var s in existingUnreviewed)
+        if (!skipCoordDedup)
         {
-            if (HasRealCoords(s.Lat, s.Lon)) knownCoords.Add((s.Lat, s.Lon));
-        }
-        foreach (var s in LoadAllSamples())
-        {
-            if (HasRealCoords(s.Lat, s.Lon)) knownCoords.Add((s.Lat, s.Lon));
+            foreach (var s in existingUnreviewed)
+            {
+                if (HasRealCoords(s.Lat, s.Lon)) knownCoords.Add((s.Lat, s.Lon));
+            }
+            foreach (var s in LoadAllSamples())
+            {
+                if (HasRealCoords(s.Lat, s.Lon)) knownCoords.Add((s.Lat, s.Lon));
+            }
         }
 
         var added = 0;
@@ -178,7 +182,7 @@ public sealed class ReconDatasetStore
             if (added >= remainingCap) break;
             if (rawPng is not { Length: > 32 }) continue;
 
-            if (HasRealCoords(candidate.Lat, candidate.Lon) && IsDuplicateCoord(knownCoords, candidate.Lat, candidate.Lon))
+            if (!skipCoordDedup && HasRealCoords(candidate.Lat, candidate.Lon) && IsDuplicateCoord(knownCoords, candidate.Lat, candidate.Lon))
                 continue;
 
             var stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
@@ -430,8 +434,8 @@ public sealed class ReconDatasetStore
 
     private static bool IsDuplicateCoord(List<(double Lat, double Lon)> existing, double lat, double lon)
     {
-        const double latEps = 0.00027; // ~30 m
-        const double lonEps = 0.00042; // ~30 m at mid-latitudes
+        const double latEps = 0.00014; // ~15 m (keeps adjacent ~25m buildings distinct while deduplicating repeat scans)
+        const double lonEps = 0.00022; // ~14-16 m at mid-latitudes
         foreach (var (eLat, eLon) in existing)
         {
             if (Math.Abs(eLat - lat) <= latEps && Math.Abs(eLon - lon) <= lonEps)

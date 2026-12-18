@@ -20,11 +20,22 @@ public partial class ModelBuilderControl : UserControl
     private readonly ReconDatasetStore _dataset = new();
     private readonly ReconModelBuilderGate _gate = new();
 
+    public sealed record PickerAiReviewItem(
+        BitmapSource? PreviewBitmap,
+        byte[]? RawPngBytes,
+        ReconCandidate Candidate,
+        ReconScanOptions ScanOptions,
+        double? AiProb01,
+        string MetaLine);
+
     private List<ReconDatasetSample> _queue = [];
     private ReconDatasetSample? _currentSample;
+    private PickerAiReviewItem? _pendingPickerReview;
     private (string SampleId, bool WasPositive)? _lastReview;
     private bool _suppressPrefEvents;
     private int _uiScalePercent = 100;
+
+    public bool IsPickerAiReviewMode => PickerAiReviewCheck?.IsChecked == true;
 
     public int UiScalePercent
     {
@@ -44,7 +55,10 @@ public partial class ModelBuilderControl : UserControl
     public event Action? PopOutRequested;
     public event Action<double, double, int>? ShowOnMapRequested;
     public event Action? CropPickerRequested;
+    public event Action<bool>? PickerAiReviewModeChanged;
+    public event Action<string, bool>? PickerSampleSaved;
     public event Action<bool, bool>? ScanPreferencesChanged;
+    public event Action<int, int>? BlendWeightsChanged;
     public event Action<ModelBuilderReadiness>? ReadinessUpdated;
     public event Action<int>? UnreviewedCountChanged;
 
@@ -66,6 +80,29 @@ public partial class ModelBuilderControl : UserControl
         {
             _suppressPrefEvents = false;
         }
+    }
+
+    public void SyncBlendWeights(int broadWeightPercent, int denseWeightPercent)
+    {
+        _suppressPrefEvents = true;
+        try
+        {
+            var broad = Math.Clamp(broadWeightPercent, 10, 95);
+            var dense = Math.Clamp(denseWeightPercent, 20, 98);
+            BroadAiWeightSlider.Value = broad;
+            DenseAiWeightSlider.Value = dense;
+            UpdateBlendWeightLabels(broad, dense);
+        }
+        finally
+        {
+            _suppressPrefEvents = false;
+        }
+    }
+
+    private void UpdateBlendWeightLabels(int broadPercent, int densePercent)
+    {
+        BroadAiWeightText.Text = $"ИИ {broadPercent}% / CV {100 - broadPercent}%";
+        DenseAiWeightText.Text = $"ИИ {densePercent}% / CV {100 - densePercent}%";
     }
 
     public void RefreshStatus(bool probePythonIfNeeded = false)
@@ -169,7 +206,126 @@ public partial class ModelBuilderControl : UserControl
         ScanPreferencesChanged?.Invoke(RelaxedCvCheck.IsChecked == true, DisableAiCheck.IsChecked == true);
     }
 
+    private void OnBlendWeightSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressPrefEvents || BroadAiWeightSlider is null || DenseAiWeightSlider is null
+            || BroadAiWeightText is null || DenseAiWeightText is null)
+            return;
+        var broad = Math.Clamp((int)Math.Round(BroadAiWeightSlider.Value), 10, 95);
+        var dense = Math.Clamp((int)Math.Round(DenseAiWeightSlider.Value), 20, 98);
+        UpdateBlendWeightLabels(broad, dense);
+        BlendWeightsChanged?.Invoke(broad, dense);
+    }
+
+    private void OnResetBlendWeightsClick(object sender, RoutedEventArgs e)
+    {
+        SyncBlendWeights(58, 82);
+        BlendWeightsChanged?.Invoke(58, 82);
+        ShowStatus("Веса ИИ сброшены: 58% (Высокая) и 82% (Максимальная).", GreenBrush);
+    }
+
     private void OnCropPickerClick(object sender, RoutedEventArgs e) => CropPickerRequested?.Invoke();
+
+    private void OnPickerAiReviewModeToggled(object sender, RoutedEventArgs e)
+    {
+        var active = IsPickerAiReviewMode;
+        if (!active && PickerReviewCard.Visibility == Visibility.Visible)
+        {
+            _pendingPickerReview = null;
+            PickerReviewCard.Visibility = Visibility.Collapsed;
+        }
+        PickerAiReviewModeChanged?.Invoke(active);
+    }
+
+    public void ShowPickerAiReview(PickerAiReviewItem item)
+    {
+        _pendingPickerReview = item;
+        PickerReviewImage.Source = item.PreviewBitmap;
+        PickerReviewMetaText.Text = item.MetaLine;
+
+        if (item.AiProb01 is double prob)
+        {
+            var pct = SatelliteAnalyzer.Score01ToPercent(prob, 0, 100);
+            var isPos = prob >= 0.5;
+            PickerReviewVerdictText.Text = isPos
+                ? $"ИИ: Заброшка ({pct}%)"
+                : $"ИИ: Фон / не заброшка ({pct}%)";
+            PickerReviewVerdictText.Foreground = isPos ? GreenBrush : AmberBrush;
+            PickerReviewVerdictBorder.Background = new SolidColorBrush(isPos
+                ? Color.FromRgb(0x10, 0x1A, 0x15)
+                : Color.FromRgb(0x1D, 0x18, 0x10));
+            PickerReviewVerdictBorder.BorderBrush = new SolidColorBrush(isPos
+                ? Color.FromRgb(0x2C, 0x44, 0x38)
+                : Color.FromRgb(0x4D, 0x3B, 0x20));
+            PickerReviewDetailText.Text = isPos
+                ? "Нажмите «Угадал», чтобы сохранить в «+» Заброшка, или «Ошибся» — в «−» Фон."
+                : "Нажмите «Угадал», чтобы сохранить в «−» Фон, или «Ошибся» — в «+» Заброшка.";
+            PickerAiVerdictButtons.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            PickerReviewVerdictText.Text = "Модель ONNX не установлена";
+            PickerReviewVerdictText.Foreground = AmberBrush;
+            PickerReviewVerdictBorder.Background = new SolidColorBrush(Color.FromRgb(0x1D, 0x18, 0x10));
+            PickerReviewVerdictBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(0x4D, 0x3B, 0x20));
+            PickerReviewDetailText.Text = "ИИ не смог оценить снимок. Выберите класс вручную кнопками ниже.";
+            PickerAiVerdictButtons.Visibility = Visibility.Collapsed;
+        }
+
+        PickerReviewCard.Visibility = Visibility.Visible;
+        ShowStatus("Снимок готов — оцените ответ ИИ в карточке выше.", MutedBrush);
+    }
+
+    private void SavePendingPickerReview(bool isPositive, string statusMessage)
+    {
+        if (_pendingPickerReview is null) return;
+        var item = _pendingPickerReview;
+        _pendingPickerReview = null;
+        PickerReviewCard.Visibility = Visibility.Collapsed;
+        PickerReviewImage.Source = null;
+
+        item.Candidate.ConfidencePercent = isPositive ? 100 : 0;
+        item.Candidate.RawHeuristicScore = isPositive ? 1.0 : 0.0;
+        _dataset.RecordFeedback(item.Candidate, isPositive, item.ScanOptions, 0.0, item.RawPngBytes);
+
+        ShowStatus(statusMessage, isPositive ? GreenBrush : AmberBrush);
+        RefreshStatus();
+        PickerSampleSaved?.Invoke(statusMessage, isPositive);
+    }
+
+    private void OnPickerAiCorrectClick(object sender, RoutedEventArgs e)
+    {
+        if (_pendingPickerReview?.AiProb01 is not double prob) return;
+        var predictedPositive = prob >= 0.5;
+        var msg = predictedPositive
+            ? $"Верно ({Math.Round(prob * 100)}%) — сохранено в «+» Заброшка."
+            : $"Верно ({Math.Round(prob * 100)}%) — сохранено в «−» Фон.";
+        SavePendingPickerReview(predictedPositive, msg);
+    }
+
+    private void OnPickerAiWrongClick(object sender, RoutedEventArgs e)
+    {
+        if (_pendingPickerReview?.AiProb01 is not double prob) return;
+        var actualPositive = prob < 0.5;
+        var msg = actualPositive
+            ? $"Ошибка ИИ ({Math.Round(prob * 100)}%) — исправлено в «+» Заброшка."
+            : $"Ошибка ИИ ({Math.Round(prob * 100)}%) — исправлено в «−» Фон.";
+        SavePendingPickerReview(actualPositive, msg);
+    }
+
+    private void OnPickerSavePositiveClick(object sender, RoutedEventArgs e)
+        => SavePendingPickerReview(true, "Пипетка: сохранено в «+» Заброшка.");
+
+    private void OnPickerSaveNegativeClick(object sender, RoutedEventArgs e)
+        => SavePendingPickerReview(false, "Пипетка: сохранено в «−» Фон.");
+
+    private void OnDismissPickerReviewClick(object sender, RoutedEventArgs e)
+    {
+        _pendingPickerReview = null;
+        PickerReviewCard.Visibility = Visibility.Collapsed;
+        PickerReviewImage.Source = null;
+        ShowStatus("Проверка пропущена.", MutedBrush);
+    }
 
     private void OnPopOutClick(object sender, RoutedEventArgs e) => PopOutRequested?.Invoke();
 

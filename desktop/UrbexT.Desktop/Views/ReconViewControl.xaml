@@ -443,6 +443,30 @@
                                         </Grid>
                                     </StackPanel>
 
+                                    <StackPanel Margin="0,0,0,9">
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Режим обнаружения" FontSize="11" Foreground="#98A49E" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="DetectionModeHintText" Grid.Column="1" Text="Оптимальная · CV" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="#6DB386"/>
+                                        </Grid>
+                                        <Slider x:Name="DetectionModeSlider" Style="{StaticResource TacticalSlider}" Minimum="0" Maximum="2" Value="0"
+                                                TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,3"
+                                                ValueChanged="OnDetectionModeSliderChanged"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Опт. (CV)" FontSize="9.5" Foreground="#6B7771" HorizontalAlignment="Left"/>
+                                            <TextBlock Grid.Column="1" Text="Выс. (Ш.CV+ИИ)" FontSize="9.5" Foreground="#6B7771" HorizontalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="Макс. (ИИ)" FontSize="9.5" Foreground="#6B7771" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                    </StackPanel>
+
                                     <Grid Margin="0,0,0,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>

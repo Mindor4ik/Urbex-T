@@ -26,12 +26,102 @@
                 <Button Grid.Column="3" Content="В окно" Style="{StaticResource TacticalButton}" Padding="10,5" FontSize="11" Click="OnPopOutClick" ToolTip="Вынести панель обучения в отдельное окно"/>
             </Grid>
 
+            <!-- Crop picker AI live review mode -->
+            <CheckBox x:Name="PickerAiReviewCheck"
+                      Content="Пипетка: проверка ИИ сразу в этой панели"
+                      Foreground="#E6EBE8" FontSize="11" Margin="0,0,0,8"
+                      Checked="OnPickerAiReviewModeToggled" Unchecked="OnPickerAiReviewModeToggled"
+                      ToolTip="При выборе объекта пипеткой снимок сразу прогоняется через ИИ и отображается ниже для оценки «Угадал / Ошибся»"/>
+
+            <Border x:Name="PickerReviewCard" Visibility="Collapsed"
+                    Background="#131816" BorderBrush="#394943" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,10">
+                <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <TextBlock Text="Проверка ИИ (пипетка)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                        <Button Content="×" Style="{StaticResource GhostButton}" Padding="7,1" FontSize="12" HorizontalAlignment="Right"
+                                ToolTip="Закрыть проверку" Click="OnDismissPickerReviewClick"/>
+                    </Grid>
+
+                    <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,0,0,6">
+                        <Image x:Name="PickerReviewImage" MaxHeight="200" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+
+                    <TextBlock x:Name="PickerReviewMetaText" Text="" FontSize="10.5" Foreground="#98A49E" TextTrimming="CharacterEllipsis" Margin="0,0,0,6"/>
+
+                    <Border x:Name="PickerReviewVerdictBorder" Background="#101A15" BorderBrush="#2C4438" BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock x:Name="PickerReviewVerdictText" Text="ИИ: —" FontSize="12" FontWeight="SemiBold" Foreground="#6DB386"/>
+                            <TextBlock x:Name="PickerReviewDetailText" Text="" FontSize="10.5" Foreground="#98A49E" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid x:Name="PickerAiVerdictButtons" Margin="0,0,0,5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="✓ Угадал" Style="{StaticResource PrimaryButton}" Padding="8,6" FontSize="11.5"
+                                ToolTip="Сохранить объект в тот класс, который предсказал ИИ" Click="OnPickerAiCorrectClick"/>
+                        <Button Grid.Column="2" Content="× Ошибся" Style="{StaticResource DangerButton}" Padding="8,6" FontSize="11.5"
+                                ToolTip="Сохранить объект в противоположный класс" Click="OnPickerAiWrongClick"/>
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="5"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="5"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="+ Заброшка" Style="{StaticResource TacticalButton}" Padding="6,5" FontSize="10.5" Click="OnPickerSavePositiveClick"/>
+                        <Button Grid.Column="2" Content="− Фон" Style="{StaticResource TacticalButton}" Padding="6,5" FontSize="10.5" Click="OnPickerSaveNegativeClick"/>
+                        <Button Grid.Column="4" Content="Пропустить" Style="{StaticResource GhostButton}" Padding="8,5" FontSize="10.5" Click="OnDismissPickerReviewClick"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Scan preferences synced with main scanner -->
             <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,10">
                 <StackPanel>
                     <TextBlock Text="Параметры сканирования" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" Margin="0,0,0,6"/>
                     <CheckBox x:Name="RelaxedCvCheck" Content="Широкое КЗ (сниженный порог для сбора кандидатов)" Foreground="#E6EBE8" FontSize="11.5" Margin="0,0,0,5" Checked="OnScanPrefChanged" Unchecked="OnScanPrefChanged"/>
                     <CheckBox x:Name="DisableAiCheck" Content="Отключить ИИ при сканировании (чистое КЗ)" Foreground="#E6EBE8" FontSize="11.5" Checked="OnScanPrefChanged" Unchecked="OnScanPrefChanged"/>
+
+                    <Border Height="1" Background="#252E2A" Margin="0,9,0,8"/>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Вес ИИ в итоговой оценке" FontSize="11" FontWeight="SemiBold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Сброс" Style="{StaticResource GhostButton}" Padding="7,2" FontSize="10" ToolTip="Вернуть 58% и 82%" Click="OnResetBlendWeightsClick"/>
+                    </Grid>
+
+                    <Grid Margin="0,2,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Высокая (Ш.CV + ИИ)" FontSize="10.5" Foreground="#98A49E"/>
+                        <TextBlock x:Name="BroadAiWeightText" Grid.Column="1" Text="ИИ 58% / CV 42%" FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386"/>
+                    </Grid>
+                    <Slider x:Name="BroadAiWeightSlider" Style="{StaticResource TacticalSlider}" Minimum="10" Maximum="95" Value="58"
+                            TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,6"
+                            ValueChanged="OnBlendWeightSliderChanged"/>
+
+                    <Grid Margin="0,0,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Максимальная (прямой ИИ)" FontSize="10.5" Foreground="#98A49E"/>
+                        <TextBlock x:Name="DenseAiWeightText" Grid.Column="1" Text="ИИ 82% / CV 18%" FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386"/>
+                    </Grid>
+                    <Slider x:Name="DenseAiWeightSlider" Style="{StaticResource TacticalSlider}" Minimum="20" Maximum="98" Value="82"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            ValueChanged="OnBlendWeightSliderChanged"/>
                 </StackPanel>
             </Border>
 

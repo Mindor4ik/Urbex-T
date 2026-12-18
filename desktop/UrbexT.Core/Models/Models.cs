@@ -496,6 +496,15 @@ public sealed class AppSettings
     [JsonPropertyName("reconRelaxedCvMode")]
     public bool ReconRelaxedCvMode { get; set; }
 
+    [JsonPropertyName("reconDetectionMode")]
+    public string ReconDetectionMode { get; set; } = "cv"; // cv | broad_cv_ai | ai_dense
+
+    [JsonPropertyName("reconBroadAiBlendWeightPercent")]
+    public int ReconBroadAiBlendWeightPercent { get; set; } = 58;
+
+    [JsonPropertyName("reconDenseAiBlendWeightPercent")]
+    public int ReconDenseAiBlendWeightPercent { get; set; } = 82;
+
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
 }

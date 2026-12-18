@@ -19,7 +19,7 @@ public sealed record ReconModelAvailability(
 /// </summary>
 public static class ReconModelPaths
 {
-    public const string DefaultModelFileName = "recon_classifier.onnx";
+    public const string DefaultModelFileName = "recon-model.onnx";
 
     private static readonly object StateLock = new();
     private static bool _runtimeAttempted;

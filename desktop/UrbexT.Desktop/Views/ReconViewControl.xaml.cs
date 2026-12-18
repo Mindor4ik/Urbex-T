@@ -365,9 +365,11 @@ public partial class ReconViewControl : UserControl
         _ = Task.Run(() =>
         {
             ReconDatasetSummary? summary = null;
+            var unreviewedCount = 0;
             try
             {
                 summary = _dataset.GetSummary();
+                unreviewedCount = _dataset.GetUnreviewedCount();
             }
             catch
             {
@@ -379,7 +381,9 @@ public partial class ReconViewControl : UserControl
 
             _ = Dispatcher.BeginInvoke(() =>
             {
+                _lastKnownUnreviewedCount = unreviewedCount;
                 ApplyDatasetAndOnnxStatusUi(summary, onnx);
+                UpdateBuilderTabBadge(null);
                 ResetStagesPreviewIfIdle();
             });
         });
@@ -398,29 +402,32 @@ public partial class ReconViewControl : UserControl
             }
             if (OnnxStatusText is not null)
             {
-                var disabled = _settings.ReconDisableAiInScan;
-                if (disabled)
+                var mode = GetNormalizedDetectionMode();
+                if (mode == "cv")
                 {
-                    OnnxStatusText.Text = "ИИ: ВЫКЛ (КЗ)";
+                    OnnxStatusText.Text = "Опт: CV";
                     OnnxStatusText.Foreground = AmberTextBrush;
                     if (OnnxToggleBtn is not null)
-                        OnnxToggleBtn.ToolTip = "Нейросеть Stage 2 (ONNX) выключена — сканирование идёт только компьютерным зрением. Нажмите, чтобы включить.";
+                        OnnxToggleBtn.ToolTip = "Режим «Оптимальная»: только компьютерное зрение (CV). Нажмите, чтобы переключить режим.";
                 }
                 else if (onnx.Loaded)
                 {
-                    OnnxStatusText.Text = $"ИИ: ВКЛ ({onnx.ProviderLabel})";
+                    OnnxStatusText.Text = mode == "ai_dense"
+                        ? $"Макс: ИИ ({onnx.ProviderLabel})"
+                        : $"Выс: Ш.CV+ИИ ({onnx.ProviderLabel})";
                     OnnxStatusText.Foreground = GreenTextBrush;
                     if (OnnxToggleBtn is not null)
-                        OnnxToggleBtn.ToolTip = $"Модель активна: {onnx.ModelPath}\nНажмите, чтобы выключить ИИ и сканировать чистым КЗ.";
+                        OnnxToggleBtn.ToolTip = $"Модель активна: {onnx.ModelPath}\nНажмите, чтобы переключить режим обнаружения (Опт / Выс / Макс).";
                 }
                 else
                 {
-                    OnnxStatusText.Text = "ИИ: Stage 1 CV";
-                    OnnxStatusText.Foreground = MutedTextBrush;
+                    OnnxStatusText.Text = mode == "ai_dense" ? "Макс: нет ONNX" : "Выс: Ш.CV (нет ONNX)";
+                    OnnxStatusText.Foreground = AmberTextBrush;
                     if (OnnxToggleBtn is not null)
-                        OnnxToggleBtn.ToolTip = $"Модель Stage 2 не установлена ({ReconModelPaths.DefaultUserModelsDir}).\nНажмите, чтобы заранее отключить ИИ.";
+                        OnnxToggleBtn.ToolTip = $"Модель Stage 2 не установлена ({ReconModelPaths.DefaultUserModelsDir}).\nДо установки ONNX работает широкое CV. Нажмите, чтобы переключить режим.";
                 }
             }
+            UpdateDetectionModeUi();
         }
         catch
         {
@@ -428,12 +435,101 @@ public partial class ReconViewControl : UserControl
         }
     }
 
+    private string GetNormalizedDetectionMode()
+    {
+        var raw = (_settings.ReconDetectionMode ?? string.Empty).Trim().ToLowerInvariant();
+        if (raw is "cv" or "broad_cv_ai" or "ai_dense")
+            return raw;
+        return (!_settings.ReconDisableAiInScan && _settings.ReconRelaxedCvMode) ? "broad_cv_ai" : "cv";
+    }
+
+    private double GetModelBlendWeight(string mode)
+    {
+        var pct = mode == "ai_dense"
+            ? Math.Clamp(_settings.ReconDenseAiBlendWeightPercent <= 0 ? 82 : _settings.ReconDenseAiBlendWeightPercent, 20, 98)
+            : Math.Clamp(_settings.ReconBroadAiBlendWeightPercent <= 0 ? 58 : _settings.ReconBroadAiBlendWeightPercent, 10, 95);
+        return pct / 100.0;
+    }
+
+    private void ApplyDetectionMode(string mode, bool persist = true)
+    {
+        var norm = mode is "broad_cv_ai" or "ai_dense" ? mode : "cv";
+        _settings.ReconDetectionMode = norm;
+        _settings.ReconDisableAiInScan = norm == "cv";
+        _settings.ReconRelaxedCvMode = norm != "cv";
+        _options.DetectionMode = norm;
+        _options.RelaxedCvMode = norm != "cv";
+        _options.ModelBlendWeight = GetModelBlendWeight(norm);
+
+        UpdateDetectionModeUi();
+        if (persist)
+        {
+            SettingsChanged?.Invoke();
+            RefreshDatasetAndModelStatus();
+            _modelBuilder?.SyncScanPreferences(_settings.ReconRelaxedCvMode, _settings.ReconDisableAiInScan);
+            _modelBuilder?.SyncBlendWeights(_settings.ReconBroadAiBlendWeightPercent, _settings.ReconDenseAiBlendWeightPercent);
+        }
+    }
+
+    private void UpdateDetectionModeUi()
+    {
+        var mode = GetNormalizedDetectionMode();
+        var sliderVal = mode switch
+        {
+            "broad_cv_ai" => 1,
+            "ai_dense" => 2,
+            _ => 0,
+        };
+        if (DetectionModeSlider is not null && Math.Abs(DetectionModeSlider.Value - sliderVal) > 0.1)
+        {
+            var prevInit = _isInitializing;
+            _isInitializing = true;
+            DetectionModeSlider.Value = sliderVal;
+            _isInitializing = prevInit;
+        }
+        if (DetectionModeHintText is not null)
+        {
+            var hasModel = _cachedOnnxLoaded || SafeProbeOnnxInfo().Loaded;
+            switch (mode)
+            {
+                case "broad_cv_ai":
+                    DetectionModeHintText.Text = hasModel ? "Высокая · Ш.CV + ИИ" : "Высокая · Ш.CV (нет ONNX)";
+                    DetectionModeHintText.Foreground = hasModel ? GreenTextBrush : AmberTextBrush;
+                    break;
+                case "ai_dense":
+                    DetectionModeHintText.Text = hasModel ? "Макс. · прямой ИИ" : "Макс. · Ш.CV (нет ONNX)";
+                    DetectionModeHintText.Foreground = hasModel ? GreenTextBrush : AmberTextBrush;
+                    break;
+                default:
+                    DetectionModeHintText.Text = "Оптимальная · CV";
+                    DetectionModeHintText.Foreground = GreenTextBrush;
+                    break;
+            }
+        }
+    }
+
+    private void OnDetectionModeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing) return;
+        var mode = (int)Math.Round(e.NewValue) switch
+        {
+            1 => "broad_cv_ai",
+            2 => "ai_dense",
+            _ => "cv",
+        };
+        ApplyDetectionMode(mode, persist: true);
+        ResetStagesPreviewIfIdle();
+    }
+
     private void OnToggleAiInScanClick(object sender, RoutedEventArgs e)
     {
-        _settings.ReconDisableAiInScan = !_settings.ReconDisableAiInScan;
-        SettingsChanged?.Invoke();
-        RefreshDatasetAndModelStatus();
-        _modelBuilder?.SyncScanPreferences(_settings.ReconRelaxedCvMode, _settings.ReconDisableAiInScan);
+        var next = GetNormalizedDetectionMode() switch
+        {
+            "cv" => "broad_cv_ai",
+            "broad_cv_ai" => "ai_dense",
+            _ => "cv",
+        };
+        ApplyDetectionMode(next, persist: true);
     }
 
     private void OnToggleCropPickerClick(object sender, RoutedEventArgs e)
@@ -451,10 +547,17 @@ public partial class ReconViewControl : UserControl
         ReconCanvas.IsCropPickerMode = active;
         if (CropPickerHintPill is not null)
             CropPickerHintPill.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (CropPickerHintText is not null && active)
+            CropPickerHintText.Text = GetCropPickerHintText();
         if (CropPickerBtn is not null)
             CropPickerBtn.Style = (Style)FindResource(active ? "FilterPillActiveButton" : "FilterPillButton");
         if (active) ReconCanvas.Focus();
     }
+
+    private string GetCropPickerHintText()
+        => _modelBuilder?.IsPickerAiReviewMode == true
+            ? "Пипетка (проверка ИИ): клик или рамка по объекту · ПКМ / Esc — выход"
+            : "Пипетка: клик по зданию или выделите рамку · ПКМ / Esc — отмена";
 
     private async Task CaptureCropFromRegionAsync(double latMin, double latMax, double lonMin, double lonMax)
     {
@@ -553,6 +656,76 @@ public partial class ReconViewControl : UserControl
             var hM = GeoMath.HaversineDistanceM(latMin, cLon, latMax, cLon);
             var metaLine = $"Z{capZoom} · ~{Math.Round(wM):0}×{Math.Round(hM):0} м · {cLat:0.00000}, {cLon:0.00000}";
 
+            var optsCopy = new ReconScanOptions
+            {
+                Profile = ProfileCombo.SelectedValue as string ?? _options.Profile,
+                SatelliteSource = TileSourceCombo.SelectedValue as string ?? _options.SatelliteSource,
+                ScanZoom = capZoom,
+                GridTilesSize = _options.GridTilesSize,
+                MinConfidence = (int)Math.Round(ThresholdSlider.Value),
+                RelaxedCvMode = _settings.ReconRelaxedCvMode,
+                DetectionMode = GetNormalizedDetectionMode(),
+                ModelBlendWeight = GetModelBlendWeight(GetNormalizedDetectionMode()),
+            };
+
+            if (_modelBuilder?.IsPickerAiReviewMode == true)
+            {
+                if (CropPickerHintText is not null)
+                    CropPickerHintText.Text = "Оценка снимка нейросетью (ONNX)...";
+
+                double? aiProb = null;
+                if (bundle.RawCropBgra is { Length: > 0 } rawBgra && bundle.RawWidth > 0 && bundle.RawHeight > 0)
+                {
+                    aiProb = await Task.Run(() =>
+                    {
+                        if (!SafeIsOnnxLoaded()) return (double?)null;
+                        var probs = SafeScoreCandidateCropsBatch([(rawBgra, bundle.RawWidth, bundle.RawHeight)]);
+                        return probs.Length > 0 ? probs[0] : null;
+                    }).ConfigureAwait(true);
+                }
+
+                var reviewCand = new ReconCandidate
+                {
+                    Id = $"pick_{Guid.NewGuid():N}",
+                    Title = $"Пипетка {cLat:0.0000}, {cLon:0.0000}",
+                    Category = "ruins",
+                    ConfidencePercent = aiProb.HasValue ? SatelliteAnalyzer.Score01ToPercent(aiProb.Value, 0, 100) : 50,
+                    RawHeuristicScore = 0.5,
+                    MlModelScore = aiProb.HasValue ? Math.Round(aiProb.Value, 4) : null,
+                    Lat = cLat,
+                    Lon = cLon,
+                    LatMin = latMin,
+                    LatMax = latMax,
+                    LonMin = lonMin,
+                    LonMax = lonMax,
+                    EstimatedWidthM = Math.Round(wM, 1),
+                    EstimatedLengthM = Math.Round(hM, 1),
+                    EstimatedAreaM2 = Math.Round(wM * hM, 1),
+                    Reasons = aiProb.HasValue
+                        ? [$"Пипетка · ИИ (ONNX): {Math.Round(aiProb.Value * 100)}%"]
+                        : ["Ручной снимок (пипетка)"],
+                };
+
+                if (_modelBuilderWindow is null)
+                {
+                    OpenModelBuilderTab(popOut: false);
+                }
+                _modelBuilder?.ShowPickerAiReview(new ModelBuilderControl.PickerAiReviewItem(
+                    bundle.Bitmap, bundle.RawPngBytes, reviewCand, optsCopy, aiProb, metaLine));
+
+                if (aiProb.HasValue)
+                {
+                    var pPct = Math.Round(aiProb.Value * 100);
+                    var verdict = aiProb.Value >= 0.5 ? "Заброшка" : "Фон";
+                    UpdateBottomIdleStatus($"Пипетка → ИИ: {verdict} ({pPct}%) — оцените в панели обучения.", aiProb.Value >= 0.5 ? GreenTextBrush.Color : AmberTextBrush.Color);
+                }
+                else
+                {
+                    UpdateBottomIdleStatus("Пипетка → снимок в панели обучения (ONNX не установлена).", AmberTextBrush.Color);
+                }
+                return;
+            }
+
             var dlg = new CropCaptureDialog(bundle.Bitmap, metaLine, _keepPickerAfterCapture, _settings.UiScalePercent)
             {
                 Owner = Window.GetWindow(this),
@@ -582,15 +755,6 @@ public partial class ReconViewControl : UserControl
                 EstimatedLengthM = Math.Round(hM, 1),
                 EstimatedAreaM2 = Math.Round(wM * hM, 1),
                 Reasons = ["Ручной снимок (пипетка)"],
-            };
-            var optsCopy = new ReconScanOptions
-            {
-                Profile = ProfileCombo.SelectedValue as string ?? _options.Profile,
-                SatelliteSource = TileSourceCombo.SelectedValue as string ?? _options.SatelliteSource,
-                ScanZoom = capZoom,
-                GridTilesSize = _options.GridTilesSize,
-                MinConfidence = (int)Math.Round(ThresholdSlider.Value),
-                RelaxedCvMode = _settings.ReconRelaxedCvMode,
             };
 
             if (dlg.ResultAction == CropCaptureAction.SavePositive)
@@ -622,7 +786,7 @@ public partial class ReconViewControl : UserControl
         {
             _isCapturingCrop = false;
             if (CropPickerHintText is not null)
-                CropPickerHintText.Text = "Пипетка: клик по зданию или выделите рамку · ПКМ / Esc — отмена";
+                CropPickerHintText.Text = GetCropPickerHintText();
         }
     }
 
@@ -682,8 +846,10 @@ public partial class ReconViewControl : UserControl
         }
         UpdateOverlay();
         UpdateHud();
+        ApplyDetectionMode(GetNormalizedDetectionMode(), persist: false);
         RefreshDatasetAndModelStatus();
         _modelBuilder?.SyncScanPreferences(_settings.ReconRelaxedCvMode, _settings.ReconDisableAiInScan);
+        _modelBuilder?.SyncBlendWeights(_settings.ReconBroadAiBlendWeightPercent, _settings.ReconDenseAiBlendWeightPercent);
     }
 
     public void OpenModelBuilderTab(bool popOut = false)
@@ -718,30 +884,66 @@ public partial class ReconViewControl : UserControl
             AiModelChanged?.Invoke();
         };
         _modelBuilder.PopOutRequested += PopOutModelBuilderWindow;
-        _modelBuilder.ShowOnMapRequested += (lat, lon, zoom) => ShowOnMapRequested?.Invoke(lat, lon, zoom);
+        _modelBuilder.ShowOnMapRequested += (lat, lon, zoom) =>
+        {
+            ReconCanvas.GlideToCamera(lat, lon, Math.Clamp(zoom, 12, 18));
+            ReconCanvas.Focus();
+        };
         _modelBuilder.CropPickerRequested += () => SetCropPickerActive(true);
+        _modelBuilder.PickerAiReviewModeChanged += _ =>
+        {
+            if (CropPickerHintText is not null && ReconCanvas.IsCropPickerMode)
+                CropPickerHintText.Text = GetCropPickerHintText();
+        };
+        _modelBuilder.PickerSampleSaved += (msg, isPos) =>
+        {
+            RefreshDatasetAndModelStatus();
+            UpdateBottomIdleStatus(msg, isPos ? GreenTextBrush.Color : AmberTextBrush.Color);
+        };
         _modelBuilder.ScanPreferencesChanged += (relaxedCv, disableAi) =>
         {
+            if (disableAi)
+            {
+                _settings.ReconDetectionMode = "cv";
+            }
+            else if (relaxedCv && _settings.ReconDetectionMode == "cv")
+            {
+                _settings.ReconDetectionMode = "broad_cv_ai";
+            }
             _settings.ReconRelaxedCvMode = relaxedCv;
             _settings.ReconDisableAiInScan = disableAi;
             _options.RelaxedCvMode = relaxedCv;
+            _options.DetectionMode = GetNormalizedDetectionMode();
+            _options.ModelBlendWeight = GetModelBlendWeight(_options.DetectionMode);
+            UpdateDetectionModeUi();
             SettingsChanged?.Invoke();
             RefreshDatasetAndModelStatus();
         };
+        _modelBuilder.BlendWeightsChanged += (broadPct, densePct) =>
+        {
+            _settings.ReconBroadAiBlendWeightPercent = Math.Clamp(broadPct, 10, 95);
+            _settings.ReconDenseAiBlendWeightPercent = Math.Clamp(densePct, 20, 98);
+            _options.ModelBlendWeight = GetModelBlendWeight(GetNormalizedDetectionMode());
+            SettingsChanged?.Invoke();
+        };
         _modelBuilder.SyncScanPreferences(_settings.ReconRelaxedCvMode, _settings.ReconDisableAiInScan);
+        _modelBuilder.SyncBlendWeights(_settings.ReconBroadAiBlendWeightPercent, _settings.ReconDenseAiBlendWeightPercent);
         _modelBuilder.ReadinessUpdated += r => UpdateBuilderTabBadge(r);
         _modelBuilder.UnreviewedCountChanged += _ => UpdateBuilderTabBadge(null);
         ModelBuilderHost.Child = _modelBuilder;
     }
 
     private ModelBuilderReadiness? _lastBuilderReadiness;
+    private int _lastKnownUnreviewedCount;
 
     private void UpdateBuilderTabBadge(ModelBuilderReadiness? readiness)
     {
         if (readiness is not null) _lastBuilderReadiness = readiness;
         if (TabBuilderModeBtn is null) return;
 
-        var pending = _modelBuilder?.LastUnreviewedCount ?? 0;
+        var pending = _modelBuilder is not null
+            ? _modelBuilder.LastUnreviewedCount
+            : _lastKnownUnreviewedCount;
         if (pending > 0)
         {
             TabBuilderModeBtn.Content = $"Обучение · {pending}";
@@ -1347,7 +1549,8 @@ public partial class ReconViewControl : UserControl
 
     private static Dictionary<string, ReconImageService.CandidateCropBundle> BuildAndScoreCandidateCropsBatch(
         IReadOnlyList<(ReconCandidate Cand, byte[] Bgra, int Width, int Height, int CropX, int CropY, int CropW, int CropH)> items,
-        bool scoreWithOnnx)
+        bool scoreWithOnnx,
+        double modelBlendWeight = 0.58)
     {
         var result = new Dictionary<string, ReconImageService.CandidateCropBundle>(items.Count, StringComparer.Ordinal);
         if (items.Count == 0) return result;
@@ -1404,7 +1607,7 @@ public partial class ReconViewControl : UserControl
                         var cand = items[onnxIndices[k]].Cand;
                         cand.MlModelScore = Math.Round(mlProb.Value, 4);
                         var blended01 = SatelliteAnalyzer.BlendHeuristicAndModelScore(
-                            cand.ConfidencePercent / 100.0, mlProb.Value);
+                            cand.ConfidencePercent / 100.0, mlProb.Value, modelBlendWeight);
                         cand.ConfidencePercent = SatelliteAnalyzer.Score01ToPercent(blended01, 8, 98);
                         cand.Reasons.Insert(0, $"Нейросеть Stage 2 (ONNX): {Math.Round(mlProb.Value * 100)}%");
                     }
@@ -1764,9 +1967,14 @@ public partial class ReconViewControl : UserControl
             var verifyDual = _options.VerifyWithSecondarySource;
             var knownSnapshot = _knownObjects.ToList();
             var parentCache = new ConcurrentDictionary<(int z, int ptx, int pty), Task<byte[]?>>();
-            var hasOnnx = !_settings.ReconDisableAiInScan && SafeIsOnnxLoaded();
+            var detMode = GetNormalizedDetectionMode();
+            var hasOnnx = detMode != "cv" && SafeIsOnnxLoaded();
+            var isDenseAiMode = hasOnnx && detMode == "ai_dense";
+            var blendWeight = GetModelBlendWeight(detMode);
             _cachedOnnxLoaded = hasOnnx;
-            _options.RelaxedCvMode = _settings.ReconRelaxedCvMode;
+            _options.DetectionMode = detMode;
+            _options.ModelBlendWeight = blendWeight;
+            _options.RelaxedCvMode = detMode != "cv";
             var useOsm = OsmCheckSwitch.IsChecked;
 
             // Lock exact scan region immediately and split into edge-to-edge sub-zones
@@ -2083,6 +2291,7 @@ public partial class ReconViewControl : UserControl
                         var dlData = await readySignals[cIdx].Task.WaitAsync(ct).ConfigureAwait(false);
                         SatelliteScanResult? chRes = null;
                         List<(ReconCandidate Cand, byte[] Bgra, int Width, int Height, int CropX, int CropY, int CropW, int CropH)>? cropInputs = null;
+                        List<(SatelliteAnalyzer.DenseScanWindow Win, byte[] Bgra, int Width, int Height)>? denseInputs = null;
 
                         try
                         {
@@ -2096,7 +2305,11 @@ public partial class ReconViewControl : UserControl
                                         SetStageDone("tiles", dlData.FallbackCount > 0
                                             ? $"{dlData.Patches.Count}/{totalTiles} тайл. (апскейл {dlData.FallbackCount})"
                                             : $"{dlData.Patches.Count}/{totalTiles} тайл. Z{zoom}");
-                                        SetStageActive("cv", hasOnnx ? $"Ячейки + Stage2 ONNX ({dlData.Patches.Count} тайл.)" : $"Калибровка + CV ({dlData.Patches.Count} тайл.)");
+                                        SetStageActive("cv", isDenseAiMode
+                                            ? $"Широкое CV + прямой ИИ ({dlData.Patches.Count} тайл.)"
+                                            : hasOnnx
+                                                ? $"Широкое CV + ИИ ({dlData.Patches.Count} тайл.)"
+                                                : $"Калибровка + CV ({dlData.Patches.Count} тайл.)");
                                     });
                                 }
 
@@ -2184,6 +2397,30 @@ public partial class ReconViewControl : UserControl
                                     {
                                         if (item.HasValue) cropInputs.Add(item.Value);
                                     }
+
+                                    if (isDenseAiMode)
+                                    {
+                                        var denseMax = isMultiSubZone ? 36 : 120;
+                                        var windows = SatelliteAnalyzer.BuildDenseScanWindows(
+                                            ch.Cols * 256,
+                                            ch.Rows * 256,
+                                            py => GeoMath.TileYToLat(ch.MinTileY + py / 256.0, zoom),
+                                            px => GeoMath.TileXToLon(ch.MinTileX + px / 256.0, zoom),
+                                            windowPx: 224,
+                                            stridePx: 112,
+                                            maxWindows: denseMax);
+                                        denseInputs = new List<(SatelliteAnalyzer.DenseScanWindow Win, byte[] Bgra, int Width, int Height)>(windows.Count);
+                                        foreach (var win in windows)
+                                        {
+                                            var crop = SatelliteAnalyzer.ExtractTilePatchCrop(
+                                                dlData.LocalDict, ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows,
+                                                win.CropX, win.CropY, win.CropW, win.CropH);
+                                            if (crop is not null && !SatelliteAnalyzer.IsSkippableDenseWindow(crop.Value.Bgra, crop.Value.Width, crop.Value.Height))
+                                            {
+                                                denseInputs.Add((win, crop.Value.Bgra, crop.Value.Width, crop.Value.Height));
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2196,10 +2433,39 @@ public partial class ReconViewControl : UserControl
                         }
 
                         var chCrops = cropInputs is { Count: > 0 }
-                            ? BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx)
-                            : null;
+                            ? BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx, blendWeight)
+                            : (isDenseAiMode && denseInputs is { Count: > 0 }
+                                ? new Dictionary<string, ReconImageService.CandidateCropBundle>()
+                                : null);
 
-                        chunkOutcomes[cIdx] = (chRes, chCrops, chRes?.AnalyzedTilesCount ?? 0, dlData.FallbackCount, dlData.FreshCount);
+                        if (isDenseAiMode && chRes is not null && denseInputs is { Count: > 0 } && chCrops is not null)
+                        {
+                            var chunkCenterLat = GeoMath.TileYToLat(ch.MinTileY + ch.Rows * 0.5, zoom);
+                            var mppChunk = 156543.03392 * Math.Cos(chunkCenterLat * Math.PI / 180.0) / GeoMath.ScaleForZoom(zoom);
+                            var probs = SafeScoreCandidateCropsBatch(denseInputs.Select(x => (x.Bgra, x.Width, x.Height)).ToList());
+                            var addedDense = 0;
+                            for (var di = 0; di < denseInputs.Count; di++)
+                            {
+                                var p = probs[di];
+                                if (!p.HasValue || p.Value * 100.0 < scanOptions.MinConfidence) continue;
+                                var entry = denseInputs[di];
+                                var cand = SatelliteAnalyzer.BuildDenseAiCandidate(entry.Win, p.Value, mppChunk);
+                                cand.CropX += ch.OffsetCol * 256;
+                                cand.CropY += ch.OffsetRow * 256;
+                                chRes.Candidates.Add(cand);
+                                var bundle = ReconImageService.BuildCandidateCropBundle(
+                                    entry.Bgra, entry.Width, entry.Height, 0, 0, entry.Width, entry.Height,
+                                    drawCrosshairOverlay: true, boxRelX: cand.BoxRelX, boxRelY: cand.BoxRelY, boxRelW: cand.BoxRelW, boxRelH: cand.BoxRelH);
+                                chCrops[cand.Id] = bundle with { RawCropBgra = null };
+                                addedDense++;
+                            }
+                            if (addedDense > 0)
+                            {
+                                chRes.Candidates = SatelliteAnalyzer.DeduplicateAndRankCandidates(chRes.Candidates, zoom, maxCandidatesBudget);
+                            }
+                        }
+
+                        chunkOutcomes[cIdx] = (chRes, chCrops is { Count: > 0 } ? chCrops : null, chRes?.AnalyzedTilesCount ?? 0, dlData.FallbackCount, dlData.FreshCount);
 
                         if (liveTileStates is not null)
                         {
@@ -2366,7 +2632,7 @@ public partial class ReconViewControl : UserControl
                                         sc.CropY += swWin.OffsetRow * 256;
                                     }
 
-                                    var crops = cropInputs.Count > 0 ? BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx) : null;
+                                    var crops = cropInputs.Count > 0 ? BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx, blendWeight) : null;
                                     seamBag.Add((seamRes.Candidates, crops));
                                 }
                                 finally
@@ -2447,6 +2713,8 @@ public partial class ReconViewControl : UserControl
                             ExcludeKnownObjects = scanOptions.ExcludeKnownObjects,
                             KnownExclusionRadiusM = scanOptions.KnownExclusionRadiusM,
                             RelaxedCvMode = scanOptions.RelaxedCvMode,
+                            DetectionMode = scanOptions.DetectionMode,
+                            ModelBlendWeight = scanOptions.ModelBlendWeight,
                         };
                         var drillResults = new ConcurrentBag<(
                             (int MinTx, int MaxTx, int MinTy, int MaxTy, double PeakScore) Win,
@@ -2507,7 +2775,7 @@ public partial class ReconViewControl : UserControl
                                             dc.Reasons.Insert(0, "Детализация на родном Z18 (авто-пирамида)");
                                     }
 
-                                    var crops = cropInputs.Count > 0 ? BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx) : null;
+                                    var crops = cropInputs.Count > 0 ? BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx, blendWeight) : null;
                                     drillResults.Add((dw, true, dRes.Candidates, crops));
                                 }
                                 finally
@@ -2732,9 +3000,14 @@ public partial class ReconViewControl : UserControl
         var ct = _scanCts.Token;
         var scanSeq = Interlocked.Increment(ref _activeScanSeq);
 
-        var hasOnnx = !_settings.ReconDisableAiInScan && SafeIsOnnxLoaded();
+        var detMode = GetNormalizedDetectionMode();
+        var hasOnnx = detMode != "cv" && SafeIsOnnxLoaded();
+        var isDenseAiMode = hasOnnx && detMode == "ai_dense";
+        var blendWeight = GetModelBlendWeight(detMode);
         _cachedOnnxLoaded = hasOnnx;
-        _options.RelaxedCvMode = _settings.ReconRelaxedCvMode;
+        _options.DetectionMode = detMode;
+        _options.ModelBlendWeight = blendWeight;
+        _options.RelaxedCvMode = detMode != "cv";
         BeginStagePipeline(
             "file",
             _options.ScanZoom,
@@ -2799,7 +3072,51 @@ public partial class ReconViewControl : UserControl
                 var cropInputs = result.Candidates
                     .Select(cand => (cand, bgra, w, h, cand.CropX, cand.CropY, cand.CropW, cand.CropH))
                     .ToList();
-                var built = BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx);
+                var built = BuildAndScoreCandidateCropsBatch(cropInputs, hasOnnx, blendWeight);
+
+                if (isDenseAiMode)
+                {
+                    var windows = SatelliteAnalyzer.BuildDenseScanWindows(
+                        w,
+                        h,
+                        py => Math.Clamp(anchorLat + ((h / 2.0) - py) * mpp / metersPerDegLat, -85.0, 85.0),
+                        px => Math.Clamp(anchorLon + (px - (w / 2.0)) * mpp / metersPerDegLon, -179.999999, 179.999999),
+                        windowPx: 224,
+                        stridePx: 112,
+                        maxWindows: 144);
+                    var winCrops = new List<(SatelliteAnalyzer.DenseScanWindow Win, byte[] Bgra, int Width, int Height)>(windows.Count);
+                    foreach (var win in windows)
+                    {
+                        var buf = new byte[win.CropW * win.CropH * 4];
+                        for (var ry = 0; ry < win.CropH; ry++)
+                        {
+                            Buffer.BlockCopy(bgra, ((win.CropY + ry) * w + win.CropX) * 4, buf, ry * win.CropW * 4, win.CropW * 4);
+                        }
+                        if (!SatelliteAnalyzer.IsSkippableDenseWindow(buf, win.CropW, win.CropH))
+                        {
+                            winCrops.Add((win, buf, win.CropW, win.CropH));
+                        }
+                    }
+
+                    if (winCrops.Count > 0)
+                    {
+                        var probs = SafeScoreCandidateCropsBatch(winCrops.Select(x => (x.Bgra, x.Width, x.Height)).ToList());
+                        for (var di = 0; di < winCrops.Count; di++)
+                        {
+                            var p = probs[di];
+                            if (!p.HasValue || p.Value * 100.0 < scanOptions.MinConfidence) continue;
+                            var entry = winCrops[di];
+                            var cand = SatelliteAnalyzer.BuildDenseAiCandidate(entry.Win, p.Value, mpp);
+                            result.Candidates.Add(cand);
+                            var bundle = ReconImageService.BuildCandidateCropBundle(
+                                entry.Bgra, entry.Width, entry.Height, 0, 0, entry.Width, entry.Height,
+                                drawCrosshairOverlay: true, boxRelX: cand.BoxRelX, boxRelY: cand.BoxRelY, boxRelW: cand.BoxRelW, boxRelH: cand.BoxRelH);
+                            built[cand.Id] = bundle with { RawCropBgra = null };
+                        }
+                        result.Candidates = SatelliteAnalyzer.DeduplicateAndRankCandidates(result.Candidates, _options.ScanZoom, 80);
+                    }
+                }
+
                 result.Candidates = result.Candidates
                     .OrderByDescending(c => c.ConfidencePercent)
                     .ThenByDescending(c => c.EstimatedAreaM2)
@@ -2887,11 +3204,15 @@ public partial class ReconViewControl : UserControl
         var highCount = items.Count(i => i.Candidate.ConfidencePercent >= 70);
         var covWStr = result.CoverageWidthM >= 1000 ? $"{result.CoverageWidthM / 1000.0:0.#} км" : $"{result.CoverageWidthM:0} м";
         var winterNote = result.IsWinterScene ? $" · ❄ снег {Math.Round(result.SnowCoverageFrac * 100)}%" : "";
-        var aiTag = _settings.ReconDisableAiInScan ? " · без ИИ" : (_cachedOnnxLoaded ? " · Stage2 ONNX" : "");
-        var cvTag = _settings.ReconRelaxedCvMode ? " · Широкое КЗ" : "";
+        var detModeTag = GetNormalizedDetectionMode() switch
+        {
+            "ai_dense" => _cachedOnnxLoaded ? " · Макс (прямой ИИ)" : " · Широкое CV (нет ONNX)",
+            "broad_cv_ai" => _cachedOnnxLoaded ? " · Выс (Ш.CV+ИИ)" : " · Широкое CV (нет ONNX)",
+            _ => " · Опт (CV)",
+        };
         var statusLine = items.Count == 0
-            ? $"{sourceLabel}: явных аномалий не найдено{winterNote}{cvTag}{aiTag} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс"
-            : $"{sourceLabel}: найдено {items.Count} (высокий скор: {highCount}){winterNote}{cvTag}{aiTag} · охват ~{covWStr} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс";
+            ? $"{sourceLabel}: явных аномалий не найдено{winterNote}{detModeTag} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс"
+            : $"{sourceLabel}: найдено {items.Count} (высокий скор: {highCount}){winterNote}{detModeTag} · охват ~{covWStr} · {result.AnalyzedTilesCount} тайл. · {result.ElapsedMs} мс";
 
         SummaryText.Text = items.Count == 0
             ? (result.IsWinterScene
@@ -2915,18 +3236,29 @@ public partial class ReconViewControl : UserControl
 
         UpdateOverlay();
         RefreshDatasetAndModelStatus();
-        QueueRawCandidatesForReview(items, result.SnowCoverageFrac);
+        QueueRawCandidatesForReview(
+            items,
+            result.SnowCoverageFrac,
+            isStandaloneFile: sourceLabel.StartsWith("Файл ", StringComparison.Ordinal));
     }
 
-    private void QueueRawCandidatesForReview(List<ReconCandidateListItem> items, double snowFrac)
+    private void QueueRawCandidatesForReview(
+        List<ReconCandidateListItem> items,
+        double snowFrac,
+        bool isStandaloneFile = false)
     {
         if (!_settings.ExperimentalModelBuilderEnabled && !_settings.ExperimentalReconEnabled) return;
+        if (items.Count == 0) return;
 
         var batch = items
             .Where(i => i.RawCropPngBytes is { Length: > 32 })
             .Select(i => (i.Candidate, i.RawCropPngBytes))
             .ToList();
-        if (batch.Count == 0) return;
+        if (batch.Count == 0)
+        {
+            UpdateBottomIdleStatus($"{_lastScanStatusMessage} · нет PNG-кропов для очереди карточек", AmberTextBrush.Color);
+            return;
+        }
 
         var optsCopy = new ReconScanOptions
         {
@@ -2935,21 +3267,45 @@ public partial class ReconViewControl : UserControl
             ScanZoom = _options.ScanZoom,
             GridTilesSize = _options.GridTilesSize,
             MinConfidence = _options.MinConfidence,
+            RelaxedCvMode = _settings.ReconRelaxedCvMode,
         };
+        var baseStatus = _lastScanStatusMessage;
 
         _ = Task.Run(() =>
         {
             try
             {
-                var added = _dataset.RecordUnreviewedBatch(batch, optsCopy, snowFrac);
-                if (added > 0)
+                var added = _dataset.RecordUnreviewedBatch(batch, optsCopy, snowFrac, skipCoordDedup: isStandaloneFile);
+                var totalQueue = _dataset.GetUnreviewedCount();
+                _ = Dispatcher.BeginInvoke(() =>
                 {
-                    _ = Dispatcher.BeginInvoke(() => _modelBuilder?.RefreshStatus());
-                }
+                    _lastKnownUnreviewedCount = totalQueue;
+                    _modelBuilder?.RefreshStatus();
+                    UpdateBuilderTabBadge(null);
+
+                    if (!string.IsNullOrEmpty(baseStatus))
+                    {
+                        if (added > 0)
+                        {
+                            UpdateBottomIdleStatus($"{baseStatus} · +{added} в карточки", GreenTextBrush.Color);
+                        }
+                        else
+                        {
+                            var skipReason = totalQueue >= ReconDatasetStore.MaxUnreviewedQueueCount
+                                ? $"лимит очереди ({ReconDatasetStore.MaxUnreviewedQueueCount})"
+                                : "уже есть в очереди или базе";
+                            UpdateBottomIdleStatus($"{baseStatus} · карточки не добавлены ({skipReason})", AmberTextBrush.Color);
+                        }
+                    }
+                });
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore disk errors when accumulating optional raw review queue
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (!string.IsNullOrEmpty(baseStatus))
+                        UpdateBottomIdleStatus($"{baseStatus} · ошибка записи карточек: {ex.Message}", RedTextBrush.Color);
+                });
             }
         });
     }

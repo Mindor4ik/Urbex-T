@@ -57,6 +57,8 @@ public sealed class ReconScanOptions
     public bool ExcludeKnownObjects { get; set; } = true;
     public double KnownExclusionRadiusM { get; set; } = 75.0;
     public bool RelaxedCvMode { get; set; } = false; // Broad/less-strict CV mode to catch dark forest roofs, concrete halls & collect training data
+    public string DetectionMode { get; set; } = "cv"; // cv | broad_cv_ai | ai_dense
+    public double ModelBlendWeight { get; set; } = 0.58; // 0.58 in broad_cv_ai, 0.82 in ai_dense
 }
 
 public sealed class ReconHeatCell
@@ -2806,6 +2808,182 @@ public static class SatelliteAnalyzer
 
     public static int Score01ToPercent(double score01, int min = 8, int max = 98)
         => (int)Math.Clamp(Math.Round(score01 * 100.0), min, max);
+
+    public sealed record DenseScanWindow(
+        int CropX,
+        int CropY,
+        int CropW,
+        int CropH,
+        double LatMin,
+        double LatMax,
+        double LonMin,
+        double LonMax,
+        double Lat,
+        double Lon);
+
+    /// <summary>
+    /// Generates overlapping 224x224 windows directly over a tile chunk or image so Maximum (AI) mode
+    /// inspects areas even when Stage 1 CV produced no candidate. Automatically widens stride when
+    /// a chunk exceeds maxWindows to keep CPU/GPU latency bounded.
+    /// </summary>
+    public static List<DenseScanWindow> BuildDenseScanWindows(
+        int width,
+        int height,
+        Func<double, double> pxToLat,
+        Func<double, double> pxToLon,
+        int windowPx = 224,
+        int stridePx = 112,
+        int maxWindows = 144)
+    {
+        var list = new List<DenseScanWindow>();
+        if (width < 64 || height < 64) return list;
+
+        var winW = Math.Clamp(windowPx, 64, width);
+        var winH = Math.Clamp(windowPx, 64, height);
+        var stride = Math.Clamp(stridePx, 32, Math.Max(winW, winH));
+        var cap = Math.Max(1, maxWindows);
+
+        int CountGrid(int s)
+        {
+            var nx = width <= winW ? 1 : ((width - winW + s - 1) / s) + 1;
+            var ny = height <= winH ? 1 : ((height - winH + s - 1) / s) + 1;
+            return nx * ny;
+        }
+
+        while (CountGrid(stride) > cap && stride < Math.Max(width, height))
+        {
+            stride += 32;
+        }
+
+        var xs = BuildWindowStarts(width, winW, stride);
+        var ys = BuildWindowStarts(height, winH, stride);
+
+        foreach (var y in ys)
+        {
+            foreach (var x in xs)
+            {
+                var latA = pxToLat(y);
+                var latB = pxToLat(y + winH);
+                var lonA = pxToLon(x);
+                var lonB = pxToLon(x + winW);
+                var latMin = Math.Min(latA, latB);
+                var latMax = Math.Max(latA, latB);
+                var lonMin = Math.Min(lonA, lonB);
+                var lonMax = Math.Max(lonA, lonB);
+                list.Add(new DenseScanWindow(
+                    x,
+                    y,
+                    winW,
+                    winH,
+                    latMin,
+                    latMax,
+                    lonMin,
+                    lonMax,
+                    (latMin + latMax) * 0.5,
+                    (lonMin + lonMax) * 0.5));
+            }
+        }
+
+        return list;
+    }
+
+    private static List<int> BuildWindowStarts(int total, int win, int stride)
+    {
+        if (total <= win) return [0];
+        var starts = new List<int>();
+        for (var pos = 0; pos + win < total; pos += stride)
+            starts.Add(pos);
+        var tail = total - win;
+        if (starts.Count == 0 || starts[^1] != tail)
+            starts.Add(tail);
+        return starts;
+    }
+
+    /// <summary>
+    /// Fast guard to skip pure blank placeholders, water, or uniform snow windows before running ONNX.
+    /// Deliberately keeps forest canopy and dark textured areas so AI can discover hidden sites.
+    /// </summary>
+    public static bool IsSkippableDenseWindow(byte[] bgra, int width, int height)
+    {
+        if (width <= 0 || height <= 0 || bgra.Length < width * height * 4) return true;
+        var stepX = Math.Max(1, width / 16);
+        var stepY = Math.Max(1, height / 16);
+        var total = 0;
+        var waterOrSnow = 0;
+        var sum = 0.0;
+        var sumSq = 0.0;
+
+        for (var y = 0; y < height; y += stepY)
+        {
+            var row = y * width;
+            for (var x = 0; x < width; x += stepX)
+            {
+                var bi = (row + x) * 4;
+                int b = bgra[bi];
+                int g = bgra[bi + 1];
+                int r = bgra[bi + 2];
+                var l = 0.114 * b + 0.587 * g + 0.299 * r;
+                total++;
+                sum += l;
+                sumSq += l * l;
+
+                var maxRgb = Math.Max(r, Math.Max(g, b));
+                var minRgb = Math.Min(r, Math.Min(g, b));
+                var chroma = maxRgb - minRgb;
+                var isSnow = (l >= 234.0 && chroma <= 20) || (l >= 198.0 && chroma <= 20 && b >= r + 3);
+                var isWater = b >= r + 18 && b >= g + 6 && l < 92.0;
+                if (isSnow || isWater) waterOrSnow++;
+            }
+        }
+
+        if (total == 0) return true;
+        if (waterOrSnow >= total * 0.85) return true;
+        var mean = sum / total;
+        var variance = Math.Max(0.0, sumSq / total - mean * mean);
+        return variance < 9.0;
+    }
+
+    public static ReconCandidate BuildDenseAiCandidate(
+        DenseScanWindow win,
+        double modelProb01,
+        double metersPerPixel)
+    {
+        var wM = Math.Max(5.0, win.CropW * metersPerPixel);
+        var hM = Math.Max(5.0, win.CropH * metersPerPixel);
+        var areaM2 = Math.Round(wM * hM, 1);
+        var conf = Score01ToPercent(modelProb01, 8, 98);
+        var id = BuildDeterministicCandidateId(win.LatMin, win.LatMax, win.LonMin, win.LonMax, areaM2, "ruins");
+
+        return new ReconCandidate
+        {
+            Id = id,
+            Title = "Объект (прямой ИИ)",
+            Category = "ruins",
+            IconId = "ruins",
+            ConfidencePercent = conf,
+            NonAiConfidencePercent = 50,
+            RawHeuristicScore = 0.5,
+            MlModelScore = Math.Round(modelProb01, 4),
+            Lat = win.Lat,
+            Lon = win.Lon,
+            LatMin = win.LatMin,
+            LatMax = win.LatMax,
+            LonMin = win.LonMin,
+            LonMax = win.LonMax,
+            CropX = win.CropX,
+            CropY = win.CropY,
+            CropW = win.CropW,
+            CropH = win.CropH,
+            BoxRelX = 0.16,
+            BoxRelY = 0.16,
+            BoxRelW = 0.68,
+            BoxRelH = 0.68,
+            EstimatedWidthM = Math.Round(wM, 1),
+            EstimatedLengthM = Math.Round(hM, 1),
+            EstimatedAreaM2 = areaM2,
+            Reasons = [$"Прямой скан ИИ (ONNX): {Math.Round(modelProb01 * 100)}%"],
+        };
+    }
 
     public static int ApplyLogitDelta(int currentConfidencePercent, int effectiveDelta, int min = 8, int max = 98)
     {

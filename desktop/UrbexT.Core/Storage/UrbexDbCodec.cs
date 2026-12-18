@@ -631,8 +631,31 @@ public static class UrbexDbCodec
             ExperimentalModelBuilderEnabled = GetBool(el, "experimentalModelBuilderEnabled") ?? fallback.ExperimentalModelBuilderEnabled,
             ReconDisableAiInScan = GetBool(el, "reconDisableAiInScan") ?? fallback.ReconDisableAiInScan,
             ReconRelaxedCvMode = GetBool(el, "reconRelaxedCvMode") ?? fallback.ReconRelaxedCvMode,
+            ReconDetectionMode = NormalizeReconDetectionMode(
+                GetString(el, "reconDetectionMode"),
+                GetBool(el, "reconDisableAiInScan") ?? fallback.ReconDisableAiInScan,
+                GetBool(el, "reconRelaxedCvMode") ?? fallback.ReconRelaxedCvMode),
+            ReconBroadAiBlendWeightPercent = NormalizeAiWeightPercent(
+                GetLong(el, "reconBroadAiBlendWeightPercent"), fallback.ReconBroadAiBlendWeightPercent, 10, 95, 58),
+            ReconDenseAiBlendWeightPercent = NormalizeAiWeightPercent(
+                GetLong(el, "reconDenseAiBlendWeightPercent"), fallback.ReconDenseAiBlendWeightPercent, 20, 98, 82),
             UpdatedAt = GetLong(el, "updatedAt") ?? now,
         };
+    }
+
+    private static int NormalizeAiWeightPercent(long? raw, int fallback, int min, int max, int defaultValue)
+    {
+        if (!raw.HasValue || raw.Value <= 0)
+            return fallback > 0 ? Math.Clamp(fallback, min, max) : defaultValue;
+        return Math.Clamp((int)raw.Value, min, max);
+    }
+
+    private static string NormalizeReconDetectionMode(string? raw, bool disableAi, bool relaxedCv)
+    {
+        var norm = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        if (norm is "cv" or "broad_cv_ai" or "ai_dense")
+            return norm;
+        return (!disableAi && relaxedCv) ? "broad_cv_ai" : "cv";
     }
 
     private static CloudSyncConfig NormalizeCloudSync(JsonElement el)

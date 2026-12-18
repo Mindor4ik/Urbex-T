@@ -2710,6 +2710,95 @@ var tests = new List<(string Name, Action Run)>
         AssertTrue(relaxedRes.Candidates[0].Reasons.Any(r => r.Contains("Широкое КЗ", StringComparison.Ordinal)),
             "RelaxedCvMode candidates should include relaxed-CV reason tag");
     }),
+    ("SatelliteAnalyzer & AppSettings: 3-tier ReconDetectionMode roundtrip, dense windows, and blend weights", () =>
+    {
+        var defaults = new AppSettings();
+        AssertEqual(defaults.ReconDetectionMode, "cv", "ReconDetectionMode defaults to cv");
+        AssertEqual(defaults.ReconBroadAiBlendWeightPercent, 58, "ReconBroadAiBlendWeightPercent defaults to 58");
+        AssertEqual(defaults.ReconDenseAiBlendWeightPercent, 82, "ReconDenseAiBlendWeightPercent defaults to 82");
+
+        var payload = SeedData.CreateSeedPayload(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        payload.Settings.ReconDetectionMode = "ai_dense";
+        payload.Settings.ReconDisableAiInScan = false;
+        payload.Settings.ReconRelaxedCvMode = true;
+        payload.Settings.ReconBroadAiBlendWeightPercent = 64;
+        payload.Settings.ReconDenseAiBlendWeightPercent = 90;
+        var json = UrbexDbCodec.SerializeUrbexDb(payload, "!testnode");
+        var parsed = UrbexDbCodec.ParseAndVerify(json);
+        AssertTrue(parsed.Ok && parsed.Bundle is not null, "Should roundtrip .urbexdb with ReconDetectionMode");
+        AssertEqual(parsed.Bundle!.Payload.Settings.ReconDetectionMode, "ai_dense", "ReconDetectionMode roundtrips ai_dense");
+        AssertEqual(parsed.Bundle!.Payload.Settings.ReconBroadAiBlendWeightPercent, 64, "Broad AI weight roundtrips 64");
+        AssertEqual(parsed.Bundle!.Payload.Settings.ReconDenseAiBlendWeightPercent, 90, "Dense AI weight roundtrips 90");
+
+        // Legacy / invalid fallback normalization
+        var invalidPayload = SeedData.CreateSeedPayload(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        invalidPayload.Settings.ReconDetectionMode = "unknown_mode";
+        invalidPayload.Settings.ReconDisableAiInScan = false;
+        invalidPayload.Settings.ReconRelaxedCvMode = true;
+        invalidPayload.Settings.ReconBroadAiBlendWeightPercent = 0;
+        invalidPayload.Settings.ReconDenseAiBlendWeightPercent = 150;
+        var invalidParsed = UrbexDbCodec.ParseAndVerify(UrbexDbCodec.SerializeUrbexDb(invalidPayload, "!testnode"));
+        AssertTrue(invalidParsed.Ok && invalidParsed.Bundle is not null, "Should parse invalid ReconDetectionMode safely");
+        AssertEqual(invalidParsed.Bundle!.Payload.Settings.ReconDetectionMode, "broad_cv_ai", "Invalid mode falls back to broad_cv_ai when relaxed+AI enabled");
+        AssertEqual(invalidParsed.Bundle!.Payload.Settings.ReconBroadAiBlendWeightPercent, 58, "Zero broad AI weight falls back to 58");
+        AssertEqual(invalidParsed.Bundle!.Payload.Settings.ReconDenseAiBlendWeightPercent, 98, "Out-of-range dense AI weight clamps to 98");
+
+        // Dense window grid & maxWindows cap
+        var windows = SatelliteAnalyzer.BuildDenseScanWindows(
+            512,
+            512,
+            py => 55.0 - py * 0.0001,
+            px => 37.0 + px * 0.0001,
+            windowPx: 224,
+            stridePx: 112,
+            maxWindows: 36);
+        AssertTrue(windows.Count > 0 && windows.Count <= 36, $"Dense windows count should be bounded (got {windows.Count})");
+        AssertTrue(windows.All(win => win.CropW == 224 && win.CropH == 224), "Dense windows must be 224x224 on >=224px chunks");
+        AssertTrue(windows.Any(win => win.CropX + win.CropW == 512) && windows.Any(win => win.CropY + win.CropH == 512),
+            "Dense windows must cover right/bottom edges");
+
+        // Skippable window guard: skip uniform/water/snow, keep textured forest
+        var flatBuf = new byte[64 * 64 * 4];
+        for (var i = 0; i < flatBuf.Length; i += 4) { flatBuf[i] = 100; flatBuf[i + 1] = 100; flatBuf[i + 2] = 100; flatBuf[i + 3] = 255; }
+        AssertTrue(SatelliteAnalyzer.IsSkippableDenseWindow(flatBuf, 64, 64), "Uniform flat window should be skipped");
+
+        var snowBuf = new byte[64 * 64 * 4];
+        for (var i = 0; i < snowBuf.Length; i += 4) { snowBuf[i] = 245; snowBuf[i + 1] = 242; snowBuf[i + 2] = 240; snowBuf[i + 3] = 255; }
+        AssertTrue(SatelliteAnalyzer.IsSkippableDenseWindow(snowBuf, 64, 64), "Snow window should be skipped");
+
+        var waterBuf = new byte[64 * 64 * 4];
+        var rng = new Random(7);
+        for (var i = 0; i < waterBuf.Length; i += 4)
+        {
+            var jitter = rng.Next(-6, 7);
+            waterBuf[i] = (byte)Math.Clamp(72 + jitter, 0, 255);     // B
+            waterBuf[i + 1] = (byte)Math.Clamp(44 + jitter, 0, 255); // G
+            waterBuf[i + 2] = (byte)Math.Clamp(22 + jitter, 0, 255); // R
+            waterBuf[i + 3] = 255;
+        }
+        AssertTrue(SatelliteAnalyzer.IsSkippableDenseWindow(waterBuf, 64, 64), "Water window should be skipped");
+
+        var forestBuf = new byte[64 * 64 * 4];
+        for (var i = 0; i < forestBuf.Length; i += 4)
+        {
+            var v = rng.Next(-22, 23);
+            forestBuf[i] = (byte)Math.Clamp(34 + v, 0, 255);
+            forestBuf[i + 1] = (byte)Math.Clamp(78 + v, 0, 255);
+            forestBuf[i + 2] = (byte)Math.Clamp(38 + v, 0, 255);
+            forestBuf[i + 3] = 255;
+        }
+        AssertTrue(!SatelliteAnalyzer.IsSkippableDenseWindow(forestBuf, 64, 64), "Textured dark forest window must NOT be skipped");
+
+        // Dense AI candidate & blend weight ordering
+        var cand = SatelliteAnalyzer.BuildDenseAiCandidate(windows[0], 0.87, 0.45);
+        AssertTrue(cand.MlModelScore is > 0.86 && cand.ConfidencePercent >= 85, "Dense AI candidate should record model score and confidence");
+        AssertTrue(cand.Reasons.Any(r => r.Contains("Прямой скан ИИ", StringComparison.Ordinal)),
+            "Dense AI candidate should carry direct AI scan reason");
+
+        var blendedHigh = SatelliteAnalyzer.BlendHeuristicAndModelScore(0.45, 0.85, 0.58);
+        var blendedMax = SatelliteAnalyzer.BlendHeuristicAndModelScore(0.45, 0.85, 0.82);
+        AssertTrue(blendedMax > blendedHigh, $"0.82 AI weight ({blendedMax:F3}) should outweigh 0.58 ({blendedHigh:F3}) when model is confident");
+    }),
 };
 
 var passed = 0;
