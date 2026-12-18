@@ -1,0 +1,50 @@
+<Window x:Class="UrbexT.Desktop.Dialogs.CropCaptureDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Снимок в датасет"
+        Width="440"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="#0C0F0E"
+        Foreground="#E6EBE8"
+        FontFamily="Segoe UI">
+    <Border x:Name="RootBorder" Padding="16" BorderBrush="#252E2A" BorderThickness="1" Background="#131816">
+        <Border.LayoutTransform>
+            <ScaleTransform x:Name="UiScaleTransform" ScaleX="1" ScaleY="1"/>
+        </Border.LayoutTransform>
+        <StackPanel>
+            <TextBlock Text="Ручной снимок участка (пипетка)" FontSize="14" FontWeight="SemiBold" Foreground="#E6EBE8"/>
+            <TextBlock x:Name="MetaText" FontSize="11" Foreground="#98A49E" Margin="0,3,0,10"/>
+
+            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="6" Margin="0,0,0,10">
+                <Image x:Name="PreviewImage" Height="224" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Border>
+
+            <TextBlock Text="Короткая подпись (необязательно):" FontSize="11" Foreground="#98A49E" Margin="0,0,0,4"/>
+            <TextBox x:Name="TitleBox" Style="{StaticResource TacticalTextBox}" Margin="0,0,0,10" Text="Снимок с карты"/>
+
+            <CheckBox x:Name="KeepPickerCheck" Content="Не выключать пипетку после сохранения" Foreground="#98A49E" FontSize="11.5" Margin="0,0,0,12"/>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="6"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Content="+ Заброшка" Style="{StaticResource PrimaryButton}" Padding="8,7" Click="OnSavePositiveClick"/>
+                <Button Grid.Column="2" Content="− Фон / норма" Style="{StaticResource DangerButton}" Padding="8,7" Click="OnSaveNegativeClick"/>
+            </Grid>
+
+            <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="6"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Content="В очередь карточек" Style="{StaticResource TacticalButton}" Padding="8,6" Click="OnSaveQueueClick"/>
+                <Button Grid.Column="2" Content="Отмена" Style="{StaticResource GhostButton}" Padding="14,6" Click="OnCancelClick"/>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>
