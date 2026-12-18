@@ -289,9 +289,6 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
       - name: Download APK & native Windows EXE artifacts
         uses: actions/download-artifact@v8
         with:
@@ -304,8 +301,6 @@ jobs:
           PATCHNOTES_SRC=""
           if [ -f "release-assets/urbex-t-patchnotes/PATCHNOTES.md" ]; then
             PATCHNOTES_SRC="release-assets/urbex-t-patchnotes/PATCHNOTES.md"
-          elif [ -f "PATCHNOTES.md" ]; then
-            PATCHNOTES_SRC="PATCHNOTES.md"
           fi
 
           {
@@ -327,7 +322,7 @@ jobs:
           fi
 
           gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag -y || true
-          git push origin --delete latest || true
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" >/dev/null 2>&1 || true
 
           gh release create latest \
             --repo "$GITHUB_REPOSITORY" \
