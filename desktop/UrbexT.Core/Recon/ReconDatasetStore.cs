@@ -59,6 +59,9 @@ public sealed class ReconDatasetStore
     private readonly string _datasetDir;
     private readonly string _posDir;
     private readonly string _negDir;
+    private readonly string _unreviewedDir;
+
+    public const int MaxUnreviewedQueueCount = 500;
 
     public ReconDatasetStore(string? baseDirectory = null)
     {
@@ -68,9 +71,11 @@ public sealed class ReconDatasetStore
         _datasetDir = Path.Combine(root, "recon-dataset");
         _posDir = Path.Combine(_datasetDir, "positive");
         _negDir = Path.Combine(_datasetDir, "negative");
+        _unreviewedDir = Path.Combine(_datasetDir, "unreviewed");
     }
 
     public string DatasetDirectory => _datasetDir;
+    public string UnreviewedDirectory => _unreviewedDir;
 
     public ReconDatasetSummary RecordFeedback(
         ReconCandidate candidate,
@@ -95,43 +100,344 @@ public sealed class ReconDatasetStore
             WriteAllBytesAtomic(pngPath, rawCropPngBytes);
         }
 
-        var sample = new ReconDatasetSample
-        {
-            SampleId = stem,
-            Label = isPositive ? 1 : 0,
-            RecordedAtUtc = DateTime.UtcNow,
-            CandidateId = candidate.Id,
-            Title = candidate.Title,
-            Category = candidate.Category,
-            Profile = options.Profile,
-            SatelliteSource = options.SatelliteSource,
-            ScanZoom = options.ScanZoom,
-            Lat = candidate.Lat,
-            Lon = candidate.Lon,
-            EstimatedAreaM2 = candidate.EstimatedAreaM2,
-            ConfidencePercent = candidate.ConfidencePercent,
-            RawHeuristicScore = Math.Round(candidate.RawHeuristicScore, 4),
-            MlModelScore = candidate.MlModelScore.HasValue ? Math.Round(candidate.MlModelScore.Value, 4) : null,
-            SignalEdges = candidate.SignalEdges,
-            SignalRust = candidate.SignalRust,
-            SignalOvergrowth = candidate.SignalOvergrowth,
-            SignalDecay = candidate.SignalDecay,
-            SnowCoverageFrac = Math.Round(snowCoverageFrac, 3),
-            UsedUpscaledFallback = candidate.UsedUpscaledFallback,
-            OsmBoosted = candidate.OsmBoosted,
-            DualSourceVerified = candidate.DualSourceVerified,
-            TemporalVerified = candidate.TemporalVerified,
-            TemporalDeltaPercent = candidate.TemporalDeltaPercent,
-            OsmNote = candidate.OsmNote,
-            Reasons = candidate.Reasons.ToList(),
-            CropFileName = cropFileName,
-        };
-
+        var sample = CreateSampleObject(stem, isPositive ? 1 : 0, candidate, options, snowCoverageFrac, cropFileName);
         var jsonPath = Path.Combine(targetDir, $"{stem}.json");
         var json = JsonSerializer.Serialize(sample, JsonOpts);
         WriteAllTextAtomic(jsonPath, json);
 
         return GetSummary();
+    }
+
+    private static ReconDatasetSample CreateSampleObject(
+        string stem,
+        int label,
+        ReconCandidate candidate,
+        ReconScanOptions options,
+        double snowCoverageFrac,
+        string? cropFileName) => new()
+    {
+        SampleId = stem,
+        Label = label,
+        RecordedAtUtc = DateTime.UtcNow,
+        CandidateId = candidate.Id,
+        Title = candidate.Title,
+        Category = candidate.Category,
+        Profile = options.Profile,
+        SatelliteSource = options.SatelliteSource,
+        ScanZoom = options.ScanZoom,
+        Lat = candidate.Lat,
+        Lon = candidate.Lon,
+        EstimatedAreaM2 = candidate.EstimatedAreaM2,
+        ConfidencePercent = candidate.ConfidencePercent,
+        RawHeuristicScore = Math.Round(candidate.RawHeuristicScore, 4),
+        MlModelScore = candidate.MlModelScore.HasValue ? Math.Round(candidate.MlModelScore.Value, 4) : null,
+        SignalEdges = candidate.SignalEdges,
+        SignalRust = candidate.SignalRust,
+        SignalOvergrowth = candidate.SignalOvergrowth,
+        SignalDecay = candidate.SignalDecay,
+        SnowCoverageFrac = Math.Round(snowCoverageFrac, 3),
+        UsedUpscaledFallback = candidate.UsedUpscaledFallback,
+        OsmBoosted = candidate.OsmBoosted,
+        DualSourceVerified = candidate.DualSourceVerified,
+        TemporalVerified = candidate.TemporalVerified,
+        TemporalDeltaPercent = candidate.TemporalDeltaPercent,
+        OsmNote = candidate.OsmNote,
+        Reasons = candidate.Reasons.ToList(),
+        CropFileName = cropFileName,
+    };
+
+    /// <summary>
+    /// Saves raw candidate crops from a scan into the unreviewed/ queue for later
+    /// card-by-card triage. Deduplicates nearby coordinates against existing queued
+    /// and labeled samples so repeated scans of the same area don't flood the queue.
+    /// </summary>
+    public int RecordUnreviewedBatch(
+        IEnumerable<(ReconCandidate Candidate, byte[]? RawCropPngBytes)> items,
+        ReconScanOptions options,
+        double snowCoverageFrac = 0.0)
+    {
+        Directory.CreateDirectory(_unreviewedDir);
+
+        var existingUnreviewed = LoadDir(_unreviewedDir, -1);
+        if (existingUnreviewed.Count >= MaxUnreviewedQueueCount) return 0;
+
+        var knownCoords = new List<(double Lat, double Lon)>(existingUnreviewed.Count + 64);
+        foreach (var s in existingUnreviewed)
+        {
+            if (HasRealCoords(s.Lat, s.Lon)) knownCoords.Add((s.Lat, s.Lon));
+        }
+        foreach (var s in LoadAllSamples())
+        {
+            if (HasRealCoords(s.Lat, s.Lon)) knownCoords.Add((s.Lat, s.Lon));
+        }
+
+        var added = 0;
+        var remainingCap = MaxUnreviewedQueueCount - existingUnreviewed.Count;
+        foreach (var (candidate, rawPng) in items)
+        {
+            if (added >= remainingCap) break;
+            if (rawPng is not { Length: > 32 }) continue;
+
+            if (HasRealCoords(candidate.Lat, candidate.Lon) && IsDuplicateCoord(knownCoords, candidate.Lat, candidate.Lon))
+                continue;
+
+            var stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
+            var shortGuid = Guid.NewGuid().ToString("N")[..8];
+            var stem = $"raw_{stamp}_{shortGuid}";
+            var cropFileName = $"{stem}.png";
+
+            WriteAllBytesAtomic(Path.Combine(_unreviewedDir, cropFileName), rawPng);
+            var sample = CreateSampleObject(stem, -1, candidate, options, snowCoverageFrac, cropFileName);
+            WriteAllTextAtomic(Path.Combine(_unreviewedDir, $"{stem}.json"), JsonSerializer.Serialize(sample, JsonOpts));
+
+            if (HasRealCoords(candidate.Lat, candidate.Lon))
+                knownCoords.Add((candidate.Lat, candidate.Lon));
+            added++;
+        }
+
+        return added;
+    }
+
+    /// <summary>
+    /// Imports raw PNG/JPG image files into the unreviewed/ queue as cards for manual triage.
+    /// </summary>
+    public int ImportRawImagesToUnreviewed(IEnumerable<string> imageFilePaths, string sourceLabel = "import")
+    {
+        Directory.CreateDirectory(_unreviewedDir);
+        var added = 0;
+        foreach (var path in imageFilePaths)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp")) continue;
+
+            byte[] bytes;
+            try
+            {
+                bytes = File.ReadAllBytes(path);
+                if (bytes.Length <= 32) continue;
+            }
+            catch
+            {
+                continue;
+            }
+
+            var stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
+            var shortGuid = Guid.NewGuid().ToString("N")[..8];
+            var stem = $"raw_{stamp}_{shortGuid}";
+            var cropFileName = $"{stem}{ext}";
+
+            WriteAllBytesAtomic(Path.Combine(_unreviewedDir, cropFileName), bytes);
+            var sample = new ReconDatasetSample
+            {
+                SampleId = stem,
+                Label = -1,
+                RecordedAtUtc = DateTime.UtcNow,
+                Title = Path.GetFileNameWithoutExtension(path),
+                Category = "import",
+                SatelliteSource = sourceLabel,
+                ScanZoom = 18,
+                CropFileName = cropFileName,
+            };
+            WriteAllTextAtomic(Path.Combine(_unreviewedDir, $"{stem}.json"), JsonSerializer.Serialize(sample, JsonOpts));
+            added++;
+        }
+        return added;
+    }
+
+    public int GetUnreviewedCount()
+    {
+        if (!Directory.Exists(_unreviewedDir)) return 0;
+        return Directory.GetFiles(_unreviewedDir, "*.json").Length;
+    }
+
+    public List<ReconDatasetSample> LoadUnreviewedSamples()
+    {
+        var list = LoadDir(_unreviewedDir, -1);
+        return list
+            .Where(s =>
+            {
+                var cropPath = GetCropFullPath(s, _unreviewedDir);
+                return cropPath is not null && File.Exists(cropPath);
+            })
+            .OrderBy(s => s.RecordedAtUtc)
+            .ThenBy(s => s.SampleId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    public string? GetSampleCropPath(ReconDatasetSample sample)
+    {
+        var dir = sample.Label switch
+        {
+            1 => _posDir,
+            0 => _negDir,
+            _ => _unreviewedDir,
+        };
+        return GetCropFullPath(sample, dir);
+    }
+
+    public bool ResolveUnreviewed(string sampleId, bool isPositive)
+    {
+        if (string.IsNullOrWhiteSpace(sampleId)) return false;
+        var targetDir = isPositive ? _posDir : _negDir;
+        var newLabel = isPositive ? 1 : 0;
+        return MoveSampleBetweenDirs(sampleId, _unreviewedDir, targetDir, newLabel, updateTimestamp: true);
+    }
+
+    public bool UndoReviewToUnreviewed(string sampleId, bool wasPositive)
+    {
+        if (string.IsNullOrWhiteSpace(sampleId)) return false;
+        var sourceDir = wasPositive ? _posDir : _negDir;
+        return MoveSampleBetweenDirs(sampleId, sourceDir, _unreviewedDir, -1, updateTimestamp: false);
+    }
+
+    public bool DeleteUnreviewed(string sampleId) => DeleteSampleInDir(sampleId, _unreviewedDir);
+
+    public bool RelabelSample(string sampleId, bool currentIsPositive, bool newIsPositive)
+    {
+        if (string.IsNullOrWhiteSpace(sampleId) || currentIsPositive == newIsPositive) return false;
+        var src = currentIsPositive ? _posDir : _negDir;
+        var dst = newIsPositive ? _posDir : _negDir;
+        return MoveSampleBetweenDirs(sampleId, src, dst, newIsPositive ? 1 : 0, updateTimestamp: true);
+    }
+
+    public bool DeleteLabeledSample(string sampleId, bool isPositive) =>
+        DeleteSampleInDir(sampleId, isPositive ? _posDir : _negDir);
+
+    public List<ReconDatasetSample> LoadLabeledSamplesWithCrops(string filter = "all")
+    {
+        var acc = new List<ReconDatasetSample>();
+        if (filter is "all" or "positive") acc.AddRange(LoadDir(_posDir, 1));
+        if (filter is "all" or "negative") acc.AddRange(LoadDir(_negDir, 0));
+
+        return acc
+            .Where(s =>
+            {
+                var p = GetSampleCropPath(s);
+                return p is not null && File.Exists(p);
+            })
+            .OrderByDescending(s => s.RecordedAtUtc)
+            .ThenByDescending(s => s.SampleId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private bool MoveSampleBetweenDirs(string sampleId, string srcDir, string dstDir, int newLabel, bool updateTimestamp)
+    {
+        if (sampleId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || sampleId.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        var srcJson = Path.Combine(srcDir, $"{sampleId}.json");
+        if (!File.Exists(srcJson)) return false;
+
+        Directory.CreateDirectory(dstDir);
+
+        ReconDatasetSample? sample;
+        try
+        {
+            sample = JsonSerializer.Deserialize<ReconDatasetSample>(File.ReadAllText(srcJson), JsonOpts);
+        }
+        catch
+        {
+            return false;
+        }
+        if (sample is null) return false;
+
+        var cropFileName = sample.CropFileName;
+        if (!string.IsNullOrWhiteSpace(cropFileName))
+        {
+            var srcCrop = Path.Combine(srcDir, cropFileName);
+            var dstCrop = Path.Combine(dstDir, cropFileName);
+            if (File.Exists(srcCrop))
+            {
+                if (File.Exists(dstCrop)) File.Delete(dstCrop);
+                File.Move(srcCrop, dstCrop);
+            }
+        }
+        else
+        {
+            var fallbackPng = Path.Combine(srcDir, $"{sampleId}.png");
+            if (File.Exists(fallbackPng))
+            {
+                cropFileName = $"{sampleId}.png";
+                sample.CropFileName = cropFileName;
+                var dstCrop = Path.Combine(dstDir, cropFileName);
+                if (File.Exists(dstCrop)) File.Delete(dstCrop);
+                File.Move(fallbackPng, dstCrop);
+            }
+        }
+
+        sample.Label = newLabel;
+        if (updateTimestamp) sample.RecordedAtUtc = DateTime.UtcNow;
+
+        var dstJson = Path.Combine(dstDir, $"{sampleId}.json");
+        WriteAllTextAtomic(dstJson, JsonSerializer.Serialize(sample, JsonOpts));
+        try { if (File.Exists(srcJson)) File.Delete(srcJson); } catch { }
+        return true;
+    }
+
+    private static bool DeleteSampleInDir(string sampleId, string dir)
+    {
+        if (string.IsNullOrWhiteSpace(sampleId) ||
+            sampleId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            sampleId.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        var jsonPath = Path.Combine(dir, $"{sampleId}.json");
+        var deletedAny = false;
+        string? cropFileName = null;
+        if (File.Exists(jsonPath))
+        {
+            try
+            {
+                var sample = JsonSerializer.Deserialize<ReconDatasetSample>(File.ReadAllText(jsonPath), JsonOpts);
+                cropFileName = sample?.CropFileName;
+            }
+            catch
+            {
+                // Still remove malformed JSON below
+            }
+            try { File.Delete(jsonPath); deletedAny = true; } catch { }
+        }
+
+        if (!string.IsNullOrWhiteSpace(cropFileName))
+        {
+            var cropPath = Path.Combine(dir, cropFileName);
+            if (File.Exists(cropPath))
+            {
+                try { File.Delete(cropPath); deletedAny = true; } catch { }
+            }
+        }
+
+        var defaultPng = Path.Combine(dir, $"{sampleId}.png");
+        if (File.Exists(defaultPng))
+        {
+            try { File.Delete(defaultPng); deletedAny = true; } catch { }
+        }
+        return deletedAny;
+    }
+
+    private static string? GetCropFullPath(ReconDatasetSample sample, string dir)
+    {
+        if (!string.IsNullOrWhiteSpace(sample.CropFileName))
+            return Path.Combine(dir, sample.CropFileName);
+        if (!string.IsNullOrWhiteSpace(sample.SampleId))
+            return Path.Combine(dir, $"{sample.SampleId}.png");
+        return null;
+    }
+
+    private static bool HasRealCoords(double lat, double lon) =>
+        Math.Abs(lat) > 0.001 || Math.Abs(lon) > 0.001;
+
+    private static bool IsDuplicateCoord(List<(double Lat, double Lon)> existing, double lat, double lon)
+    {
+        const double latEps = 0.00027; // ~30 m
+        const double lonEps = 0.00042; // ~30 m at mid-latitudes
+        foreach (var (eLat, eLon) in existing)
+        {
+            if (Math.Abs(eLat - lat) <= latEps && Math.Abs(eLon - lon) <= lonEps)
+                return true;
+        }
+        return false;
     }
 
     public ReconDatasetSummary GetSummary()
@@ -141,31 +447,43 @@ public sealed class ReconDatasetStore
         return new ReconDatasetSummary(pos, neg, pos + neg, _datasetDir);
     }
 
+    public (int PositivePng, int NegativePng, int TotalPng) GetPngCounts()
+    {
+        var pos = Directory.Exists(_posDir) ? Directory.GetFiles(_posDir, "*.png").Length : 0;
+        var neg = Directory.Exists(_negDir) ? Directory.GetFiles(_negDir, "*.png").Length : 0;
+        return (pos, neg, pos + neg);
+    }
+
     public List<ReconDatasetSample> LoadAllSamples()
     {
         var list = new List<ReconDatasetSample>();
-        ReadDir(_posDir, 1, list);
-        ReadDir(_negDir, 0, list);
+        list.AddRange(LoadDir(_posDir, 1));
+        list.AddRange(LoadDir(_negDir, 0));
         return list;
+    }
 
-        static void ReadDir(string dir, int fallbackLabel, List<ReconDatasetSample> acc)
+    private static List<ReconDatasetSample> LoadDir(string dir, int fallbackLabel)
+    {
+        var acc = new List<ReconDatasetSample>();
+        if (!Directory.Exists(dir)) return acc;
+        foreach (var file in Directory.GetFiles(dir, "*.json").OrderBy(f => f))
         {
-            if (!Directory.Exists(dir)) return;
-            foreach (var file in Directory.GetFiles(dir, "*.json").OrderBy(f => f))
+            try
             {
-                try
-                {
-                    var sample = JsonSerializer.Deserialize<ReconDatasetSample>(File.ReadAllText(file), JsonOpts);
-                    if (sample is null) continue;
-                    if (sample.Label is not (0 or 1)) sample.Label = fallbackLabel;
-                    acc.Add(sample);
-                }
-                catch
-                {
-                    // Skip malformed sample JSON cleanly
-                }
+                var sample = JsonSerializer.Deserialize<ReconDatasetSample>(File.ReadAllText(file), JsonOpts);
+                if (sample is null) continue;
+                if (sample.Label is not (0 or 1 or -1)) sample.Label = fallbackLabel;
+                if (fallbackLabel is 0 or 1) sample.Label = fallbackLabel;
+                if (string.IsNullOrWhiteSpace(sample.SampleId))
+                    sample.SampleId = Path.GetFileNameWithoutExtension(file);
+                acc.Add(sample);
+            }
+            catch
+            {
+                // Skip malformed sample JSON cleanly
             }
         }
+        return acc;
     }
 
     public static ThresholdCalibrationResult CalibrateOptimalThreshold(IReadOnlyList<ReconDatasetSample> samples)

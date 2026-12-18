@@ -2491,6 +2491,140 @@ var tests = new List<(string Name, Action Run)>
             }
         }
     }),
+    ("53. ReconModelBuilderGate enforces 4 real action prerequisites and parses trainer epoch progress", () =>
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"urbext_gate_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpRoot);
+        try
+        {
+            var ds = new ReconDatasetStore(tmpRoot);
+            var gate = new ReconModelBuilderGate(tmpRoot);
+
+            var r0 = gate.Evaluate(ds);
+            AssertTrue(!r0.IsUnlocked && r0.CompletedSteps == 0, "Fresh workspace must start locked (0/4)");
+
+            // Scan alone does not unlock
+            gate.RecordScanCompleted();
+            var r1 = gate.Evaluate(ds);
+            AssertTrue(!r1.IsUnlocked && r1.HasScanStep && r1.CompletedSteps == 1, "Scan unlocks step 1 only");
+
+            // Calibration rejected before PNG minimums exist
+            var calFail = gate.RunDatasetCalibration(ds);
+            AssertTrue(!calFail.Accepted, "Calibration must fail when <16 PNG crops exist");
+
+            // Create 8 positive + 8 negative real dummy PNG + JSON pairs (16 total)
+            var dummyPng = new byte[64];
+            dummyPng[0] = 0x89; dummyPng[1] = 0x50; dummyPng[2] = 0x4E; dummyPng[3] = 0x47;
+            var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18 };
+            for (var i = 0; i < 8; i++)
+            {
+                ds.RecordFeedback(new ReconCandidate { Id = $"p{i}", ConfidencePercent = 78 + (i % 5) }, true, opts, 0, dummyPng);
+                ds.RecordFeedback(new ReconCandidate { Id = $"n{i}", ConfidencePercent = 35 + (i % 5) }, false, opts, 0, dummyPng);
+            }
+
+            // Still locked until calibration step actually runs (no toggle)
+            var r3 = gate.Evaluate(ds);
+            AssertTrue(!r3.IsUnlocked && r3.CompletedSteps == 3 && r3.TotalPng == 16, $"Expected 3/4 before calibration, got {r3.CompletedSteps}/4 (png={r3.TotalPng})");
+
+            var calOk = gate.RunDatasetCalibration(ds);
+            AssertTrue(calOk.Accepted, "Calibration succeeds once >=16 PNG crops (+>=4 / ->=4) exist");
+
+            var r4 = gate.Evaluate(ds);
+            AssertTrue(r4.IsUnlocked && r4.CompletedSteps == 4 && r4.LastCalibratedThreshold.HasValue, "All 4 completed actions unlock the builder");
+
+            var parsed = ReconModelBuilderGate.ParseTrainerEpochLine("Epoch 07/20 | loss=0.4123 | val_auc=0.9150 | val_f1=0.8400 @ th=0.52");
+            AssertTrue(parsed is not null, "Epoch line should parse");
+            AssertEqual(parsed!.Epoch, 7, "Parsed epoch");
+            AssertEqual(parsed.TotalEpochs, 20, "Parsed total epochs");
+            AssertTrue(parsed.ValAuc is > 0.91 && parsed.ValAuc < 0.92, "Parsed val_auc");
+            AssertTrue(parsed.ValF1 is > 0.83 && parsed.ValF1 < 0.85, "Parsed val_f1");
+            AssertTrue(parsed.BestThreshold is > 0.51 && parsed.BestThreshold < 0.53, "Parsed threshold");
+            AssertTrue(ReconModelBuilderGate.ParseTrainerEpochLine("Random log line") is null, "Non-epoch line returns null");
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true); } catch { }
+        }
+    }),
+    ("ReconDatasetStore: raw unreviewed queue, card triage resolve/undo, dedup & manual sifting", () =>
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"urbext_triage_test_{Guid.NewGuid():N}");
+        try
+        {
+            var ds = new ReconDatasetStore(tmpRoot);
+            var dummyPng = new byte[64];
+            dummyPng[0] = 0x89; dummyPng[1] = 0x50; dummyPng[2] = 0x4E; dummyPng[3] = 0x47;
+            var opts = new ReconScanOptions { Profile = "all", ScanZoom = 18, SatelliteSource = "google" };
+
+            var batch = new List<(ReconCandidate, byte[]?)>
+            {
+                (new ReconCandidate { Id = "c1", Title = "Завод 1", Lat = 55.7500, Lon = 37.6100, ConfidencePercent = 76 }, dummyPng),
+                (new ReconCandidate { Id = "c2", Title = "Дубликат 1", Lat = 55.7501, Lon = 37.6101, ConfidencePercent = 74 }, dummyPng), // within ~30m -> dedup
+                (new ReconCandidate { Id = "c3", Title = "Склад 2", Lat = 55.7600, Lon = 37.6200, ConfidencePercent = 62 }, dummyPng),
+                (new ReconCandidate { Id = "c4", Title = "Пустой", Lat = 55.7700, Lon = 37.6300, ConfidencePercent = 55 }, null), // no PNG -> skip
+                (new ReconCandidate { Id = "c5", Title = "Ферма 3", Lat = 55.7800, Lon = 37.6400, ConfidencePercent = 58 }, dummyPng),
+            };
+
+            var added = ds.RecordUnreviewedBatch(batch, opts, 0.01);
+            AssertEqual(added, 3, "Should enqueue 3 unique PNG raw crops");
+            AssertEqual(ds.GetUnreviewedCount(), 3, "Unreviewed count should be 3");
+            AssertEqual(ds.GetSummary().TotalCount, 0, "Unreviewed queue must not pollute labeled summary");
+            AssertEqual(ds.GetPngCounts().TotalPng, 0, "Unreviewed queue must not pollute labeled PNG counts");
+
+            // Re-scanning same area adds 0 duplicates
+            AssertEqual(ds.RecordUnreviewedBatch(batch, opts, 0.01), 0, "Repeated scan should dedup existing raw crops");
+
+            var queue = ds.LoadUnreviewedSamples();
+            AssertEqual(queue.Count, 3, "Should load 3 unreviewed cards");
+            AssertTrue(queue.All(s => s.Label == -1 && File.Exists(ds.GetSampleCropPath(s)!)), "All cards have Label=-1 and existing crop");
+
+            // Resolve first as positive, second as negative
+            var firstId = queue[0].SampleId;
+            var secondId = queue[1].SampleId;
+            var thirdId = queue[2].SampleId;
+
+            AssertTrue(ds.ResolveUnreviewed(firstId, isPositive: true), "Resolve first as positive");
+            AssertTrue(ds.ResolveUnreviewed(secondId, isPositive: false), "Resolve second as negative");
+            AssertEqual(ds.GetUnreviewedCount(), 1, "1 card should remain unreviewed");
+            AssertEqual(ds.GetPngCounts().PositivePng, 1, "Positive PNG count = 1");
+            AssertEqual(ds.GetPngCounts().NegativePng, 1, "Negative PNG count = 1");
+
+            // Undo second back to unreviewed
+            AssertTrue(ds.UndoReviewToUnreviewed(secondId, wasPositive: false), "Undo second back to queue");
+            AssertEqual(ds.GetUnreviewedCount(), 2, "Unreviewed count back to 2 after undo");
+            AssertEqual(ds.GetPngCounts().NegativePng, 0, "Negative PNG count back to 0");
+
+            // Delete third card from queue
+            AssertTrue(ds.DeleteUnreviewed(thirdId), "Delete third unreviewed card");
+            AssertEqual(ds.GetUnreviewedCount(), 1, "1 card remains after delete");
+
+            // Manual sifting: relabel positive -> negative and verify filter
+            AssertTrue(ds.RelabelSample(firstId, currentIsPositive: true, newIsPositive: false), "Flip positive to negative");
+            AssertEqual(ds.LoadLabeledSamplesWithCrops("positive").Count, 0, "Positive filter empty after flip");
+            AssertEqual(ds.LoadLabeledSamplesWithCrops("negative").Count, 1, "Negative filter has 1 after flip");
+            AssertEqual(ds.LoadLabeledSamplesWithCrops("all").Count, 1, "All filter has 1");
+
+            // Delete labeled sample
+            AssertTrue(ds.DeleteLabeledSample(firstId, isPositive: false), "Delete labeled sample");
+            AssertEqual(ds.GetPngCounts().TotalPng, 0, "All labeled PNGs removed");
+
+            // Raw image import skips unsupported extensions
+            var imgPath = Path.Combine(tmpRoot, "sample_ext.png");
+            var txtPath = Path.Combine(tmpRoot, "ignore_me.txt");
+            File.WriteAllBytes(imgPath, dummyPng);
+            File.WriteAllText(txtPath, "hello world");
+            AssertEqual(ds.ImportRawImagesToUnreviewed([imgPath, txtPath]), 1, "Import should take image only");
+            AssertEqual(ds.GetUnreviewedCount(), 2, "Queue now has 2 cards after import");
+
+            // Path traversal guard
+            AssertTrue(!ds.DeleteUnreviewed("../evil"), "Path traversal must be rejected");
+            AssertTrue(!ds.ResolveUnreviewed("../evil", true), "Path traversal must be rejected");
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true); } catch { }
+        }
+    }),
 };
 
 var passed = 0;

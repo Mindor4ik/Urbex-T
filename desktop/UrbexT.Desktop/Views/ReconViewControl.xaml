@@ -278,6 +278,7 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
@@ -320,8 +321,30 @@
                             </Button>
                         </Grid>
 
+                        <!-- Optional Workbench Mode Tabs (shown when ExperimentalModelBuilderEnabled is ON in Settings) -->
+                        <Border x:Name="ScannerModeTabBar" Grid.Row="1" Visibility="Collapsed"
+                                Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="2" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="TabScanModeBtn" Grid.Column="0" Content="Сканирование" Style="{StaticResource FilterPillActiveButton}"
+                                        Padding="6,4" FontSize="11" Click="OnScannerModeTabClick" Tag="scan"/>
+                                <Button x:Name="TabBuilderModeBtn" Grid.Column="1" Content="Обучение" Style="{StaticResource FilterPillButton}"
+                                        Padding="6,4" FontSize="11" Click="OnScannerModeTabClick" Tag="builder"/>
+                                <Button x:Name="TabPopOutBuilderBtn" Grid.Column="2" Style="{StaticResource TacticalButton}" Width="28" Height="24" Padding="0" Margin="3,0,0,0"
+                                        Background="Transparent" BorderThickness="0" ToolTip="Открыть обучение по карточкам и сборщик в отдельном окне" Click="OnPopOutBuilderClick">
+                                    <Path Data="M14,4 H20 V10 M20,4 L11,13 M10,6 H6 C4.9,6 4,6.9 4,8 V18 C4,19.1 4.9,20 6,20 H16 C17.1,20 18,19.1 18,18 V14"
+                                          Stroke="#6DB386" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="12" Height="12" Stretch="Uniform"/>
+                                </Button>
+                            </Grid>
+                        </Border>
+
                         <!-- IDLE VIEW: Settings + Scan Action Buttons -->
-                        <Grid x:Name="ScanSettingsPanel" Grid.Row="1">
+                        <Grid x:Name="ScanSettingsPanel" Grid.Row="2">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
@@ -502,7 +525,7 @@
                         </Grid>
 
                         <!-- ACTIVE SCAN VIEW: Stages from Start to Finish (replaces Settings during Scan) -->
-                        <Grid x:Name="ScanStagesPanel" Grid.Row="1" Visibility="Collapsed">
+                        <Grid x:Name="ScanStagesPanel" Grid.Row="2" Visibility="Collapsed">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
@@ -641,6 +664,19 @@
                                 <Button x:Name="StagesCancelBtn" Content="Остановить сканирование" Style="{StaticResource DangerButton}"
                                         Padding="10,7" Click="OnCancelScanClick"/>
                             </StackPanel>
+                        </Grid>
+
+                        <!-- MODEL BUILDER TAB VIEW (docked; can be popped out into ModelBuilderWindow) -->
+                        <Grid x:Name="ModelBuilderTabPanel" Grid.Row="2" Visibility="Collapsed">
+                            <Border x:Name="ModelBuilderHost"/>
+                            <Border x:Name="ModelBuilderPoppedPlaceholder" Visibility="Collapsed"
+                                    Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="14">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <TextBlock Text="Сборщик открыт в отдельном окне" FontSize="12.5" FontWeight="SemiBold" Foreground="#6DB386" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Можно свободно размечать + / − на карте, окно обновится автоматически." FontSize="11" Foreground="#98A49E" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,10"/>
+                                    <Button Content="Вернуть во вкладку" Style="{StaticResource TacticalButton}" Padding="10,6" HorizontalAlignment="Center" Click="OnDockBuilderBackClick"/>
+                                </StackPanel>
+                            </Border>
                         </Grid>
                     </Grid>
                 </Border>

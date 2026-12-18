@@ -30,6 +30,8 @@
     <Resource Include="..\assets\icon.ico">
       <Link>Assets\icon.ico</Link>
     </Resource>
+    <EmbeddedResource Include="..\ml\train_recon_classifier.py" LogicalName="UrbexT.Desktop.ml.train_recon_classifier.py" />
+    <EmbeddedResource Include="..\ml\requirements.txt" LogicalName="UrbexT.Desktop.ml.requirements.txt" />
   </ItemGroup>
 
   <Target Name="ExcludeStaticLibsFromNativeAssets" AfterTargets="ResolvePackageAssets">

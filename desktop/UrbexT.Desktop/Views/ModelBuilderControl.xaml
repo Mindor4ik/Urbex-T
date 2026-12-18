@@ -1,0 +1,392 @@
+<UserControl x:Class="UrbexT.Desktop.Views.ModelBuilderControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="#E6EBE8"
+             Focusable="True"
+             PreviewKeyDown="OnControlPreviewKeyDown">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header status row -->
+        <Border Grid.Row="0" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <TextBlock x:Name="ModelStatusTitleText" Text="Stage 2 ONNX · проверка..." FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="DatasetSummaryText" Text="Датасет: 0 PNG (+0 / −0)" FontFamily="Consolas" FontSize="10" Foreground="#98A49E" Margin="0,2,0,0"/>
+                </StackPanel>
+                <Border x:Name="ReadinessBadge" Grid.Column="1" Background="#1E211A" BorderBrush="#DF9E43" BorderThickness="1" CornerRadius="5" Padding="7,2" VerticalAlignment="Center">
+                    <TextBlock x:Name="ReadinessBadgeText" Text="0/4" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#DF9E43"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Mode Switcher: Сборка | Карточки (Обучение) | Отсеивание -->
+        <Border Grid.Row="1" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="2" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="ModeCardsBtn" Grid.Column="0" Content="Карточки" Style="{StaticResource FilterPillButton}"
+                        Padding="4,4.5" FontSize="11" Tag="cards" Click="OnModeSwitchClick"/>
+                <Button x:Name="ModeSiftBtn" Grid.Column="1" Content="Отсеивание" Style="{StaticResource FilterPillButton}"
+                        Padding="4,4.5" FontSize="11" Tag="sift" Click="OnModeSwitchClick"/>
+                <Button x:Name="ModeBuildBtn" Grid.Column="2" Content="Сборка" Style="{StaticResource FilterPillActiveButton}"
+                        Padding="4,4.5" FontSize="11" Tag="build" Click="OnModeSwitchClick"/>
+            </Grid>
+        </Border>
+
+        <!-- MODE 1: BUILDER (existing ONNX assembly workbench) -->
+        <Grid x:Name="BuildModePanel" Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
+                <StackPanel>
+                    <!-- Dataset Readiness Checklist -->
+                    <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,9" Margin="0,0,0,8">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Готовность датасета" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8"/>
+                                <Button x:Name="RefreshBtn" Grid.Column="1" Content="Обновить" Style="{StaticResource GhostButton}" Padding="6,1" FontSize="10.5" Foreground="#6DB386" Click="OnRefreshClick"/>
+                            </Grid>
+
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="3" Height="5" ClipToBounds="True" Margin="0,0,0,7">
+                                <Border x:Name="ReadinessProgressFill" Background="#DF9E43" CornerRadius="2" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+                                    <Border.RenderTransform>
+                                        <ScaleTransform x:Name="ReadinessProgressScale" ScaleX="0" ScaleY="1"/>
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Border>
+
+                            <TextBlock x:Name="StepScanText" Text="○  Скан сектора в Разведке (0/1)" FontSize="11" Foreground="#98A49E" Margin="0,0,0,2.5" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="StepPosText" Text="○  Примеры «+» заброшка (0/4 PNG)" FontSize="11" Foreground="#98A49E" Margin="0,0,0,2.5" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="StepNegText" Text="○  Примеры «−» фон и всего (0/4 «−» · 0/16 PNG)" FontSize="11" Foreground="#98A49E" Margin="0,0,0,2.5" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="StepCalText" Text="○  Калибровка порога по датасету" FontSize="11" Foreground="#98A49E" Margin="0,0,0,6" TextWrapping="Wrap"/>
+
+                            <WrapPanel>
+                                <Button x:Name="CalibrateBtn" Content="Проверить и откалибровать" Style="{StaticResource TacticalButton}" Padding="9,5" FontSize="11" Margin="0,0,6,2" Click="OnCalibrateClick"/>
+                                <Button x:Name="OpenDatasetDirBtn" Content="Папка датасета" Style="{StaticResource TacticalButton}" Padding="9,5" FontSize="11" Margin="0,0,0,2" Click="OnOpenDatasetDirClick"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Architecture & Training Parameters -->
+                    <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,9" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock Text="Параметры сборки бинарной модели" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" Margin="0,0,0,7"/>
+
+                            <TextBlock Text="Архитектура" FontSize="10.5" Foreground="#98A49E" Margin="0,0,0,3"/>
+                            <ComboBox x:Name="ArchPresetBox" Style="{StaticResource TacticalComboBox}" Margin="0,0,0,8"/>
+
+                            <Grid Margin="0,0,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Эпохи обучения" FontSize="10.5" Foreground="#98A49E"/>
+                                <TextBlock x:Name="EpochsValueText" Grid.Column="1" Text="20" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#6DB386"/>
+                            </Grid>
+                            <Slider x:Name="EpochsSlider" Style="{StaticResource TacticalSlider}" Minimum="8" Maximum="50" Value="20"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,8" ValueChanged="OnEpochsSliderChanged"/>
+
+                            <!-- Python Environment Status -->
+                            <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="EnvStatusText" Grid.Column="0" Text="Окружение Python не проверялось" FontSize="10.5" Foreground="#98A49E" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <Button x:Name="RecheckEnvBtn" Grid.Column="1" Content="Проверить" Style="{StaticResource TacticalButton}" Padding="7,3" FontSize="10.5" VerticalAlignment="Center" Click="OnRecheckEnvClick"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Action Feedback Banner -->
+                    <TextBlock x:Name="ActionStatusText" Visibility="Collapsed" FontSize="11" Foreground="#98A49E" TextWrapping="Wrap" Margin="2,0,2,8"/>
+
+                    <!-- Training Progress Bar -->
+                    <StackPanel x:Name="TrainProgressPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                        <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Height="8" ClipToBounds="True">
+                            <Border x:Name="TrainProgressFill" Background="#5B9D72" CornerRadius="3" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform x:Name="TrainProgressScale" ScaleX="0" ScaleY="1"/>
+                                </Border.RenderTransform>
+                            </Border>
+                        </Border>
+                        <TextBlock x:Name="TrainProgressText" Text="0%" FontFamily="Consolas" FontSize="10.5" Foreground="#98A49E" Margin="0,3,0,0"/>
+                    </StackPanel>
+
+                    <!-- Live Console Output -->
+                    <TextBox x:Name="LogBox" Visibility="Collapsed" IsReadOnly="True" AcceptsReturn="True"
+                             TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             Height="118" Background="#080A09" Foreground="#B5C4BC" BorderBrush="#252E2A" BorderThickness="1"
+                             FontFamily="Consolas" FontSize="10" Padding="6,5" Margin="0,0,0,6"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Action Footer -->
+            <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                <Button x:Name="InstallEnvBtn" Content="Установить окружение ML (PyTorch / ONNX)" Style="{StaticResource TacticalButton}"
+                        Padding="10,7" Margin="0,0,0,6" Visibility="Collapsed" Click="OnInstallEnvClick"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BuildModelBtn" Grid.Column="0" Content="Собрать recon-model.onnx" Style="{StaticResource PrimaryButton}" Click="OnBuildModelClick"/>
+                    <Button x:Name="CancelBtn" Grid.Column="2" Content="Отмена" Style="{StaticResource TacticalButton}" Padding="10,7" Visibility="Collapsed" Click="OnCancelClick"/>
+                    <Button x:Name="CopyCmdBtn" Grid.Column="2" Style="{StaticResource TacticalButton}" Width="34" Padding="0"
+                            ToolTip="Скопировать команду обучения для терминала" Click="OnCopyCmdClick">
+                        <Path Data="{StaticResource IconCopyGeom}" Stroke="#98A49E" StrokeThickness="1.7"
+                              Width="13" Height="13" Stretch="Uniform"/>
+                    </Button>
+                    <Button x:Name="PopOutBtn" Grid.Column="4" Style="{StaticResource TacticalButton}" Width="34" Padding="0"
+                            ToolTip="Открыть обучение и сборщик в отдельном окне поверх карты" Click="OnPopOutClick">
+                        <Path Data="M14,4 H20 V10 M20,4 L11,13 M10,6 H6 C4.9,6 4,6.9 4,8 V18 C4,19.1 4.9,20 6,20 H16 C17.1,20 18,19.1 18,18 V14"
+                              Stroke="#6DB386" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Width="13" Height="13" Stretch="Uniform"/>
+                    </Button>
+                </Grid>
+            </StackPanel>
+        </Grid>
+
+        <!-- MODE 2: CARD-BY-CARD TRIAGE (1..N unreviewed raw satellite crops) -->
+        <Grid x:Name="CardsModePanel" Grid.Row="2" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Card Progress Header -->
+            <Border Grid.Row="0" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
+                <StackPanel>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="CardCounterText" Text="Снимок 0 из 0" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8"/>
+                        <TextBlock x:Name="CardSessionTallyText" Grid.Column="1" Text="+0 / −0" FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386"/>
+                    </Grid>
+                    <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="3" Height="5" ClipToBounds="True">
+                        <Border x:Name="CardProgressFill" Background="#6DB386" CornerRadius="2" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="CardProgressScale" ScaleX="0" ScaleY="1"/>
+                            </Border.RenderTransform>
+                        </Border>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Active Card Content -->
+            <Border x:Name="ActiveCardContainer" Grid.Row="1" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Satellite Image Preview -->
+                    <Border Grid.Row="0" Background="#080A09" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="6"
+                            ClipToBounds="True" MinHeight="160" Cursor="Hand"
+                            MouseLeftButtonDown="OnCardImageMouseDown" ToolTip="Нажмите, чтобы открыть снимок крупно">
+                        <Grid>
+                            <Image x:Name="CardImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <Border x:Name="CardConfidenceBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
+                                    Background="#CC0C0F0E" BorderBrush="#DF9E43" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                <TextBlock x:Name="CardConfidenceText" Text="—" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#DF9E43"/>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6">
+                                <Button x:Name="CardLocateBtn" Style="{StaticResource TacticalButton}" Padding="6,3" FontSize="10" Margin="0,0,4,0"
+                                        Background="#D9101513" ToolTip="Показать точку на карте" Click="OnCardLocateClick">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconLocateGeom}" Stroke="#6DB386" StrokeThickness="1.7" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0"/>
+                                        <TextBlock Text="На карте" FontSize="10" Foreground="#E6EBE8"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="CardZoomBtn" Style="{StaticResource TacticalButton}" Padding="6,3" FontSize="10"
+                                        Background="#D9101513" ToolTip="Открыть снимок в просмотрщике" Click="OnCardZoomClick">
+                                    <Path Data="{StaticResource IconMaximizeGeom}" Stroke="#98A49E" StrokeThickness="1.7" Width="11" Height="11" Stretch="Uniform"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Metadata -->
+                    <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                        <TextBlock x:Name="CardTitleText" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#E6EBE8" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="CardMetaText" Text="—" FontFamily="Consolas" FontSize="10" Foreground="#98A49E" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="CardReasonsText" Text="" FontSize="10.5" Foreground="#6DB386" Margin="0,3,0,0" TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Empty / All Reviewed State -->
+            <Border x:Name="CardsEmptyState" Grid.Row="1" Visibility="Collapsed" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,8">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock Text="Все снимки разобраны" FontSize="13.5" FontWeight="SemiBold" Foreground="#6DB386" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="CardsEmptyHintText" Text="Запустите скан сектора в Разведке или загрузите PNG/JPG — новые снимки появятся здесь для разбора по карточкам."
+                               FontSize="11" Foreground="#98A49E" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,12" MaxWidth="280"/>
+                    <WrapPanel HorizontalAlignment="Center">
+                        <Button Content="Перейти к сборке" Style="{StaticResource PrimaryButton}" Padding="11,6" FontSize="11" Margin="0,0,6,4" Click="OnGoToBuildModeClick"/>
+                        <Button Content="Загрузить PNG" Style="{StaticResource TacticalButton}" Padding="10,6" FontSize="11" Margin="0,0,6,4" Click="OnImportRawImagesClick"/>
+                        <Button Content="Обновить" Style="{StaticResource TacticalButton}" Padding="10,6" FontSize="11" Margin="0,0,0,4" Click="OnRefreshCardsClick"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Decision Buttons & Utilities -->
+            <StackPanel Grid.Row="2">
+                <Grid x:Name="CardDecisionBar" Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="CardRejectBtn" Grid.Column="0" Style="{StaticResource DangerButton}" Padding="6,9" FontSize="11.5" FontWeight="SemiBold"
+                            Content="✕ Неверно (←)" ToolTip="Отправить в «negative» (фон / ложное срабатывание). Клавиша ← или A" Click="OnCardRejectClick"/>
+                    <Button x:Name="CardSkipBtn" Grid.Column="2" Style="{StaticResource TacticalButton}" Padding="9,9" FontSize="11"
+                            Content="↓" ToolTip="Отложить в конец очереди. Клавиша ↓, S или Пробел" Click="OnCardSkipClick"/>
+                    <Button x:Name="CardConfirmBtn" Grid.Column="4" Style="{StaticResource PrimaryButton}" Padding="6,9" FontSize="11.5" FontWeight="SemiBold"
+                            Content="✓ Верно (→)" ToolTip="Отправить в «positive» (подтверждённая заброшка). Клавиша → или D" Click="OnCardConfirmClick"/>
+                </Grid>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="CardUndoBtn" Grid.Column="0" Style="{StaticResource GhostButton}" Padding="5,3" FontSize="10.5"
+                            IsEnabled="False" ToolTip="Вернуть предыдущий снимок в очередь (Z / Ctrl+Z)" Click="OnCardUndoClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconRotateCcwGeom}" Stroke="#98A49E" StrokeThickness="1.7" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0"/>
+                            <TextBlock Text="Назад (Z)" Foreground="#98A49E"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="CardDeleteBtn" Grid.Column="2" Style="{StaticResource GhostButton}" Padding="6,3" FontSize="10.5" Foreground="#DC6860"
+                            ToolTip="Удалить мусорный снимок из очереди (Delete)" Click="OnCardDeleteClick" Content="Удалить"/>
+                    <Button x:Name="CardImportBtn" Grid.Column="3" Style="{StaticResource GhostButton}" Padding="6,3" FontSize="10.5" Foreground="#6DB386"
+                            ToolTip="Добавить свои PNG/JPG снимки в очередь карточек" Click="OnImportRawImagesClick" Content="+ PNG"/>
+                </Grid>
+            </StackPanel>
+        </Grid>
+
+        <!-- MODE 3: MANUAL SIFTING (review, flip + / −, delete already labeled crops) -->
+        <Grid x:Name="SiftModePanel" Grid.Row="2" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Filter Strip -->
+            <Grid Grid.Row="0" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="4"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="4"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="SiftFilterAllBtn" Grid.Column="0" Content="Все" Style="{StaticResource FilterPillActiveButton}" Padding="8,3" FontSize="10.5" Tag="all" Click="OnSiftFilterClick"/>
+                <Button x:Name="SiftFilterPosBtn" Grid.Column="2" Content="+ Верно" Style="{StaticResource FilterPillButton}" Padding="8,3" FontSize="10.5" Tag="positive" Click="OnSiftFilterClick"/>
+                <Button x:Name="SiftFilterNegBtn" Grid.Column="4" Content="− Фон" Style="{StaticResource FilterPillButton}" Padding="8,3" FontSize="10.5" Tag="negative" Click="OnSiftFilterClick"/>
+                <Button Grid.Column="6" Content="Обновить" Style="{StaticResource GhostButton}" Padding="5,2" FontSize="10.5" Foreground="#6DB386" Click="OnRefreshSiftClick"/>
+            </Grid>
+
+            <!-- Scrollable Labeled Samples List -->
+            <ScrollViewer x:Name="SiftScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,2,0">
+                <ItemsControl x:Name="SiftList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="7" Padding="6" Margin="0,0,0,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="54"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Width="54" Height="54" CornerRadius="5" ClipToBounds="True" Background="#080A09"
+                                            BorderBrush="{Binding BadgeBrush}" BorderThickness="1" Cursor="Hand"
+                                            Tag="{Binding CropPath}" MouseLeftButtonDown="OnSiftThumbMouseDown" ToolTip="Открыть крупно">
+                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Border>
+
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                            <Border Background="{Binding BadgeBgBrush}" BorderBrush="{Binding BadgeBrush}" BorderThickness="1" CornerRadius="3" Padding="4,0" Margin="0,0,5,0">
+                                                <TextBlock Text="{Binding BadgeText}" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="{Binding BadgeBrush}"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding ConfidenceText}" FontFamily="Consolas" FontSize="10" Foreground="#98A49E" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="SemiBold" Foreground="#E6EBE8" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding MetaText}" FontFamily="Consolas" FontSize="9.5" Foreground="#6B7771" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0">
+                                        <Button Style="{StaticResource TacticalButton}" Width="26" Height="26" Padding="0" Margin="0,0,4,0"
+                                                Content="⇄" FontSize="12" Foreground="#6DB386" ToolTip="Сменить метку (+ ↔ −)"
+                                                Tag="{Binding SampleId}" Click="OnSiftFlipClick"/>
+                                        <Button Style="{StaticResource TacticalButton}" Width="26" Height="26" Padding="0"
+                                                ToolTip="Удалить снимок из датасета" Tag="{Binding SampleId}" Click="OnSiftDeleteClick">
+                                            <Path Data="{StaticResource IconCloseGeom}" Stroke="#DC6860" StrokeThickness="1.8" Width="10" Height="10" Stretch="Uniform"/>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Empty Sifting State -->
+            <Border x:Name="SiftEmptyState" Grid.Row="1" Visibility="Collapsed" Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="8" Padding="14">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock Text="В этом фильтре пока пусто" FontSize="12.5" FontWeight="SemiBold" Foreground="#98A49E" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Разметьте снимки в режиме «Карточки» или кнопками «+» / «−» на карте."
+                               FontSize="10.5" Foreground="#6B7771" TextWrapping="Wrap" TextAlignment="Center" Margin="0,5,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Footer -->
+            <Grid Grid.Row="2" Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="SiftSummaryText" Text="Показано: 0 снимков" FontFamily="Consolas" FontSize="10" Foreground="#98A49E" VerticalAlignment="Center"/>
+                <Button Grid.Column="1" Content="К карточкам →" Style="{StaticResource GhostButton}" Padding="6,2" FontSize="10.5" Foreground="#6DB386" Click="OnGoToCardsModeClick"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

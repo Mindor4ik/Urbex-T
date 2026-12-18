@@ -40,6 +40,7 @@ public partial class SettingsViewControl : UserControl
     public event Action? SettingsUpdated;
     public event Action? OpenCommsRequested;
     public event Action? OpenReconRequested;
+    public event Action<bool>? OpenModelBuilderRequested;
     public event Action? AiModelChanged;
 
     public SettingsViewControl()
@@ -229,7 +230,8 @@ public partial class SettingsViewControl : UserControl
 
         ExperimentalReconSwitch.SetCheckedSilently(s.ExperimentalReconEnabled);
         ShowReconNoticeSwitch.SetCheckedSilently(!s.ExperimentalReconNoticeDismissed);
-        UpdateExperimentUiState(s.ExperimentalReconEnabled);
+        ExperimentalModelBuilderSwitch.SetCheckedSilently(s.ExperimentalModelBuilderEnabled);
+        UpdateExperimentUiState(s.ExperimentalReconEnabled, s.ExperimentalModelBuilderEnabled);
 
         var scale = Math.Clamp(s.UiScalePercent, 75, 160);
         UiScaleSlider.Value = scale;
@@ -245,7 +247,7 @@ public partial class SettingsViewControl : UserControl
         _suppress = false;
     }
 
-    private void UpdateExperimentUiState(bool reconEnabled)
+    private void UpdateExperimentUiState(bool reconEnabled, bool builderEnabled)
     {
         OpenReconFromSettingsBtn.IsEnabled = reconEnabled;
         ExpReconStatusText.Text = reconEnabled
@@ -254,6 +256,19 @@ public partial class SettingsViewControl : UserControl
         ExpReconStatusText.Foreground = new SolidColorBrush(reconEnabled
             ? Color.FromRgb(0x6D, 0xB3, 0x86)
             : Color.FromRgb(0x98, 0xA4, 0x9E));
+
+        var canOpenBuilder = reconEnabled && builderEnabled;
+        if (OpenBuilderTabBtn is not null) OpenBuilderTabBtn.IsEnabled = canOpenBuilder;
+        if (OpenBuilderWindowBtn is not null) OpenBuilderWindowBtn.IsEnabled = canOpenBuilder;
+        if (BuilderQuickStatusText is not null)
+        {
+            BuilderQuickStatusText.Text = canOpenBuilder
+                ? "вкл."
+                : (!reconEnabled ? "включите Разведку" : "выкл.");
+            BuilderQuickStatusText.Foreground = new SolidColorBrush(canOpenBuilder
+                ? Color.FromRgb(0x6D, 0xB3, 0x86)
+                : Color.FromRgb(0x98, 0xA4, 0x9E));
+        }
     }
 
     private static int MatchOrNearestOption(int[] allowed, int val) =>
@@ -414,7 +429,8 @@ public partial class SettingsViewControl : UserControl
         s.LowMemoryMode = LowMemorySwitch.IsChecked;
         s.ExperimentalReconEnabled = ExperimentalReconSwitch.IsChecked;
         s.ExperimentalReconNoticeDismissed = !ShowReconNoticeSwitch.IsChecked;
-        UpdateExperimentUiState(s.ExperimentalReconEnabled);
+        s.ExperimentalModelBuilderEnabled = ExperimentalModelBuilderSwitch.IsChecked;
+        UpdateExperimentUiState(s.ExperimentalReconEnabled, s.ExperimentalModelBuilderEnabled);
         s.UiScalePercent = Math.Clamp((int)Math.Round(UiScaleSlider.Value), 75, 160);
         s.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         SettingsUpdated?.Invoke();
@@ -422,6 +438,8 @@ public partial class SettingsViewControl : UserControl
 
     private void OnOpenCommsClick(object sender, RoutedEventArgs e) => OpenCommsRequested?.Invoke();
     private void OnOpenReconClick(object sender, RoutedEventArgs e) => OpenReconRequested?.Invoke();
+    private void OnOpenBuilderTabClick(object sender, RoutedEventArgs e) => OpenModelBuilderRequested?.Invoke(false);
+    private void OnOpenBuilderWindowClick(object sender, RoutedEventArgs e) => OpenModelBuilderRequested?.Invoke(true);
 
     private void OnActivateWorkspaceClick(object sender, RoutedEventArgs e)
     {
@@ -585,9 +603,12 @@ public partial class SettingsViewControl : UserControl
             var snap = ReconModelPaths.PeekModelAvailability();
 
             ReconDatasetSummary? datasetSummary = null;
+            ModelBuilderReadiness? readiness = null;
             try
             {
-                datasetSummary = new ReconDatasetStore().GetSummary();
+                var ds = new ReconDatasetStore();
+                datasetSummary = ds.GetSummary();
+                readiness = new ReconModelBuilderGate().Evaluate(ds);
             }
             catch
             {
@@ -623,6 +644,14 @@ public partial class SettingsViewControl : UserControl
                 if (!_isModelBusy)
                 {
                     DeleteAiModelBtn.IsEnabled = snap.IsUserModelFile;
+                }
+
+                if (readiness is not null && BuilderQuickStatusText is not null)
+                {
+                    var active = ExperimentalReconSwitch.IsChecked && ExperimentalModelBuilderSwitch.IsChecked;
+                    BuilderQuickStatusText.Text = active
+                        ? $"вкл. · {readiness.TotalPng} PNG"
+                        : (!ExperimentalReconSwitch.IsChecked ? "включите Разведку" : "выкл.");
                 }
             });
         });

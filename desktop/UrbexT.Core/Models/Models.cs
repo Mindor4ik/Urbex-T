@@ -487,6 +487,9 @@ public sealed class AppSettings
     [JsonPropertyName("experimentalReconNoticeDismissed")]
     public bool ExperimentalReconNoticeDismissed { get; set; }
 
+    [JsonPropertyName("experimentalModelBuilderEnabled")]
+    public bool ExperimentalModelBuilderEnabled { get; set; }
+
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
 }

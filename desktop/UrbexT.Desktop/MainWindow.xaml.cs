@@ -157,8 +157,14 @@ public partial class MainWindow : Window
         SettingsView.SettingsUpdated += SaveAndRefresh;
         SettingsView.StateReloaded += RefreshAllViews;
         SettingsView.AiModelChanged += () => ReconView.RefreshAiModelState();
+        ReconView.AiModelChanged += () => SettingsView.RefreshAiModelStatusAsync();
         SettingsView.OpenCommsRequested += () => SwitchTab("comms");
         SettingsView.OpenReconRequested += () => SwitchTab("recon");
+        SettingsView.OpenModelBuilderRequested += popOut =>
+        {
+            SwitchTab("recon");
+            ReconView.OpenModelBuilderTab(popOut);
+        };
     }
 
     private void UpdateClock()

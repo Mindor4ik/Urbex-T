@@ -628,6 +628,7 @@ public static class UrbexDbCodec
             SidebarCollapseEnabled = GetBool(el, "sidebarCollapseEnabled") ?? fallback.SidebarCollapseEnabled,
             ExperimentalReconEnabled = GetBool(el, "experimentalReconEnabled") ?? fallback.ExperimentalReconEnabled,
             ExperimentalReconNoticeDismissed = GetBool(el, "experimentalReconNoticeDismissed") ?? fallback.ExperimentalReconNoticeDismissed,
+            ExperimentalModelBuilderEnabled = GetBool(el, "experimentalModelBuilderEnabled") ?? fallback.ExperimentalModelBuilderEnabled,
             UpdatedAt = GetLong(el, "updatedAt") ?? now,
         };
     }

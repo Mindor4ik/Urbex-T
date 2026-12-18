@@ -243,9 +243,13 @@ public partial class ReconViewControl : UserControl
     private bool _hasCompletedStageRun;
     private bool _isScanMenuCollapsed;
     private volatile bool _cachedOnnxLoaded;
+    private bool _isBuilderTabActive;
+    private ModelBuilderControl? _modelBuilder;
+    private ModelBuilderWindow? _modelBuilderWindow;
 
     public event Action<UrbexObject>? AddCandidateToDatabaseRequested;
     public event Action<double, double, int>? ShowOnMapRequested;
+    public event Action? AiModelChanged;
 
     public ReconViewControl()
     {
@@ -445,8 +449,176 @@ public partial class ReconViewControl : UserControl
         _settings = settings;
         _authorNodeId = authorNodeId;
         AddToBaseBtn.Visibility = _settings.EditorEnabled ? Visibility.Visible : Visibility.Collapsed;
+        var builderEnabled = _settings.ExperimentalModelBuilderEnabled;
+        if (ScannerModeTabBar is not null)
+        {
+            ScannerModeTabBar.Visibility = builderEnabled ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (!builderEnabled)
+        {
+            if (_modelBuilderWindow is not null)
+            {
+                try { _modelBuilderWindow.Close(); } catch { }
+            }
+            if (_isBuilderTabActive) SetWorkbenchTab("scan");
+        }
         UpdateOverlay();
         UpdateHud();
+    }
+
+    public void OpenModelBuilderTab(bool popOut = false)
+    {
+        EnsureModelBuilderCreated();
+        if (popOut)
+        {
+            PopOutModelBuilderWindow();
+            return;
+        }
+        if (_settings.ExperimentalModelBuilderEnabled && ScannerModeTabBar is not null)
+        {
+            ScannerModeTabBar.Visibility = Visibility.Visible;
+        }
+        if (_isScanMenuCollapsed)
+        {
+            OnToggleScanMenuClick(this, new RoutedEventArgs());
+        }
+        SetWorkbenchTab("builder");
+    }
+
+    private void EnsureModelBuilderCreated()
+    {
+        if (_modelBuilder is not null) return;
+        _modelBuilder = new ModelBuilderControl
+        {
+            UiScalePercent = _settings.UiScalePercent,
+        };
+        _modelBuilder.ModelBuilt += () =>
+        {
+            RefreshAiModelState();
+            AiModelChanged?.Invoke();
+        };
+        _modelBuilder.PopOutRequested += PopOutModelBuilderWindow;
+        _modelBuilder.ShowOnMapRequested += (lat, lon, zoom) => ShowOnMapRequested?.Invoke(lat, lon, zoom);
+        _modelBuilder.ReadinessUpdated += r => UpdateBuilderTabBadge(r);
+        _modelBuilder.UnreviewedCountChanged += _ => UpdateBuilderTabBadge(null);
+        ModelBuilderHost.Child = _modelBuilder;
+    }
+
+    private ModelBuilderReadiness? _lastBuilderReadiness;
+
+    private void UpdateBuilderTabBadge(ModelBuilderReadiness? readiness)
+    {
+        if (readiness is not null) _lastBuilderReadiness = readiness;
+        if (TabBuilderModeBtn is null) return;
+
+        var pending = _modelBuilder?.LastUnreviewedCount ?? 0;
+        if (pending > 0)
+        {
+            TabBuilderModeBtn.Content = $"Обучение · {pending}";
+        }
+        else if (_lastBuilderReadiness is { } r)
+        {
+            TabBuilderModeBtn.Content = r.IsUnlocked
+                ? "Обучение · 4/4"
+                : $"Обучение ({r.TotalPng})";
+        }
+        else
+        {
+            TabBuilderModeBtn.Content = "Обучение";
+        }
+    }
+
+    private void SetWorkbenchTab(string tab)
+    {
+        var activeStyle = (Style)FindResource("FilterPillActiveButton");
+        var normalStyle = (Style)FindResource("FilterPillButton");
+
+        var toBuilder = string.Equals(tab, "builder", StringComparison.Ordinal);
+        _isBuilderTabActive = toBuilder;
+
+        if (TabScanModeBtn is not null) TabScanModeBtn.Style = toBuilder ? normalStyle : activeStyle;
+        if (TabBuilderModeBtn is not null) TabBuilderModeBtn.Style = toBuilder ? activeStyle : normalStyle;
+
+        if (toBuilder)
+        {
+            EnsureModelBuilderCreated();
+            if (ScanSettingsPanel is not null) ScanSettingsPanel.Visibility = Visibility.Collapsed;
+            if (ScanStagesPanel is not null) ScanStagesPanel.Visibility = Visibility.Collapsed;
+            if (ModelBuilderTabPanel is not null) ModelBuilderTabPanel.Visibility = Visibility.Visible;
+            if (WorkbenchTitleText is not null) WorkbenchTitleText.Text = "Обучение и сборка Stage 2";
+            if (WorkbenchSubtitleText is not null) WorkbenchSubtitleText.Text = "Карточки, отсеивание и сборка ONNX";
+            _modelBuilder?.RefreshStatus(probePythonIfNeeded: true);
+        }
+        else
+        {
+            if (ModelBuilderTabPanel is not null) ModelBuilderTabPanel.Visibility = Visibility.Collapsed;
+            if (_isScanning)
+            {
+                if (ScanStagesPanel is not null) ScanStagesPanel.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                if (ScanSettingsPanel is not null) ScanSettingsPanel.Visibility = Visibility.Visible;
+                if (WorkbenchTitleText is not null) WorkbenchTitleText.Text = "Спутниковая разведка";
+                if (WorkbenchSubtitleText is not null) WorkbenchSubtitleText.Text = "Поиск предполагаемых заброшенных объектов";
+            }
+        }
+    }
+
+    private void OnScannerModeTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag)
+        {
+            SetWorkbenchTab(tag);
+        }
+    }
+
+    private void OnPopOutBuilderClick(object sender, RoutedEventArgs e)
+    {
+        PopOutModelBuilderWindow();
+    }
+
+    private void OnDockBuilderBackClick(object sender, RoutedEventArgs e)
+    {
+        if (_modelBuilderWindow is not null)
+        {
+            _modelBuilderWindow.Close();
+        }
+    }
+
+    private void PopOutModelBuilderWindow()
+    {
+        EnsureModelBuilderCreated();
+        if (_modelBuilderWindow is not null)
+        {
+            if (_modelBuilderWindow.WindowState == WindowState.Minimized)
+                _modelBuilderWindow.WindowState = WindowState.Normal;
+            _modelBuilderWindow.Activate();
+            return;
+        }
+
+        ModelBuilderHost.Child = null;
+        ModelBuilderPoppedPlaceholder.Visibility = Visibility.Visible;
+        var win = new ModelBuilderWindow(_modelBuilder!)
+        {
+            Owner = Window.GetWindow(this),
+        };
+        win.Closed += (_, _) =>
+        {
+            var ctrl = win.DetachBuilder();
+            ModelBuilderPoppedPlaceholder.Visibility = Visibility.Collapsed;
+            ModelBuilderHost.Child = ctrl;
+            _modelBuilderWindow = null;
+        };
+        _modelBuilderWindow = win;
+        win.Show();
+        _modelBuilder?.RefreshStatus(probePythonIfNeeded: true);
+
+        // Return docked sidebar to scanning so user can immediately label targets on the map
+        if (_isBuilderTabActive)
+        {
+            SetWorkbenchTab("scan");
+        }
     }
 
     public bool UseOsmCrossCheck => OsmCheckSwitch.IsChecked;
@@ -755,6 +927,8 @@ public partial class ReconViewControl : UserControl
         if (_scannedZones.Count > 60)
             _scannedZones.RemoveRange(0, _scannedZones.Count - 60);
 
+        ReconModelBuilderGate.TryRecordScanCompletedSafe();
+        _modelBuilder?.RefreshStatus();
         UpdateScannedZonesUi();
     }
 
@@ -2505,6 +2679,43 @@ public partial class ReconViewControl : UserControl
 
         UpdateOverlay();
         RefreshDatasetAndModelStatus();
+        QueueRawCandidatesForReview(items, result.SnowCoverageFrac);
+    }
+
+    private void QueueRawCandidatesForReview(List<ReconCandidateListItem> items, double snowFrac)
+    {
+        if (!_settings.ExperimentalModelBuilderEnabled && !_settings.ExperimentalReconEnabled) return;
+
+        var batch = items
+            .Where(i => i.RawCropPngBytes is { Length: > 32 })
+            .Select(i => (i.Candidate, i.RawCropPngBytes))
+            .ToList();
+        if (batch.Count == 0) return;
+
+        var optsCopy = new ReconScanOptions
+        {
+            Profile = _options.Profile,
+            SatelliteSource = _options.SatelliteSource,
+            ScanZoom = _options.ScanZoom,
+            GridTilesSize = _options.GridTilesSize,
+            MinConfidence = _options.MinConfidence,
+        };
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var added = _dataset.RecordUnreviewedBatch(batch, optsCopy, snowFrac);
+                if (added > 0)
+                {
+                    _ = Dispatcher.BeginInvoke(() => _modelBuilder?.RefreshStatus());
+                }
+            }
+            catch
+            {
+                // Ignore disk errors when accumulating optional raw review queue
+            }
+        });
     }
 
     private void SetScanningUi(bool scanning, string stageText = "", double progress = 0)
@@ -2530,6 +2741,10 @@ public partial class ReconViewControl : UserControl
                 if (ScanMenuCollapsedSummary is not null) ScanMenuCollapsedSummary.Visibility = Visibility.Collapsed;
                 if (ToggleScanMenuBtn is not null) ToggleScanMenuBtn.Visibility = Visibility.Collapsed;
                 if (StagesStepCounterBadge is not null) StagesStepCounterBadge.Visibility = Visibility.Visible;
+                _isBuilderTabActive = false;
+                if (TabScanModeBtn is not null) TabScanModeBtn.Style = (Style)FindResource("FilterPillActiveButton");
+                if (TabBuilderModeBtn is not null) TabBuilderModeBtn.Style = (Style)FindResource("FilterPillButton");
+                if (ModelBuilderTabPanel is not null) ModelBuilderTabPanel.Visibility = Visibility.Collapsed;
                 if (ScanSettingsPanel is not null) ScanSettingsPanel.Visibility = Visibility.Collapsed;
                 if (ScanStagesPanel is not null) TacticalMotion.AnimateCardShow(ScanStagesPanel, offsetY: 6);
             }
@@ -3131,7 +3346,11 @@ public partial class ReconViewControl : UserControl
             try
             {
                 _dataset.RecordFeedback(candidate, isPositive, optsCopy, snowFrac, rawPng);
-                _ = Dispatcher.BeginInvoke(RefreshDatasetAndModelStatus);
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    RefreshDatasetAndModelStatus();
+                    _modelBuilder?.RefreshStatus();
+                });
             }
             catch
             {
