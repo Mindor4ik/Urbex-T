@@ -41,6 +41,8 @@ public sealed class OnnxReconScorer : IDisposable
     private string _providerLabel = "Не загружена";
     private string _inputShapeSummary = string.Empty;
     private bool _initAttempted;
+    private string? _lastAttemptedModelPath;
+    private string? _lastError;
     private bool _dynamicBatch;
     private bool _isGpuProvider;
     private bool _isNhwc;
@@ -119,6 +121,13 @@ public sealed class OnnxReconScorer : IDisposable
     public string? ModelVersion => Metadata?.ModelVersion;
     public double? ModelThreshold => Metadata?.Threshold;
     public double? ModelTemperature => Metadata?.Temperature;
+    public string? LastError
+    {
+        get
+        {
+            lock (_sync) return _lastError;
+        }
+    }
 
     public static string DefaultUserModelsDir => ReconModelPaths.DefaultUserModelsDir;
     public static string DefaultUserModelFilePath => ReconModelPaths.DefaultUserModelFilePath;
@@ -140,6 +149,8 @@ public sealed class OnnxReconScorer : IDisposable
             _isGpuProvider = false;
             _isNhwc = false;
             _metadata = null;
+            _lastError = null;
+            _lastAttemptedModelPath = null;
             Volatile.Write(ref _initAttempted, false);
             ReconModelPaths.ClearRuntimeState();
         }
@@ -308,16 +319,30 @@ public sealed class OnnxReconScorer : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void EnsureInitialized()
     {
-        if (Volatile.Read(ref _initAttempted)) return;
+        if (Volatile.Read(ref _initAttempted))
+        {
+            lock (_sync)
+            {
+                if (_session is not null) return;
+                var currentPath = ReconModelPaths.FindCandidateModelFile();
+                if (string.Equals(currentPath, _lastAttemptedModelPath, StringComparison.OrdinalIgnoreCase))
+                    return;
+                Volatile.Write(ref _initAttempted, false);
+            }
+        }
         lock (_sync)
         {
-            if (_initAttempted) return;
-
             var foundPath = ReconModelPaths.FindCandidateModelFile();
+            if (_initAttempted && (_session is not null || string.Equals(foundPath, _lastAttemptedModelPath, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            _lastAttemptedModelPath = foundPath;
+            _lastError = null;
             if (foundPath is null)
             {
                 _providerLabel = "Модель не установлена";
                 _inputShapeSummary = string.Empty;
+                _lastError = "Файл модели .onnx не найден в папке models.";
                 ReconModelPaths.UpdateRuntimeState(true, false, null, _providerLabel, string.Empty, false);
                 Volatile.Write(ref _initAttempted, true);
                 return;
@@ -408,6 +433,7 @@ public sealed class OnnxReconScorer : IDisposable
                     _isGpuProvider = false;
                     _inputShapeSummary = string.Empty;
                     _providerLabel = "Несовместимая модель ONNX";
+                    _lastError = !layout.IsValid ? layout.Error : outCheck.Error;
                     ReconModelPaths.UpdateRuntimeState(true, false, foundPath, _providerLabel, string.Empty, false);
                     return;
                 }
@@ -424,9 +450,10 @@ public sealed class OnnxReconScorer : IDisposable
                     ? $"[{(dims[0] < 0 ? "N" : dims[0].ToString())}, {dims[1]}, {dims[2]}, {dims[3]}] ({(layout.IsNhwc ? "NHWC" : "NCHW")})"
                     : string.Join("×", dims);
                 _metadata = ReconModelPaths.TryLoadMetadata(foundPath);
+                _lastError = null;
                 ReconModelPaths.UpdateRuntimeState(true, true, _modelPath, _providerLabel, _inputShapeSummary, _dynamicBatch);
             }
-            catch
+            catch (Exception ex)
             {
                 _session?.Dispose();
                 _session = null;
@@ -435,6 +462,7 @@ public sealed class OnnxReconScorer : IDisposable
                 _isGpuProvider = false;
                 _inputShapeSummary = string.Empty;
                 _providerLabel = "Ошибка загрузки ONNX";
+                _lastError = ex.InnerException is not null ? $"{ex.Message} ({ex.InnerException.Message})" : ex.Message;
                 ReconModelPaths.UpdateRuntimeState(true, false, foundPath, _providerLabel, string.Empty, false);
             }
             finally
@@ -481,8 +509,9 @@ public sealed class OnnxReconScorer : IDisposable
                 return ScorePreparedSingleLocked(session, inputName, baseTensor, orientations, isNhwc);
             }
         }
-        catch
+        catch (Exception ex)
         {
+            lock (_sync) _lastError = ex.InnerException is not null ? $"{ex.Message} ({ex.InnerException.Message})" : ex.Message;
             return null;
         }
     }

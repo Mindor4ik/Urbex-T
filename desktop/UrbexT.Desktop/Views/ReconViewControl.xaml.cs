@@ -355,6 +355,41 @@ public partial class ReconViewControl : UserControl
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (double? Prob, string? ErrorReason) SafeScorePickerCropWithDiagnostics(byte[] bgra, int width, int height)
+    {
+        try
+        {
+            var snap = ReconModelPaths.PeekModelAvailability();
+            if (!snap.HasModelFile)
+                return (null, null);
+
+            if (!OnnxReconScorer.Instance.IsModelLoaded)
+            {
+                OnnxReconScorer.Instance.ReloadModel();
+            }
+
+            if (!OnnxReconScorer.Instance.IsModelLoaded)
+            {
+                var detail = OnnxReconScorer.Instance.LastError ?? OnnxReconScorer.Instance.ExecutionProviderLabel;
+                return (null, $"Не удалось загрузить модель ({Path.GetFileName(snap.CandidatePath)}): {detail}");
+            }
+
+            var prob = OnnxReconScorer.Instance.ScoreCandidateCrop(bgra, width, height);
+            if (!prob.HasValue)
+            {
+                var detail = OnnxReconScorer.Instance.LastError ?? "модель вернула пустой ответ";
+                return (null, $"Ошибка прогона ONNX: {detail}");
+            }
+
+            return (prob, null);
+        }
+        catch (Exception ex)
+        {
+            return (null, $"Сбой вызова ONNX: {ex.Message}");
+        }
+    }
+
     private static ReconModelMetadata? SafeGetActiveModelMetadata()
     {
         try
@@ -708,14 +743,17 @@ public partial class ReconViewControl : UserControl
                     CropPickerHintText.Text = "Оценка снимка нейросетью (ONNX)...";
 
                 double? aiProb = null;
+                string? aiError = null;
                 if (bundle.RawCropBgra is { Length: > 0 } rawBgra && bundle.RawWidth > 0 && bundle.RawHeight > 0)
                 {
-                    aiProb = await Task.Run(() =>
-                    {
-                        if (!SafeIsOnnxLoaded()) return (double?)null;
-                        var probs = SafeScoreCandidateCropsBatch([(rawBgra, bundle.RawWidth, bundle.RawHeight)]);
-                        return probs.Length > 0 ? probs[0] : null;
-                    }).ConfigureAwait(true);
+                    var scored = await Task.Run(() => SafeScorePickerCropWithDiagnostics(rawBgra, bundle.RawWidth, bundle.RawHeight))
+                        .ConfigureAwait(true);
+                    aiProb = scored.Prob;
+                    aiError = scored.ErrorReason;
+                }
+                else
+                {
+                    aiError = "Не удалось извлечь пиксели снимка для оценки ИИ.";
                 }
 
                 var reviewCand = new ReconCandidate
@@ -746,7 +784,7 @@ public partial class ReconViewControl : UserControl
                     OpenModelBuilderTab(popOut: false);
                 }
                 _modelBuilder?.ShowPickerAiReview(new ModelBuilderControl.PickerAiReviewItem(
-                    bundle.Bitmap, bundle.RawPngBytes, reviewCand, optsCopy, aiProb, metaLine, aiThreshold01));
+                    bundle.Bitmap, bundle.RawPngBytes, reviewCand, optsCopy, aiProb, metaLine, aiThreshold01, aiError));
 
                 if (aiProb.HasValue)
                 {
@@ -758,7 +796,8 @@ public partial class ReconViewControl : UserControl
                 }
                 else
                 {
-                    UpdateBottomIdleStatus("Пипетка → снимок в панели обучения (ONNX не установлена).", AmberTextBrush.Color);
+                    var reason = string.IsNullOrWhiteSpace(aiError) ? "ONNX не установлена" : aiError;
+                    UpdateBottomIdleStatus($"Пипетка → снимок в панели обучения ({reason}).", AmberTextBrush.Color);
                 }
                 return;
             }

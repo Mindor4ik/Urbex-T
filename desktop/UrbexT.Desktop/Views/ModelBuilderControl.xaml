@@ -111,7 +111,7 @@
                             TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,6"
                             ValueChanged="OnBlendWeightSliderChanged"/>
 
-                    <Grid Margin="0,0,0,2">
+                    <Grid Margin="0,2,0,2">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
@@ -192,21 +192,131 @@
                 </StackPanel>
             </Border>
 
-            <!-- Model install & external training command -->
+            <!-- Model build, training & live console -->
             <Border Background="#131816" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="10">
                 <StackPanel>
-                    <TextBlock Text="Модель ONNX" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" Margin="0,0,0,4"/>
-                    <TextBlock x:Name="ModelStatusText" Text="Проверка..." FontSize="11" Foreground="#98A49E" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <TextBlock Text="Сборка и обучение модели (Stage 2 ONNX)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E6EBE8" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="ModelStatusText" Text="Проверка..." FontSize="11" Foreground="#98A49E" TextWrapping="Wrap" Margin="0,0,0,6"/>
 
-                    <Grid>
+                    <!-- Python environment row -->
+                    <Border Background="#0C0F0E" BorderBrush="#252E2A" BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PythonStatusText" Grid.Column="0" Text="Python: нажмите «Проверить» или «Обучить модель»"
+                                       FontSize="10.5" Foreground="#98A49E" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="ProbePythonBtn" Content="Проверить" Style="{StaticResource GhostButton}" Padding="7,3" FontSize="10" Click="OnProbePythonClick"/>
+                                <Button x:Name="InstallDepsBtn" Content="Зависимости" Style="{StaticResource TacticalButton}" Padding="7,3" FontSize="10" Margin="4,0,0,0"
+                                        ToolTip="Выполнить pip install -r requirements.txt с выводом в консоль ниже" Click="OnInstallDepsClick"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Training parameters -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Архитектура" FontSize="10.5" Foreground="#98A49E" Margin="0,0,0,3"/>
+                            <ComboBox x:Name="TrainArchCombo" FontSize="11" Padding="6,4">
+                                <ComboBoxItem Tag="efficientnet_b0" Content="EfficientNet-B0 (баланс, ~16–20 МБ)" IsSelected="True"/>
+                                <ComboBoxItem Tag="mobilenetv3_small_100" Content="MobileNetV3-Small (быстрый CPU)"/>
+                                <ComboBoxItem Tag="convnext_tiny" Content="ConvNeXt-Tiny (макс. точность, GPU)"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" MinWidth="78">
+                            <TextBlock Text="Фолды (CV)" FontSize="10.5" Foreground="#98A49E" Margin="0,0,0,3"/>
+                            <ComboBox x:Name="TrainFoldsCombo" FontSize="11" Padding="6,4">
+                                <ComboBoxItem Tag="5" Content="5 фолдов" IsSelected="True"/>
+                                <ComboBoxItem Tag="3" Content="3 фолда"/>
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Эпохи на фолд (макс.)" FontSize="10.5" Foreground="#98A49E"/>
+                        <TextBlock x:Name="TrainEpochsText" Grid.Column="1" Text="20" FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386"/>
+                    </Grid>
+                    <Slider x:Name="TrainEpochsSlider" Style="{StaticResource TacticalSlider}" Minimum="6" Maximum="60" Value="20"
+                            TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,6"
+                            ValueChanged="OnTrainEpochsSliderChanged"/>
+
+                    <CheckBox x:Name="TrainRefitAllCheck"
+                              Content="После оценки дообучить финальную модель на 100% данных"
+                              IsChecked="True" Foreground="#E6EBE8" FontSize="10.5" Margin="0,0,0,8"/>
+
+                    <!-- Train / Stop buttons -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="TrainStartBtn" Grid.Column="0" Content="Обучить модель" Style="{StaticResource PrimaryButton}" Padding="10,7" FontSize="11.5" Click="OnStartTrainingClick"/>
+                        <Button x:Name="TrainStopBtn" Grid.Column="2" Content="Стоп" Style="{StaticResource DangerButton}" Padding="14,7" FontSize="11.5" IsEnabled="False" Click="OnStopTrainingClick"/>
+                    </Grid>
+
+                    <!-- Secondary model tools -->
+                    <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="6"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Content="Установить .onnx" Style="{StaticResource TacticalButton}" Padding="8,6" FontSize="11" Click="OnInstallOnnxClick"/>
-                        <Button Grid.Column="2" Content="Команда обучения" Style="{StaticResource TacticalButton}" Padding="8,6" FontSize="11" Click="OnCopyTrainCommandClick"/>
+                        <Button x:Name="InstallOnnxBtn" Grid.Column="0" Content="Установить .onnx" Style="{StaticResource TacticalButton}" Padding="6,5" FontSize="10.5" Click="OnInstallOnnxClick"/>
+                        <Button x:Name="CopyTrainCmdBtn" Grid.Column="2" Content="Команда CLI" Style="{StaticResource TacticalButton}" Padding="6,5" FontSize="10.5" Click="OnCopyTrainCommandClick"/>
+                        <Button x:Name="ConvertLegacyBtn" Grid.Column="4" Content="В 1 файл" Style="{StaticResource GhostButton}" Padding="8,5" FontSize="10.5"
+                                ToolTip="Пересохранить старую 2-файловую модель (.onnx + .onnx.data) в один файл" Visibility="Collapsed" Click="OnConvertLegacyClick"/>
                     </Grid>
+
+                    <!-- Progress & live console -->
+                    <Grid Margin="0,0,0,3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TrainStageText" Grid.Column="0" Text="Ожидание запуска" FontSize="10.5" Foreground="#98A49E" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TrainPercentText" Grid.Column="1" Text="0%" FontFamily="Consolas" FontSize="10.5" Foreground="#6DB386" Margin="6,0,0,0"/>
+                    </Grid>
+                    <ProgressBar x:Name="TrainProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" Margin="0,0,0,8"
+                                 Background="#0C0F0E" Foreground="#5B9D72" BorderBrush="#252E2A" BorderThickness="1"/>
+
+                    <Grid Margin="0,0,0,4">
+                        <TextBlock Text="Консоль обучения" FontSize="11" FontWeight="SemiBold" Foreground="#E6EBE8" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Копировать" Style="{StaticResource GhostButton}" Padding="7,2" FontSize="10" Click="OnCopyConsoleClick"/>
+                            <Button Content="Очистить" Style="{StaticResource GhostButton}" Padding="7,2" FontSize="10" Margin="4,0,0,0" Click="OnClearConsoleClick"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBox x:Name="TrainConsoleBox"
+                             Height="220"
+                             IsReadOnly="True"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Disabled"
+                             FontFamily="Consolas"
+                             FontSize="10.5"
+                             Background="#070A09"
+                             Foreground="#C7D2CC"
+                             BorderBrush="#252E2A"
+                             BorderThickness="1"
+                             Padding="7,6"
+                             Text="Готово к запуску. Нажмите «Обучить модель», чтобы увидеть вывод тренера в реальном времени."/>
 
                     <TextBlock x:Name="ActionStatusText" FontSize="11" Foreground="#6DB386" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
                 </StackPanel>
