@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     {
         Program.WriteStartupBreadcrumb("stage: MainWindow.InitializeComponent");
         InitializeComponent();
+        TryApplyWindowIcon();
         ClampInitialWindowToWorkArea();
         WindowThemeHelper.ApplyDarkTitleBar(this);
 
@@ -90,6 +91,23 @@ public partial class MainWindow : Window
                 UpdateRailFromState(animate: TacticalMotion.AnimationsEnabled);
             }
         };
+    }
+
+    private void TryApplyWindowIcon()
+    {
+        try
+        {
+            using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("UrbexT.Desktop.Assets.icon.ico");
+            if (stream is null) return;
+            Icon = System.Windows.Media.Imaging.BitmapFrame.Create(
+                stream,
+                System.Windows.Media.Imaging.BitmapCreateOptions.None,
+                System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+        }
+        catch (Exception ex)
+        {
+            Program.WriteStartupBreadcrumb($"warn: failed to load window icon: {ex.Message}");
+        }
     }
 
     private void ClampInitialWindowToWorkArea()

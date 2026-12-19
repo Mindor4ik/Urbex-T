@@ -35,6 +35,7 @@
     <Resource Include="..\assets\icon.ico">
       <Link>Assets\icon.ico</Link>
     </Resource>
+    <EmbeddedResource Include="..\assets\icon.ico" LogicalName="UrbexT.Desktop.Assets.icon.ico" />
     <EmbeddedResource Include="..\ml\train_recon_classifier.py" LogicalName="UrbexT.Desktop.ml.train_recon_classifier.py" />
     <EmbeddedResource Include="..\ml\requirements.txt" LogicalName="UrbexT.Desktop.ml.requirements.txt" />
   </ItemGroup>

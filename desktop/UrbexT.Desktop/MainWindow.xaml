@@ -5,7 +5,6 @@
         Title="Urbex-T — Полевой PDA"
         Width="1360" Height="860"
         MinWidth="980" MinHeight="640"
-        Icon="pack://application:,,,/Assets/icon.ico"
         WindowStartupLocation="CenterScreen"
         Background="#0C0F0E">
     <Grid x:Name="RootScaleHost">

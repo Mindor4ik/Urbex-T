@@ -69,8 +69,60 @@ public static class Program
         var appAsm = typeof(System.Windows.Application).Assembly;
         var coreAsm = typeof(System.Windows.Media.Visual).Assembly;
         var baseAsm = typeof(System.Windows.DependencyObject).Assembly;
-        WriteStartupBreadcrumb($"self-check OK: {appAsm.FullName}; {coreAsm.FullName}; {baseAsm.FullName}");
+        var netReqAsm = System.Reflection.Assembly.Load("System.Net.Requests");
+        var webReqAsm = typeof(System.Net.WebRequest).Assembly;
+        var httpAsm = typeof(System.Net.Http.HttpClient).Assembly;
+
+        using var iconStream = typeof(Program).Assembly.GetManifestResourceStream("UrbexT.Desktop.Assets.icon.ico");
+        if (iconStream is null)
+            throw new InvalidOperationException("Embedded resource UrbexT.Desktop.Assets.icon.ico is missing.");
+
+        var iconFrame = System.Windows.Media.Imaging.BitmapFrame.Create(
+            iconStream,
+            System.Windows.Media.Imaging.BitmapCreateOptions.None,
+            System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+
+        var diag = BuildEnvironmentDiagnostics();
+        WriteStartupBreadcrumb(
+            $"self-check OK: {appAsm.FullName}; {coreAsm.FullName}; {baseAsm.FullName}; " +
+            $"{netReqAsm.FullName}; {webReqAsm.GetName().Name}; {httpAsm.GetName().Name}; " +
+            $"icon={iconFrame.PixelWidth}x{iconFrame.PixelHeight}; {diag}");
         return 0;
+    }
+
+    private static string BuildEnvironmentDiagnostics()
+    {
+        try
+        {
+            var baseDir = AppContext.BaseDirectory ?? string.Empty;
+            var procPath = Environment.ProcessPath ?? string.Empty;
+            var fw = RuntimeInformation.FrameworkDescription;
+            var dllCount = -1;
+            var checks = new[]
+            {
+                "PresentationFramework.dll",
+                "System.Net.Requests.dll",
+                "System.Net.Http.dll",
+                "onnxruntime.dll",
+            };
+            var sb = new StringBuilder();
+            sb.Append($"fw='{fw}'; proc='{procPath}'; base='{baseDir}'");
+            if (!string.IsNullOrWhiteSpace(baseDir) && Directory.Exists(baseDir))
+            {
+                try { dllCount = Directory.GetFiles(baseDir, "*.dll", SearchOption.TopDirectoryOnly).Length; } catch { }
+                sb.Append($"; baseDlls={dllCount}");
+                foreach (var dll in checks)
+                {
+                    var exists = File.Exists(Path.Combine(baseDir, dll));
+                    sb.Append($"; {dll}={exists}");
+                }
+            }
+            return sb.ToString();
+        }
+        catch (Exception ex)
+        {
+            return $"diagError={ex.Message}";
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -108,6 +160,7 @@ public static class Program
                 Directory.CreateDirectory(LogDir);
                 var sb = new StringBuilder();
                 sb.AppendLine($"=== {DateTime.UtcNow:O} [{source}] ===");
+                sb.AppendLine($"[diag] {BuildEnvironmentDiagnostics()}");
                 if (ex is not null)
                 {
                     sb.AppendLine(ex.ToString());
