@@ -1013,7 +1013,7 @@ public partial class ModelBuilderControl : UserControl
         finally
         {
             _isProcessRunning = false;
-            Dispatcher.BeginInvoke(() => UpdateTrainingButtonsState());
+            _ = Dispatcher.BeginInvoke(() => UpdateTrainingButtonsState());
         }
     }
 
