@@ -1,0 +1,51 @@
+PS C:\WINDOWS\system32> Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1026} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
+
+
+TimeCreated : 19.12.2026 22:01:47
+Message     : Application: Urbex-T-v1.0.113-win-x64.exe
+              CoreCLR Version: 8.0.3426.52217
+              .NET Version: 8.0.34
+              Description: The process was terminated due to an unhandled exception.
+              Exception Info: System.IO.FileNotFoundException:
+              File name: 'PresentationFramework, Version=8.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'
+                 at UrbexT.Desktop.Program.Main(String[] args)
+
+
+TimeCreated : 19.12.2026 21:51:23
+Message     : Application: Urbex-T-v1.0.113-win-x64.exe
+              CoreCLR Version: 8.0.3426.52217
+              .NET Version: 8.0.34
+              Description: The process was terminated due to an unhandled exception.
+              Exception Info: System.IO.FileNotFoundException:
+              File name: 'PresentationFramework, Version=8.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'
+                 at UrbexT.Desktop.Program.Main(String[] args)
+
+
+TimeCreated : 19.12.2026 21:49:11
+Message     : Application: Urbex-T-v1.0.113-win-x64.exe
+              CoreCLR Version: 8.0.3426.52217
+              .NET Version: 8.0.34
+              Description: The process was terminated due to an unhandled exception.
+              Exception Info: System.IO.FileNotFoundException:
+              File name: 'PresentationFramework, Version=8.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'
+                 at UrbexT.Desktop.Program.Main(String[] args)
+
+
+TimeCreated : 19.12.2026 21:48:51
+Message     : Application: Urbex-T-v1.0.113-win-x64.exe
+              CoreCLR Version: 8.0.3426.52217
+              .NET Version: 8.0.34
+              Description: The process was terminated due to an unhandled exception.
+              Exception Info: System.IO.FileNotFoundException:
+              File name: 'PresentationFramework, Version=8.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'
+                 at UrbexT.Desktop.Program.Main(String[] args)
+
+
+TimeCreated : 19.12.2026 21:47:11
+Message     : Application: Urbex-T-v1.0.113-win-x64.exe
+              CoreCLR Version: 8.0.3426.52217
+              .NET Version: 8.0.34
+              Description: The process was terminated due to an unhandled exception.
+              Exception Info: System.IO.FileNotFoundException:
+              File name: 'PresentationFramework, Version=8.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'
+                 at UrbexT.Desktop.Program.Main(String[] args)

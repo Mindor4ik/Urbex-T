@@ -177,8 +177,10 @@ jobs:
             -r win-x64 \
             --self-contained true \
             -p:PublishSingleFile=true \
-            -p:EnableCompressionInSingleFile=true \
+            -p:EnableCompressionInSingleFile=false \
             -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:IncludeAllContentForSelfExtract=true \
+            -p:PublishTrimmed=false \
             -p:Version="${APP_VERSION}" \
             -o desktop/publish
 
@@ -190,6 +192,39 @@ jobs:
             exit 1
           fi
           mv "$RAW_EXE" "$TARGET_EXE"
+
+          DEPS_FILE=$(find desktop/UrbexT.Desktop/obj -name 'Urbex-T.deps.json' | head -n 1 || true)
+          if [ -n "$DEPS_FILE" ]; then
+            for asm in PresentationFramework.dll PresentationCore.dll WindowsBase.dll; do
+              if ! grep -q "$asm" "$DEPS_FILE"; then
+                echo "Missing required WPF assembly '$asm' in $DEPS_FILE" >&2
+                exit 1
+              fi
+            done
+          fi
+
+          SMOKE_DIR="desktop/smoke-Новая папка"
+          rm -rf "$SMOKE_DIR"
+          mkdir -p "$SMOKE_DIR"
+          cp "$TARGET_EXE" "$SMOKE_DIR/$EXE_NAME"
+          LOG_DIR_UNIX="$(cygpath -u "$LOCALAPPDATA")/UrbexT"
+          rm -f "$LOG_DIR_UNIX/startup.log" "$LOG_DIR_UNIX/crash.log"
+          if ! timeout 60 "$SMOKE_DIR/$EXE_NAME" --self-check; then
+            echo "Single-file EXE --self-check FAILED" >&2
+            cat "$LOG_DIR_UNIX/startup.log" 2>/dev/null || true
+            cat "$LOG_DIR_UNIX/crash.log" 2>/dev/null || true
+            rm -rf "$SMOKE_DIR"
+            exit 1
+          fi
+          if ! grep -q "self-check OK" "$LOG_DIR_UNIX/startup.log" 2>/dev/null; then
+            echo "Single-file EXE --self-check did not write expected marker to startup.log" >&2
+            cat "$LOG_DIR_UNIX/startup.log" 2>/dev/null || true
+            cat "$LOG_DIR_UNIX/crash.log" 2>/dev/null || true
+            rm -rf "$SMOKE_DIR"
+            exit 1
+          fi
+          cat "$LOG_DIR_UNIX/startup.log"
+          rm -rf "$SMOKE_DIR"
 
           EXE_BYTES=$(wc -c < "$TARGET_EXE")
           EXE_SHA256=$(sha256sum "$TARGET_EXE" | awk '{print $1}')

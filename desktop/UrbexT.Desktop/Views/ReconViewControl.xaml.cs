@@ -4139,9 +4139,12 @@ public partial class ReconViewControl : UserControl
 
         var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         var docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
         var initialDir = !string.IsNullOrWhiteSpace(desktopDir) && Directory.Exists(desktopDir)
             ? desktopDir
-            : (!string.IsNullOrWhiteSpace(docsDir) && Directory.Exists(docsDir) ? docsDir : AppContext.BaseDirectory);
+            : (!string.IsNullOrWhiteSpace(docsDir) && Directory.Exists(docsDir)
+                ? docsDir
+                : (!string.IsNullOrWhiteSpace(exeDir) && Directory.Exists(exeDir) ? exeDir : AppContext.BaseDirectory));
 
         var dlg = new OpenFolderDialog
         {

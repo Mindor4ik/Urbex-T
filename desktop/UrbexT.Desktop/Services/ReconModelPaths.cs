@@ -136,7 +136,8 @@ public static class ReconModelPaths
                     return userAny;
             }
 
-            var bundledDir = Path.Combine(AppContext.BaseDirectory, "models");
+            var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+            var bundledDir = Path.Combine(!string.IsNullOrWhiteSpace(exeDir) ? exeDir : AppContext.BaseDirectory, "models");
             var bundledPath = Path.Combine(bundledDir, DefaultModelFileName);
             if (File.Exists(bundledPath))
                 return bundledPath;
