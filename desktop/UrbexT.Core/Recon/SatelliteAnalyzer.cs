@@ -59,6 +59,8 @@ public sealed class ReconScanOptions
     public bool RelaxedCvMode { get; set; } = false; // Broad/less-strict CV mode to catch dark forest roofs, concrete halls & collect training data
     public string DetectionMode { get; set; } = "cv"; // cv | broad_cv_ai | ai_dense
     public double ModelBlendWeight { get; set; } = 0.58; // 0.58 in broad_cv_ai, 0.82 in ai_dense
+    public string? ActiveModelVersion { get; set; }
+    public double? ActiveModelThreshold { get; set; }
 }
 
 public sealed class ReconHeatCell

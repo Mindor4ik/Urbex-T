@@ -1,6 +1,21 @@
 using System.IO;
+using System.Text.Json;
 
 namespace UrbexT.Desktop.Services;
+
+public sealed record ReconModelMetadata(
+    string? ModelVersion,
+    string? TrainedAtUtc,
+    string? Arch,
+    double? Temperature,
+    double? Threshold,
+    int? TotalSamples,
+    double? OofAuc,
+    double? OofPrecision,
+    double? OofRecall,
+    double? TestAuc,
+    double? TestPrecision,
+    double? TestRecall);
 
 public sealed record ReconModelAvailability(
     bool HasModelFile,
@@ -35,8 +50,75 @@ public static class ReconModelPaths
         "models");
 
     public static string DefaultUserModelFilePath => Path.Combine(DefaultUserModelsDir, DefaultModelFileName);
+    public static string DefaultUserModelMetadataPath => Path.ChangeExtension(DefaultUserModelFilePath, ".json");
     public static string DirectMlDisabledMarkerPath => Path.Combine(DefaultUserModelsDir, "directml_disabled.flag");
     public static string DirectMlProbingMarkerPath => Path.Combine(DefaultUserModelsDir, "directml_probing.flag");
+
+    public static ReconModelMetadata? TryLoadMetadata(string? modelPath)
+    {
+        if (string.IsNullOrWhiteSpace(modelPath)) return null;
+        try
+        {
+            var metaPath = Path.ChangeExtension(modelPath, ".json");
+            if (!File.Exists(metaPath)) return null;
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(metaPath));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+
+            static string? ReadStr(JsonElement el, string name)
+                => el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+            static double? ReadDbl(JsonElement el, string name)
+                => el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d)
+                    ? d : null;
+
+            static int? ReadInt(JsonElement el, string name)
+                => el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i)
+                    ? i : null;
+
+            double? th = ReadDbl(root, "threshold");
+            if (th.HasValue) th = Math.Clamp(th.Value, 0.05, 0.95);
+
+            int? total = null;
+            if (root.TryGetProperty("sample_counts", out var sc) && sc.ValueKind == JsonValueKind.Object)
+                total = ReadInt(sc, "total");
+
+            double? oofAuc = null, oofP = null, oofR = null;
+            if (root.TryGetProperty("oof_metrics", out var oof) && oof.ValueKind == JsonValueKind.Object)
+            {
+                oofAuc = ReadDbl(oof, "auc");
+                oofP = ReadDbl(oof, "precision");
+                oofR = ReadDbl(oof, "recall");
+            }
+
+            double? testAuc = null, testP = null, testR = null;
+            if (root.TryGetProperty("test_metrics", out var test) && test.ValueKind == JsonValueKind.Object)
+            {
+                testAuc = ReadDbl(test, "auc");
+                testP = ReadDbl(test, "precision");
+                testR = ReadDbl(test, "recall");
+            }
+
+            return new ReconModelMetadata(
+                ReadStr(root, "model_version"),
+                ReadStr(root, "trained_at_utc"),
+                ReadStr(root, "arch"),
+                ReadDbl(root, "temperature"),
+                th,
+                total,
+                oofAuc,
+                oofP,
+                oofR,
+                testAuc,
+                testP,
+                testR);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public static string? FindCandidateModelFile()
     {

@@ -178,11 +178,16 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="5"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="5"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <Button x:Name="MarkPosBtn" Grid.Column="0" Content="+ Заброшка" Style="{StaticResource PrimaryButton}" Padding="6,6" FontSize="11" Click="OnMarkPositiveClick"/>
-                        <Button x:Name="MarkNegBtn" Grid.Column="2" Content="− Фон" Style="{StaticResource DangerButton}" Padding="6,6" FontSize="11" Click="OnMarkNegativeClick"/>
-                        <Button x:Name="ShowOnMapBtn" Grid.Column="4" Content="Карта" Style="{StaticResource TacticalButton}" Padding="8,6" FontSize="11" Click="OnShowOnMapClick"/>
-                        <Button x:Name="DeleteCardBtn" Grid.Column="6" Content="×" Style="{StaticResource GhostButton}" Padding="8,6" FontSize="11" ToolTip="Удалить карточку" Click="OnDeleteCardClick"/>
+                        <Button x:Name="MarkNegBtn" Grid.Column="2" Content="− Точно фон" Style="{StaticResource DangerButton}" Padding="6,6" FontSize="11"
+                                ToolTip="Только если точно не заброшка (идёт в negative/ для обучения)" Click="OnMarkNegativeClick"/>
+                        <Button x:Name="SkipCardBtn" Grid.Column="4" Content="Пропуск" Style="{StaticResource GhostButton}" Padding="7,6" FontSize="10.5"
+                                ToolTip="Пропустить карточку (неинтересно / уже знаю / не уверен) — не идёт в обучение" Click="OnDeleteCardClick"/>
+                        <Button x:Name="ShowOnMapBtn" Grid.Column="6" Content="Карта" Style="{StaticResource TacticalButton}" Padding="8,6" FontSize="11" Click="OnShowOnMapClick"/>
+                        <Button x:Name="DeleteCardBtn" Grid.Column="8" Content="×" Style="{StaticResource GhostButton}" Padding="7,6" FontSize="11" ToolTip="Удалить карточку" Click="OnDeleteCardClick"/>
                     </Grid>
                 </StackPanel>
             </Border>

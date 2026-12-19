@@ -355,6 +355,32 @@ public partial class ReconViewControl : UserControl
         }
     }
 
+    private static ReconModelMetadata? SafeGetActiveModelMetadata()
+    {
+        try
+        {
+            var snap = ReconModelPaths.PeekModelAvailability();
+            return snap.HasModelFile ? ReconModelPaths.TryLoadMetadata(snap.CandidatePath) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static double GetEffectiveModelThreshold01(double fallback01)
+    {
+        var th = SafeGetActiveModelMetadata()?.Threshold;
+        return th.HasValue ? Math.Clamp(th.Value, 0.05, 0.95) : Math.Clamp(fallback01, 0.05, 0.95);
+    }
+
+    private static void PopulateModelMetaOptions(ReconScanOptions opts)
+    {
+        var meta = SafeGetActiveModelMetadata();
+        opts.ActiveModelVersion = meta?.ModelVersion;
+        opts.ActiveModelThreshold = meta?.Threshold;
+    }
+
     public void RefreshAiModelState()
     {
         StartBackgroundStatusProbe();
@@ -412,12 +438,19 @@ public partial class ReconViewControl : UserControl
                 }
                 else if (onnx.Loaded)
                 {
+                    var meta = ReconModelPaths.TryLoadMetadata(onnx.ModelPath);
+                    var thTag = meta?.Threshold is double mth ? $" · порог {Math.Round(mth * 100)}%" : string.Empty;
                     OnnxStatusText.Text = mode == "ai_dense"
-                        ? $"Макс: ИИ ({onnx.ProviderLabel})"
-                        : $"Выс: Ш.CV+ИИ ({onnx.ProviderLabel})";
+                        ? $"Макс: ИИ ({onnx.ProviderLabel}){thTag}"
+                        : $"Выс: Ш.CV+ИИ ({onnx.ProviderLabel}){thTag}";
                     OnnxStatusText.Foreground = GreenTextBrush;
                     if (OnnxToggleBtn is not null)
-                        OnnxToggleBtn.ToolTip = $"Модель активна: {onnx.ModelPath}\nНажмите, чтобы переключить режим обнаружения (Опт / Выс / Макс).";
+                    {
+                        var verLine = !string.IsNullOrWhiteSpace(meta?.ModelVersion)
+                            ? $"\nВерсия: {meta.ModelVersion}{(meta.Threshold.HasValue ? $" · порог {meta.Threshold.Value:0.00}" : "")}{(meta.Temperature.HasValue ? $" · T={meta.Temperature.Value:0.00}" : "")}"
+                            : string.Empty;
+                        OnnxToggleBtn.ToolTip = $"Модель активна: {onnx.ModelPath}{verLine}\nНажмите, чтобы переключить режим обнаружения (Опт / Выс / Макс).";
+                    }
                 }
                 else
                 {
@@ -563,12 +596,12 @@ public partial class ReconViewControl : UserControl
     {
         if (_isCapturingCrop || _tiles is null) return;
         _isCapturingCrop = true;
+        var capZoom = Math.Clamp(GetEffectiveScanZoom(), 14, 19);
         if (CropPickerHintText is not null)
-            CropPickerHintText.Text = "Захват чистого снимка Z18...";
+            CropPickerHintText.Text = $"Захват чистого снимка Z{capZoom}...";
 
         try
         {
-            const int capZoom = 18;
             var n = (double)(1 << capZoom);
             static (double wx, double wy) LatLonToWorldPx(double lat, double lon, double tilesN)
             {
@@ -667,6 +700,7 @@ public partial class ReconViewControl : UserControl
                 DetectionMode = GetNormalizedDetectionMode(),
                 ModelBlendWeight = GetModelBlendWeight(GetNormalizedDetectionMode()),
             };
+            PopulateModelMetaOptions(optsCopy);
 
             if (_modelBuilder?.IsPickerAiReviewMode == true)
             {
@@ -706,18 +740,21 @@ public partial class ReconViewControl : UserControl
                         : ["Ручной снимок (пипетка)"],
                 };
 
+                var aiThreshold01 = GetEffectiveModelThreshold01(0.5);
                 if (_modelBuilderWindow is null)
                 {
                     OpenModelBuilderTab(popOut: false);
                 }
                 _modelBuilder?.ShowPickerAiReview(new ModelBuilderControl.PickerAiReviewItem(
-                    bundle.Bitmap, bundle.RawPngBytes, reviewCand, optsCopy, aiProb, metaLine));
+                    bundle.Bitmap, bundle.RawPngBytes, reviewCand, optsCopy, aiProb, metaLine, aiThreshold01));
 
                 if (aiProb.HasValue)
                 {
                     var pPct = Math.Round(aiProb.Value * 100);
-                    var verdict = aiProb.Value >= 0.5 ? "Заброшка" : "Фон";
-                    UpdateBottomIdleStatus($"Пипетка → ИИ: {verdict} ({pPct}%) — оцените в панели обучения.", aiProb.Value >= 0.5 ? GreenTextBrush.Color : AmberTextBrush.Color);
+                    var thPct = Math.Round(aiThreshold01 * 100);
+                    var isPosVerdict = aiProb.Value >= aiThreshold01;
+                    var verdict = isPosVerdict ? "Заброшка" : "Фон";
+                    UpdateBottomIdleStatus($"Пипетка → ИИ: {verdict} ({pPct}%, порог {thPct}%) — оцените в панели обучения.", isPosVerdict ? GreenTextBrush.Color : AmberTextBrush.Color);
                 }
                 else
                 {
@@ -935,6 +972,7 @@ public partial class ReconViewControl : UserControl
 
     private ModelBuilderReadiness? _lastBuilderReadiness;
     private int _lastKnownUnreviewedCount;
+    private List<(ReconCandidate Candidate, byte[] RawPng)> _pendingRandomAuditItems = [];
 
     private void UpdateBuilderTabBadge(ModelBuilderReadiness? readiness)
     {
@@ -1971,11 +2009,20 @@ public partial class ReconViewControl : UserControl
             var hasOnnx = detMode != "cv" && SafeIsOnnxLoaded();
             var isDenseAiMode = hasOnnx && detMode == "ai_dense";
             var blendWeight = GetModelBlendWeight(detMode);
+            var activeModelMeta = hasOnnx ? SafeGetActiveModelMetadata() : null;
+            var denseAcceptThreshold01 = activeModelMeta?.Threshold is double mTh
+                ? Math.Clamp(mTh, 0.05, 0.95)
+                : Math.Clamp(_options.MinConfidence / 100.0, 0.05, 0.95);
             _cachedOnnxLoaded = hasOnnx;
             _options.DetectionMode = detMode;
             _options.ModelBlendWeight = blendWeight;
             _options.RelaxedCvMode = detMode != "cv";
+            _options.ActiveModelVersion = activeModelMeta?.ModelVersion;
+            _options.ActiveModelThreshold = activeModelMeta?.Threshold;
             var useOsm = OsmCheckSwitch.IsChecked;
+            _pendingRandomAuditItems = [];
+            var randomAuditBag = new ConcurrentBag<(ReconCandidate Candidate, byte[] RawPng)>();
+            var randomAuditCount = 0;
 
             // Lock exact scan region immediately and split into edge-to-edge sub-zones
             var bounds = ReconCanvas.GetCurrentScanBounds();
@@ -2421,6 +2468,57 @@ public partial class ReconViewControl : UserControl
                                             }
                                         }
                                     }
+                                    if (dlData.LocalDict.Count > 0 && Volatile.Read(ref randomAuditCount) < 24)
+                                    {
+                                        // Sample ~10% random non-blank tiles bypassing Stage 1 filter to measure full-system recall
+                                        var auditWindows = SatelliteAnalyzer.BuildDenseScanWindows(
+                                            ch.Cols * 256,
+                                            ch.Rows * 256,
+                                            py => GeoMath.TileYToLat(ch.MinTileY + py / 256.0, zoom),
+                                            px => GeoMath.TileXToLon(ch.MinTileX + px / 256.0, zoom),
+                                            windowPx: 224,
+                                            stridePx: 224,
+                                            maxWindows: 16);
+                                        foreach (var aw in auditWindows)
+                                        {
+                                            if (Volatile.Read(ref randomAuditCount) >= 24) break;
+                                            if (Random.Shared.NextDouble() >= 0.10) continue;
+                                            var crop = SatelliteAnalyzer.ExtractTilePatchCrop(
+                                                dlData.LocalDict, ch.MinTileX, ch.MinTileY, ch.Cols, ch.Rows,
+                                                aw.CropX, aw.CropY, aw.CropW, aw.CropH);
+                                            if (crop is null || SatelliteAnalyzer.IsSkippableDenseWindow(crop.Value.Bgra, crop.Value.Width, crop.Value.Height))
+                                                continue;
+                                            var rawBundle = ReconImageService.BuildCandidateCropBundle(
+                                                crop.Value.Bgra, crop.Value.Width, crop.Value.Height, 0, 0, crop.Value.Width, crop.Value.Height,
+                                                drawCrosshairOverlay: false);
+                                            if (rawBundle.RawPngBytes is not { Length: > 32 }) continue;
+                                            double? aProb = null;
+                                            if (hasOnnx)
+                                            {
+                                                var sp = SafeScoreCandidateCropsBatch([(crop.Value.Bgra, crop.Value.Width, crop.Value.Height)]);
+                                                aProb = sp.Length > 0 ? sp[0] : null;
+                                            }
+                                            var aCand = new ReconCandidate
+                                            {
+                                                Id = $"audit_{Guid.NewGuid():N}",
+                                                Title = $"Случайный тайл Z{zoom}",
+                                                Category = "audit_random",
+                                                ConfidencePercent = aProb.HasValue ? SatelliteAnalyzer.Score01ToPercent(aProb.Value, 0, 100) : 0,
+                                                RawHeuristicScore = 0.0,
+                                                MlModelScore = aProb.HasValue ? Math.Round(aProb.Value, 4) : null,
+                                                Lat = aw.Lat,
+                                                Lon = aw.Lon,
+                                                LatMin = aw.LatMin,
+                                                LatMax = aw.LatMax,
+                                                LonMin = aw.LonMin,
+                                                LonMax = aw.LonMax,
+                                                Reasons = ["Случайная выборка (10% обход Stage 1)"],
+                                            };
+                                            randomAuditBag.Add((aCand, rawBundle.RawPngBytes));
+                                            Interlocked.Increment(ref randomAuditCount);
+                                            break; // keep at most 1 random audit patch per chunk for broad spatial diversity
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2447,7 +2545,7 @@ public partial class ReconViewControl : UserControl
                             for (var di = 0; di < denseInputs.Count; di++)
                             {
                                 var p = probs[di];
-                                if (!p.HasValue || p.Value * 100.0 < scanOptions.MinConfidence) continue;
+                                if (!p.HasValue || p.Value < denseAcceptThreshold01) continue;
                                 var entry = denseInputs[di];
                                 var cand = SatelliteAnalyzer.BuildDenseAiCandidate(entry.Win, p.Value, mppChunk);
                                 cand.CropX += ch.OffsetCol * 256;
@@ -2958,6 +3056,7 @@ public partial class ReconViewControl : UserControl
             var sourceText = fallbackTileCount > 0
                 ? $"Сектор {cols}×{rows}{zonesTag} · Z{zoom}{dualTag}{freshTag} (резерв Z{zoom - 1}: {fallbackTileCount})"
                 : $"Сектор {cols}×{rows}{zonesTag} · Z{zoom}{dualTag}{freshTag}";
+            _pendingRandomAuditItems = randomAuditBag.ToList();
             ApplyScanResult(result, sourceText, candidateCropPool);
             SetStageDone("done", $"Готово: {result.Candidates.Count} целей · {result.ElapsedMs} мс");
         }
@@ -3100,11 +3199,12 @@ public partial class ReconViewControl : UserControl
 
                     if (winCrops.Count > 0)
                     {
+                        var fileDenseTh01 = GetEffectiveModelThreshold01(scanOptions.MinConfidence / 100.0);
                         var probs = SafeScoreCandidateCropsBatch(winCrops.Select(x => (x.Bgra, x.Width, x.Height)).ToList());
                         for (var di = 0; di < winCrops.Count; di++)
                         {
                             var p = probs[di];
-                            if (!p.HasValue || p.Value * 100.0 < scanOptions.MinConfidence) continue;
+                            if (!p.HasValue || p.Value < fileDenseTh01) continue;
                             var entry = winCrops[di];
                             var cand = SatelliteAnalyzer.BuildDenseAiCandidate(entry.Win, p.Value, mpp);
                             result.Candidates.Add(cand);
@@ -3248,12 +3348,19 @@ public partial class ReconViewControl : UserControl
         bool isStandaloneFile = false)
     {
         if (!_settings.ExperimentalModelBuilderEnabled && !_settings.ExperimentalReconEnabled) return;
-        if (items.Count == 0) return;
+        var auditBatch = _pendingRandomAuditItems;
+        _pendingRandomAuditItems = [];
+        if (items.Count == 0 && auditBatch.Count == 0) return;
 
         var batch = items
             .Where(i => i.RawCropPngBytes is { Length: > 32 })
             .Select(i => (i.Candidate, i.RawCropPngBytes))
             .ToList();
+        if (auditBatch.Count > 0)
+        {
+            foreach (var (aCand, aPng) in auditBatch)
+                batch.Add((aCand, aPng));
+        }
         if (batch.Count == 0)
         {
             UpdateBottomIdleStatus($"{_lastScanStatusMessage} · нет PNG-кропов для очереди карточек", AmberTextBrush.Color);
@@ -3268,7 +3375,10 @@ public partial class ReconViewControl : UserControl
             GridTilesSize = _options.GridTilesSize,
             MinConfidence = _options.MinConfidence,
             RelaxedCvMode = _settings.ReconRelaxedCvMode,
+            DetectionMode = GetNormalizedDetectionMode(),
+            ModelBlendWeight = GetModelBlendWeight(GetNormalizedDetectionMode()),
         };
+        PopulateModelMetaOptions(optsCopy);
         var baseStatus = _lastScanStatusMessage;
 
         _ = Task.Run(() =>
@@ -3932,7 +4042,11 @@ public partial class ReconViewControl : UserControl
             ScanZoom = _options.ScanZoom,
             GridTilesSize = _options.GridTilesSize,
             MinConfidence = _options.MinConfidence,
+            RelaxedCvMode = _settings.ReconRelaxedCvMode,
+            DetectionMode = GetNormalizedDetectionMode(),
+            ModelBlendWeight = GetModelBlendWeight(GetNormalizedDetectionMode()),
         };
+        PopulateModelMetaOptions(optsCopy);
         _ = Task.Run(() =>
         {
             try
@@ -3968,10 +4082,25 @@ public partial class ReconViewControl : UserControl
         ShowOnMapRequested?.Invoke(_selectedItem.Candidate.Lat, _selectedItem.Candidate.Lon, Math.Max(15, _options.ScanZoom));
     }
 
+    private void OnSkipCandidateClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedItem is null) return;
+        // Skip only hides from UI: never pollutes negative/ training data
+        DismissSelectedCandidateFromUi();
+        UpdateBottomIdleStatus("Кандидат пропущен (не добавлен в датасет).", MutedTextBrush.Color);
+    }
+
     private void OnDismissCandidateClick(object sender, RoutedEventArgs e)
     {
         if (_selectedItem is null) return;
         RecordDatasetFeedbackSafe(_selectedItem, isPositive: false);
+        DismissSelectedCandidateFromUi();
+        UpdateBottomIdleStatus("Сохранено в «−» Точно фон (для обучения ИИ).", AmberTextBrush.Color);
+    }
+
+    private void DismissSelectedCandidateFromUi()
+    {
+        if (_selectedItem is null) return;
         _selectedItem.Candidate.IsDismissed = true;
         var currentList = CandidatesList.ItemsSource as IEnumerable<ReconCandidateListItem>;
         var remaining = currentList?

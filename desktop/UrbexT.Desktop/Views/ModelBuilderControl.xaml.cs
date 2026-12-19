@@ -26,7 +26,8 @@ public partial class ModelBuilderControl : UserControl
         ReconCandidate Candidate,
         ReconScanOptions ScanOptions,
         double? AiProb01,
-        string MetaLine);
+        string MetaLine,
+        double ThresholdUsed = 0.5);
 
     private List<ReconDatasetSample> _queue = [];
     private ReconDatasetSample? _currentSample;
@@ -115,7 +116,10 @@ public partial class ModelBuilderControl : UserControl
             _queue = _dataset.LoadUnreviewedSamples();
             LastUnreviewedCount = _queue.Count;
 
-            DatasetSummaryText.Text = $"Датасет: {summary.TotalCount} (+{summary.PositiveCount} / −{summary.NegativeCount}) · PNG: {readiness.TotalPng}";
+            var targetHint = summary.TotalCount < ReconDatasetStore.TargetDatasetSize
+                ? $" · цель {ReconDatasetStore.TargetDatasetSize}+"
+                : string.Empty;
+            DatasetSummaryText.Text = $"Датасет: {summary.TotalCount} (+{summary.PositiveCount} / −{summary.NegativeCount}) · PNG: {readiness.TotalPng}{targetHint}";
             GateProgressText.Text = $"{readiness.CompletedSteps}/4";
             GateProgressText.Foreground = readiness.IsUnlocked ? GreenBrush : AmberBrush;
 
@@ -125,9 +129,31 @@ public partial class ModelBuilderControl : UserControl
             var calSuffix = readiness.LastCalibratedThreshold.HasValue ? $" (порог {readiness.LastCalibratedThreshold}%)" : string.Empty;
             SetStepLine(StepCalText, readiness.HasCalibrationStep, $"4. Выполнить калибровку порога (≥{ReconModelBuilderGate.MinTotalPng} PNG){calSuffix}");
 
-            ModelStatusText.Text = modelSnap.HasModelFile
-                ? $"Установлена: {Path.GetFileName(modelSnap.CandidatePath)} ({modelSnap.ProviderLabel}, {ReconModelCatalog.FormatSizeMb(modelSnap.FileSizeBytes)})"
-                : "Stage 2 ONNX не установлена — сканирование использует Stage 1 CV.";
+            if (modelSnap.HasModelFile)
+            {
+                var meta = ReconModelPaths.TryLoadMetadata(modelSnap.CandidatePath);
+                var baseLine = $"Установлена: {Path.GetFileName(modelSnap.CandidatePath)} ({modelSnap.ProviderLabel}, {ReconModelCatalog.FormatSizeMb(modelSnap.FileSizeBytes)})";
+                if (meta is not null)
+                {
+                    var parts = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(meta.ModelVersion)) parts.Add(meta.ModelVersion);
+                    if (meta.Threshold.HasValue) parts.Add($"порог {Math.Round(meta.Threshold.Value * 100)}%");
+                    if (meta.Temperature.HasValue) parts.Add($"T={meta.Temperature.Value:0.00}");
+                    if (meta.TestPrecision.HasValue && meta.TestRecall.HasValue)
+                        parts.Add($"test P={meta.TestPrecision.Value:0.00}/R={meta.TestRecall.Value:0.00}");
+                    else if (meta.OofPrecision.HasValue && meta.OofRecall.HasValue)
+                        parts.Add($"oof P={meta.OofPrecision.Value:0.00}/R={meta.OofRecall.Value:0.00}");
+                    ModelStatusText.Text = parts.Count > 0 ? $"{baseLine}\n{string.Join(" · ", parts)}" : baseLine;
+                }
+                else
+                {
+                    ModelStatusText.Text = baseLine;
+                }
+            }
+            else
+            {
+                ModelStatusText.Text = "Stage 2 ONNX не установлена — сканирование использует Stage 1 CV.";
+            }
 
             UpdateCurrentCard();
             ReadinessUpdated?.Invoke(readiness);
@@ -152,6 +178,7 @@ public partial class ModelBuilderControl : UserControl
             CardMetaText.Text = string.Empty;
             MarkPosBtn.IsEnabled = false;
             MarkNegBtn.IsEnabled = false;
+            SkipCardBtn.IsEnabled = false;
             ShowOnMapBtn.IsEnabled = false;
             DeleteCardBtn.IsEnabled = false;
             return;
@@ -160,9 +187,11 @@ public partial class ModelBuilderControl : UserControl
         var cropPath = _dataset.GetSampleCropPath(_currentSample);
         CardImage.Source = LoadBitmapNoLock(cropPath);
         CardEmptyText.Visibility = CardImage.Source is null ? Visibility.Visible : Visibility.Collapsed;
-        CardMetaText.Text = $"{_currentSample.Title} · {_currentSample.ConfidencePercent}% · Z{_currentSample.ScanZoom} · {_currentSample.Lat:0.0000}, {_currentSample.Lon:0.0000}";
+        var mlSuffix = _currentSample.MlModelScore.HasValue ? $" · ИИ {Math.Round(_currentSample.MlModelScore.Value * 100)}%" : string.Empty;
+        CardMetaText.Text = $"{_currentSample.Title} · {_currentSample.ConfidencePercent}%{mlSuffix} · Z{_currentSample.ScanZoom} · {_currentSample.Lat:0.0000}, {_currentSample.Lon:0.0000}";
         MarkPosBtn.IsEnabled = true;
         MarkNegBtn.IsEnabled = true;
+        SkipCardBtn.IsEnabled = true;
         ShowOnMapBtn.IsEnabled = Math.Abs(_currentSample.Lat) > 0.001 || Math.Abs(_currentSample.Lon) > 0.001;
         DeleteCardBtn.IsEnabled = true;
     }
@@ -245,11 +274,13 @@ public partial class ModelBuilderControl : UserControl
 
         if (item.AiProb01 is double prob)
         {
+            var th = Math.Clamp(item.ThresholdUsed, 0.05, 0.95);
             var pct = SatelliteAnalyzer.Score01ToPercent(prob, 0, 100);
-            var isPos = prob >= 0.5;
+            var thPct = (int)Math.Round(th * 100);
+            var isPos = prob >= th;
             PickerReviewVerdictText.Text = isPos
-                ? $"ИИ: Заброшка ({pct}%)"
-                : $"ИИ: Фон / не заброшка ({pct}%)";
+                ? $"ИИ: Заброшка ({pct}%, порог {thPct}%)"
+                : $"ИИ: Фон / не заброшка ({pct}%, порог {thPct}%)";
             PickerReviewVerdictText.Foreground = isPos ? GreenBrush : AmberBrush;
             PickerReviewVerdictBorder.Background = new SolidColorBrush(isPos
                 ? Color.FromRgb(0x10, 0x1A, 0x15)
@@ -296,7 +327,8 @@ public partial class ModelBuilderControl : UserControl
     private void OnPickerAiCorrectClick(object sender, RoutedEventArgs e)
     {
         if (_pendingPickerReview?.AiProb01 is not double prob) return;
-        var predictedPositive = prob >= 0.5;
+        var th = Math.Clamp(_pendingPickerReview.ThresholdUsed, 0.05, 0.95);
+        var predictedPositive = prob >= th;
         var msg = predictedPositive
             ? $"Верно ({Math.Round(prob * 100)}%) — сохранено в «+» Заброшка."
             : $"Верно ({Math.Round(prob * 100)}%) — сохранено в «−» Фон.";
@@ -306,7 +338,8 @@ public partial class ModelBuilderControl : UserControl
     private void OnPickerAiWrongClick(object sender, RoutedEventArgs e)
     {
         if (_pendingPickerReview?.AiProb01 is not double prob) return;
-        var actualPositive = prob < 0.5;
+        var th = Math.Clamp(_pendingPickerReview.ThresholdUsed, 0.05, 0.95);
+        var actualPositive = prob < th;
         var msg = actualPositive
             ? $"Ошибка ИИ ({Math.Round(prob * 100)}%) — исправлено в «+» Заброшка."
             : $"Ошибка ИИ ({Math.Round(prob * 100)}%) — исправлено в «−» Фон.";

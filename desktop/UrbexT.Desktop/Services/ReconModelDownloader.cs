@@ -157,10 +157,16 @@ public static class ReconModelDownloader
 
             Directory.CreateDirectory(ReconModelPaths.DefaultUserModelsDir);
             var tmpPath = Path.Combine(ReconModelPaths.DefaultUserModelsDir, $"import_{Guid.NewGuid():N}.onnx.tmp");
+            var srcDataPath = $"{sourcePath}.data";
+            var tmpDataPath = $"{tmpPath}.data";
+            var srcMetaPath = Path.ChangeExtension(sourcePath, ".json");
+            var hasSrcData = File.Exists(srcDataPath);
+            var hasSrcMeta = File.Exists(srcMetaPath);
             try
             {
                 File.Copy(sourcePath, tmpPath, overwrite: true);
-                return ReplaceActiveUserModel(tmpPath, probe.ShapeLabel);
+                if (hasSrcData) File.Copy(srcDataPath, tmpDataPath, overwrite: true);
+                return ReplaceActiveUserModel(tmpPath, probe.ShapeLabel, hasSrcData ? tmpDataPath : null, hasSrcMeta ? srcMetaPath : null);
             }
             catch (Exception ex)
             {
@@ -169,6 +175,7 @@ public static class ReconModelDownloader
             finally
             {
                 try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                try { if (File.Exists(tmpDataPath)) File.Delete(tmpDataPath); } catch { }
             }
         });
     }
@@ -180,6 +187,11 @@ public static class ReconModelDownloader
             OnnxReconScorer.Instance.UnloadModel();
             if (File.Exists(ReconModelPaths.DefaultUserModelFilePath))
                 File.Delete(ReconModelPaths.DefaultUserModelFilePath);
+            var legacyData = $"{ReconModelPaths.DefaultUserModelFilePath}.data";
+            if (File.Exists(legacyData))
+                File.Delete(legacyData);
+            if (File.Exists(ReconModelPaths.DefaultUserModelMetadataPath))
+                File.Delete(ReconModelPaths.DefaultUserModelMetadataPath);
             return new ReconModelActionResult(true, "Пользовательская ONNX-модель удалена. Активен режим Stage 1 CV.");
         }
         catch (Exception ex)
@@ -188,15 +200,39 @@ public static class ReconModelDownloader
         }
     }
 
-    private static ReconModelActionResult ReplaceActiveUserModel(string validatedTempPath, string shapeLabel)
+    private static ReconModelActionResult ReplaceActiveUserModel(
+        string validatedTempPath,
+        string shapeLabel,
+        string? validatedTempDataPath = null,
+        string? sourceMetaJsonPath = null)
     {
         Directory.CreateDirectory(ReconModelPaths.DefaultUserModelsDir);
+        var targetOnnx = ReconModelPaths.DefaultUserModelFilePath;
+        var targetData = $"{targetOnnx}.data";
+        var targetMeta = ReconModelPaths.DefaultUserModelMetadataPath;
+
         OnnxReconScorer.Instance.UnloadModel();
-        File.Move(validatedTempPath, ReconModelPaths.DefaultUserModelFilePath, overwrite: true);
+        File.Move(validatedTempPath, targetOnnx, overwrite: true);
+
+        if (!string.IsNullOrEmpty(validatedTempDataPath) && File.Exists(validatedTempDataPath))
+        {
+            File.Move(validatedTempDataPath, targetData, overwrite: true);
+        }
+        else if (File.Exists(targetData))
+        {
+            // Remove legacy .onnx.data only AFTER the new verified single-file .onnx is in place
+            try { File.Delete(targetData); } catch { }
+        }
+
+        if (!string.IsNullOrEmpty(sourceMetaJsonPath) && File.Exists(sourceMetaJsonPath))
+        {
+            try { File.Copy(sourceMetaJsonPath, targetMeta, overwrite: true); } catch { }
+        }
+
         OnnxReconScorer.Instance.ReloadModel();
         return new ReconModelActionResult(
             true,
             $"Модель Stage 2 установлена ({shapeLabel}).",
-            ReconModelPaths.DefaultUserModelFilePath);
+            targetOnnx);
     }
 }

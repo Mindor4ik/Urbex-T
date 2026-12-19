@@ -32,6 +32,8 @@ public sealed class ReconDatasetSample
     public string? OsmNote { get; set; }
     public List<string> Reasons { get; set; } = new();
     public string? CropFileName { get; set; }
+    public string? ModelVersion { get; set; }
+    public double? ModelThreshold { get; set; }
 }
 
 public sealed record ReconDatasetSummary(
@@ -62,6 +64,7 @@ public sealed class ReconDatasetStore
     private readonly string _unreviewedDir;
 
     public const int MaxUnreviewedQueueCount = 500;
+    public const int TargetDatasetSize = 1000;
 
     public ReconDatasetStore(string? baseDirectory = null)
     {
@@ -144,6 +147,8 @@ public sealed class ReconDatasetStore
         OsmNote = candidate.OsmNote,
         Reasons = candidate.Reasons.ToList(),
         CropFileName = cropFileName,
+        ModelVersion = options.ActiveModelVersion,
+        ModelThreshold = options.ActiveModelThreshold.HasValue ? Math.Round(options.ActiveModelThreshold.Value, 4) : null,
     };
 
     /// <summary>
@@ -264,7 +269,10 @@ public sealed class ReconDatasetStore
                 var cropPath = GetCropFullPath(s, _unreviewedDir);
                 return cropPath is not null && File.Exists(cropPath);
             })
-            .OrderBy(s => s.RecordedAtUtc)
+            // Uncertainty sampling: show samples whose MlModelScore is closest to 0.5 first.
+            .OrderBy(s => s.MlModelScore.HasValue ? 0 : 1)
+            .ThenBy(s => s.MlModelScore.HasValue ? Math.Abs(s.MlModelScore.Value - 0.5) : 1.0)
+            .ThenBy(s => s.RecordedAtUtc)
             .ThenBy(s => s.SampleId, StringComparer.Ordinal)
             .ToList();
     }

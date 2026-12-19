@@ -44,6 +44,7 @@ public sealed class OnnxReconScorer : IDisposable
     private bool _dynamicBatch;
     private bool _isGpuProvider;
     private bool _isNhwc;
+    private ReconModelMetadata? _metadata;
 
     private OnnxReconScorer()
     {
@@ -106,6 +107,19 @@ public sealed class OnnxReconScorer : IDisposable
         }
     }
 
+    public ReconModelMetadata? Metadata
+    {
+        get
+        {
+            EnsureInitialized();
+            return _metadata;
+        }
+    }
+
+    public string? ModelVersion => Metadata?.ModelVersion;
+    public double? ModelThreshold => Metadata?.Threshold;
+    public double? ModelTemperature => Metadata?.Temperature;
+
     public static string DefaultUserModelsDir => ReconModelPaths.DefaultUserModelsDir;
     public static string DefaultUserModelFilePath => ReconModelPaths.DefaultUserModelFilePath;
 
@@ -125,6 +139,7 @@ public sealed class OnnxReconScorer : IDisposable
             _dynamicBatch = false;
             _isGpuProvider = false;
             _isNhwc = false;
+            _metadata = null;
             Volatile.Write(ref _initAttempted, false);
             ReconModelPaths.ClearRuntimeState();
         }
@@ -408,6 +423,7 @@ public sealed class OnnxReconScorer : IDisposable
                 _inputShapeSummary = dims.Length == 4
                     ? $"[{(dims[0] < 0 ? "N" : dims[0].ToString())}, {dims[1]}, {dims[2]}, {dims[3]}] ({(layout.IsNhwc ? "NHWC" : "NCHW")})"
                     : string.Join("×", dims);
+                _metadata = ReconModelPaths.TryLoadMetadata(foundPath);
                 ReconModelPaths.UpdateRuntimeState(true, true, _modelPath, _providerLabel, _inputShapeSummary, _dynamicBatch);
             }
             catch

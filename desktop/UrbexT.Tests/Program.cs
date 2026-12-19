@@ -2799,6 +2799,44 @@ var tests = new List<(string Name, Action Run)>
         var blendedMax = SatelliteAnalyzer.BlendHeuristicAndModelScore(0.45, 0.85, 0.82);
         AssertTrue(blendedMax > blendedHigh, $"0.82 AI weight ({blendedMax:F3}) should outweigh 0.58 ({blendedHigh:F3}) when model is confident");
     }),
+    ("ReconDatasetStore: ModelVersion/ModelThreshold persistence and uncertainty queue sorting", () =>
+    {
+        AssertEqual(ReconDatasetStore.TargetDatasetSize, 1000, "TargetDatasetSize should be 1000");
+
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"urbext_ds_meta_{Guid.NewGuid():N}");
+        try
+        {
+            var ds = new ReconDatasetStore(tmpRoot);
+            var fakePng = Enumerable.Repeat((byte)0x42, 64).ToArray();
+            var opts = new ReconScanOptions
+            {
+                ScanZoom = 18,
+                ActiveModelVersion = "efficientnet_b0-20261218-120000",
+                ActiveModelThreshold = 0.67,
+            };
+
+            ds.RecordUnreviewedBatch(
+            [
+                (new ReconCandidate { Id = "c_high", Title = "High", Lat = 55.10, Lon = 37.10, MlModelScore = 0.92 }, fakePng),
+                (new ReconCandidate { Id = "c_mid", Title = "Mid", Lat = 55.20, Lon = 37.20, MlModelScore = 0.52 }, fakePng),
+                (new ReconCandidate { Id = "c_none", Title = "NoAi", Lat = 55.30, Lon = 37.30, MlModelScore = null }, fakePng),
+                (new ReconCandidate { Id = "c_low", Title = "Low", Lat = 55.40, Lon = 37.40, MlModelScore = 0.14 }, fakePng),
+            ], opts);
+
+            var queue = ds.LoadUnreviewedSamples();
+            AssertEqual(queue.Count, 4, "Should load all 4 unreviewed samples");
+            AssertEqual(queue[0].CandidateId, "c_mid", "Closest MlModelScore to 0.5 (0.52) must be first");
+            AssertEqual(queue[1].CandidateId, "c_low", "Next closest to 0.5 (0.14, dist 0.36) must be second");
+            AssertEqual(queue[2].CandidateId, "c_high", "Next closest to 0.5 (0.92, dist 0.42) must be third");
+            AssertEqual(queue[3].CandidateId, "c_none", "Samples without MlModelScore must follow");
+            AssertEqual(queue[0].ModelVersion, "efficientnet_b0-20261218-120000", "ModelVersion persisted on sample");
+            AssertTrue(queue[0].ModelThreshold is > 0.669 and < 0.671, "ModelThreshold persisted on sample");
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmpRoot)) Directory.Delete(tmpRoot, recursive: true); } catch { }
+        }
+    }),
 };
 
 var passed = 0;
