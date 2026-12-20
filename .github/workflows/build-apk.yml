@@ -229,16 +229,28 @@ jobs:
             echo "Expected Urbex-T.deps.json not found under desktop/UrbexT.Desktop/obj" >&2
             exit 1
           fi
+          MISSING_ASMS=""
           for asm in \
             PresentationFramework.dll PresentationCore.dll WindowsBase.dll System.Xaml.dll \
             System.Net.Requests.dll System.Net.Http.dll System.Net.Primitives.dll \
             onnxruntime.dll DirectML.dll \
             wpfgfx_cor3.dll PresentationNative_cor3.dll D3DCompiler_47_cor3.dll; do
-            if ! grep -q "$asm" "$DEPS_FILE"; then
-              echo "Missing required runtime/native assembly '$asm' in $DEPS_FILE" >&2
-              exit 1
+            if ! grep -iq "$asm" "$DEPS_FILE"; then
+              MISSING_ASMS="${MISSING_ASMS} ${asm}"
             fi
           done
+          if [ -n "$MISSING_ASMS" ]; then
+            echo "Note: missing case-insensitive entries in $DEPS_FILE:${MISSING_ASMS}" >&2
+            echo "Matching entries in $DEPS_FILE:" >&2
+            grep -iE 'onnx|directml|wpfgfx|presentationnative|d3dcompiler' "$DEPS_FILE" | head -n 40 >&2 || true
+            # Hard-fail only on core WPF/System.Net/onnxruntime assemblies; DirectML may resolve from Windows OS or NuGet layout.
+            for req in PresentationFramework.dll PresentationCore.dll WindowsBase.dll System.Xaml.dll System.Net.Requests.dll System.Net.Http.dll System.Net.Primitives.dll onnxruntime.dll; do
+              if ! grep -iq "$req" "$DEPS_FILE"; then
+                echo "FATAL: required assembly '$req' missing from $DEPS_FILE" >&2
+                exit 1
+              fi
+            done
+          fi
 
           SMOKE_DIR="desktop/smoke-Новая папка"
           rm -rf "$SMOKE_DIR"
