@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -58,6 +59,7 @@ public partial class ModelBuilderControl : UserControl
         string VersionLabel,
         bool HasCoreDeps,
         bool HasCuda,
+        string MissingDeps,
         string Summary);
 
     private List<ReconDatasetSample> _queue = [];
@@ -71,6 +73,10 @@ public partial class ModelBuilderControl : UserControl
     private volatile bool _stopRequested;
     private volatile bool _pythonProbed;
     private PythonRuntimeInfo? _pythonInfo;
+    private bool _isConsoleExpanded;
+    private readonly List<string> _commandHistory = [];
+    private int _commandHistoryIndex = -1;
+    private string _consoleWorkingDir = string.Empty;
 
     public bool IsPickerAiReviewMode => PickerAiReviewCheck?.IsChecked == true;
 
@@ -102,6 +108,8 @@ public partial class ModelBuilderControl : UserControl
     public ModelBuilderControl()
     {
         InitializeComponent();
+        _consoleWorkingDir = GetMlWorkDir();
+        UpdateConsoleDirLabel();
         RefreshStatus(probePythonIfNeeded: true);
     }
 
@@ -196,6 +204,7 @@ public partial class ModelBuilderControl : UserControl
             }
 
             ConvertLegacyBtn.Visibility = hasLegacySidecar ? Visibility.Visible : Visibility.Collapsed;
+            UpdateCheckpointButtonVisibility();
             UpdateTrainingButtonsState(readiness);
 
             if (probePythonIfNeeded && !_pythonProbed)
@@ -212,6 +221,57 @@ public partial class ModelBuilderControl : UserControl
         {
             ShowStatus($"Ошибка обновления статуса: {ex.Message}", RedBrush);
         }
+    }
+
+    private static string GetDefaultCheckpointPath()
+        => Path.ChangeExtension(ReconModelPaths.DefaultUserModelFilePath, ".pt");
+
+    private static bool HasUnbuiltCheckpoint()
+    {
+        var ckptPath = GetDefaultCheckpointPath();
+        if (!File.Exists(ckptPath))
+            return false;
+
+        var modelPath = ReconModelPaths.DefaultUserModelFilePath;
+        if (!File.Exists(modelPath))
+            return true;
+
+        try
+        {
+            return File.GetLastWriteTimeUtc(ckptPath) >= File.GetLastWriteTimeUtc(modelPath);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static bool TryDeleteCheckpoint(string ckptPath)
+    {
+        try
+        {
+            if (File.Exists(ckptPath))
+                File.Delete(ckptPath);
+            return !File.Exists(ckptPath);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void UpdateCheckpointButtonVisibility()
+    {
+        if (ExportCheckpointBtn is null) return;
+        ExportCheckpointBtn.Visibility = HasUnbuiltCheckpoint()
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void UpdateConsoleDirLabel()
+    {
+        if (ConsoleDirText is null) return;
+        ConsoleDirText.Text = $"Каталог: {_consoleWorkingDir}";
     }
 
     private void UpdateTrainingButtonsState(ModelBuilderReadiness? readiness = null)
@@ -231,7 +291,9 @@ public partial class ModelBuilderControl : UserControl
         InstallDepsBtn.IsEnabled = !_isProcessRunning;
         ProbePythonBtn.IsEnabled = !_isProcessRunning;
         InstallOnnxBtn.IsEnabled = !_isProcessRunning;
+        ExportCheckpointBtn.IsEnabled = !_isProcessRunning;
         ConvertLegacyBtn.IsEnabled = !_isProcessRunning;
+        ConsoleRunBtn.IsEnabled = !_isProcessRunning;
     }
 
     private void UpdateCurrentCard()
@@ -381,6 +443,12 @@ public partial class ModelBuilderControl : UserControl
             SetTrainProgress(84, "Калибровка температуры и порога (OOF D4 TTA)...", GreenBrush);
         else if (line.StartsWith("FROZEN TEST", StringComparison.Ordinal))
             SetTrainProgress(85, "Оценка на отложенном тесте 15%...", GreenBrush);
+        else if (line.StartsWith("Saved PyTorch checkpoint", StringComparison.Ordinal))
+            SetTrainProgress(97, "Чекпоинт .pt сохранён — экспорт в ONNX...", GreenBrush);
+        else if (line.StartsWith("Loading checkpoint:", StringComparison.Ordinal))
+            SetTrainProgress(25, "Загрузка чекпоинта .pt...", AmberBrush);
+        else if (line.StartsWith("ERROR: ONNX export failed", StringComparison.Ordinal))
+            SetTrainProgress(97, "Ошибка экспорта ONNX (веса сохранены в .pt)", RedBrush);
         else if (line.StartsWith("Exported single-file ONNX", StringComparison.Ordinal))
             SetTrainProgress(99, "Экспорт ONNX завершён", GreenBrush);
     }
@@ -397,6 +465,13 @@ public partial class ModelBuilderControl : UserControl
         if (TrainFoldsCombo?.SelectedItem is ComboBoxItem item && item.Tag is string tag && int.TryParse(tag, out var f))
             return Math.Clamp(f, 2, 10);
         return 5;
+    }
+
+    private string GetSelectedDeviceId()
+    {
+        if (TrainDeviceCombo?.SelectedItem is ComboBoxItem item && item.Tag is string tag && !string.IsNullOrWhiteSpace(tag))
+            return tag;
+        return "auto";
     }
 
     private int GetSelectedEpochs()
@@ -667,11 +742,20 @@ public partial class ModelBuilderControl : UserControl
             {
                 PythonStatusText.Text = "Python не найден. Установите Python 3.10–3.12 (с опцией Add to PATH).";
                 PythonStatusText.Foreground = RedBrush;
+                if (TrainDeviceHintText is not null)
+                {
+                    TrainDeviceHintText.Text = string.Empty;
+                }
             }
             else
             {
                 PythonStatusText.Text = info.Summary;
                 PythonStatusText.Foreground = info.HasCoreDeps ? GreenBrush : AmberBrush;
+                if (TrainDeviceHintText is not null)
+                {
+                    TrainDeviceHintText.Text = info.HasCuda ? "CUDA найден" : "только CPU";
+                    TrainDeviceHintText.Foreground = info.HasCuda ? GreenBrush : AmberBrush;
+                }
             }
         }
         return info;
@@ -707,7 +791,7 @@ public partial class ModelBuilderControl : UserControl
             const string code =
                 "import sys, importlib.util as u; " +
                 "print('VER=' + '.'.join(map(str, sys.version_info[:3]))); " +
-                "req=('torch','torchvision','timm','onnx','onnxruntime','PIL','numpy','sklearn'); " +
+                "req=('torch','torchvision','timm','onnx','onnxscript','onnxruntime','PIL','numpy','sklearn'); " +
                 "miss=[m for m in req if u.find_spec(m) is None]; " +
                 "print('MISS=' + ','.join(miss)); " +
                 "print('CUDA=' + ('1' if (u.find_spec('torch') is not None and __import__('torch').cuda.is_available()) else '0'))";
@@ -729,7 +813,7 @@ public partial class ModelBuilderControl : UserControl
             using var proc = Process.Start(psi);
             if (proc is null) return null;
             var output = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(8000))
+            if (!proc.WaitForExit(12000))
             {
                 try { proc.Kill(entireProcessTree: true); } catch { }
                 return null;
@@ -752,7 +836,7 @@ public partial class ModelBuilderControl : UserControl
             var summary = hasDeps
                 ? $"Python {ver} ({exe}) · зависимости готовы · {device}"
                 : $"Python {ver} ({exe}) · не хватает: {missing}";
-            return new PythonRuntimeInfo(exe, prefix, ver, hasDeps, hasCuda, summary);
+            return new PythonRuntimeInfo(exe, prefix, ver, hasDeps, hasCuda, missing, summary);
         }
         catch
         {
@@ -833,7 +917,15 @@ public partial class ModelBuilderControl : UserControl
         }
         if (!py.HasCoreDeps)
         {
-            ShowStatus("Сначала нажмите «Зависимости», чтобы установить torch/timm/onnx.", AmberBrush);
+            var missLabel = string.IsNullOrWhiteSpace(py.MissingDeps) ? "зависимостей" : py.MissingDeps;
+            ShowStatus($"Не хватает: {missLabel}. Нажмите «Зависимости» или установите их через консоль ниже.", AmberBrush);
+            return;
+        }
+
+        var device = GetSelectedDeviceId();
+        if (string.Equals(device, "cuda", StringComparison.OrdinalIgnoreCase) && !py.HasCuda)
+        {
+            ShowStatus("Выбран GPU (CUDA), но в текущем Python CUDA недоступен. Выберите CPU или Авто, либо установите CUDA-версию PyTorch.", AmberBrush);
             return;
         }
 
@@ -853,13 +945,14 @@ public partial class ModelBuilderControl : UserControl
         var folds = GetSelectedFolds();
         var refitArg = TrainRefitAllCheck.IsChecked == true ? string.Empty : " --no-refit-all";
         var outPath = ReconModelPaths.DefaultUserModelFilePath;
+        var ckptPath = GetDefaultCheckpointPath();
         Directory.CreateDirectory(ReconModelPaths.DefaultUserModelsDir);
 
         var prefix = string.IsNullOrEmpty(py.PrefixArgs) ? string.Empty : $"{py.PrefixArgs} ";
-        var args = $"{prefix}-u \"{scriptPath}\" --dataset-dir \"{_dataset.DatasetDirectory}\" --out \"{outPath}\" --arch {arch} --epochs {epochs} --folds {folds}{refitArg}";
+        var args = $"{prefix}-u \"{scriptPath}\" --dataset-dir \"{_dataset.DatasetDirectory}\" --out \"{outPath}\" --checkpoint-out \"{ckptPath}\" --arch {arch} --epochs {epochs} --folds {folds} --device {device}{refitArg}";
 
         ResetConsole($"> {py.Executable} {args}");
-        SetTrainProgress(1, $"Запуск обучения ({arch}, {folds} фолдов, до {epochs} эпох)...", AmberBrush);
+        SetTrainProgress(1, $"Запуск обучения ({arch}, {device}, {folds} фолдов, до {epochs} эпох)...", AmberBrush);
         ShowStatus("Обучение модели запущено — прогресс отображается в консоли.", AmberBrush);
 
         SafeUnloadOnnxModel();
@@ -868,6 +961,7 @@ public partial class ModelBuilderControl : UserControl
 
         if (exitCode == 0 && File.Exists(outPath))
         {
+            TryDeleteCheckpoint(ckptPath);
             SetTrainProgress(100, "Модель обучена и установлена", GreenBrush);
             ShowStatus("Готово! Новая ONNX-модель и метаданные (recon-model.json) сохранены и загружены.", GreenBrush);
             RefreshStatus();
@@ -879,10 +973,90 @@ public partial class ModelBuilderControl : UserControl
             ShowStatus("Обучение остановлено.", AmberBrush);
             RefreshStatus();
         }
+        else if (File.Exists(ckptPath))
+        {
+            SetTrainProgress(0, $"Ошибка сборки/завершения (код {exitCode})", RedBrush);
+            ShowStatus($"Ошибка (код {exitCode}), но обученные веса ({Path.GetFileName(ckptPath)}) сохранены. Исправьте причину и нажмите «Собрать модель».", AmberBrush);
+            RefreshStatus();
+        }
         else
         {
             SetTrainProgress(0, $"Ошибка обучения (код {exitCode})", RedBrush);
             ShowStatus($"Обучение завершилось с ошибкой (код {exitCode}). Проверьте консоль.", RedBrush);
+            RefreshStatus();
+        }
+    }
+
+    private async void OnExportCheckpointClick(object sender, RoutedEventArgs e)
+    {
+        if (_isProcessRunning) return;
+        var ckptPath = GetDefaultCheckpointPath();
+        if (!HasUnbuiltCheckpoint())
+        {
+            ShowStatus("Несобранные обученные веса (recon-model.pt) не найдены.", AmberBrush);
+            UpdateCheckpointButtonVisibility();
+            return;
+        }
+
+        var py = _pythonInfo ?? await ProbePythonAsync(updateUi: true);
+        if (py is null)
+        {
+            ShowStatus("Python не найден. Установите Python 3.10–3.12 и нажмите «Проверить».", RedBrush);
+            return;
+        }
+        if (!py.HasCoreDeps)
+        {
+            var missLabel = string.IsNullOrWhiteSpace(py.MissingDeps) ? "зависимостей" : py.MissingDeps;
+            ShowStatus($"Не хватает: {missLabel}. Нажмите «Зависимости» перед сборкой модели.", AmberBrush);
+            return;
+        }
+
+        string scriptPath;
+        try
+        {
+            (scriptPath, _) = ExtractEmbeddedMlScripts();
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"Не удалось извлечь скрипт: {ex.Message}", RedBrush);
+            return;
+        }
+
+        var outPath = ReconModelPaths.DefaultUserModelFilePath;
+        Directory.CreateDirectory(ReconModelPaths.DefaultUserModelsDir);
+        var prefix = string.IsNullOrEmpty(py.PrefixArgs) ? string.Empty : $"{py.PrefixArgs} ";
+        var args = $"{prefix}-u \"{scriptPath}\" --export-from-checkpoint \"{ckptPath}\" --out \"{outPath}\"";
+
+        ResetConsole($"> {py.Executable} {args}");
+        SetTrainProgress(20, "Сборка модели из обученных весов (.pt)...", AmberBrush);
+        ShowStatus("Сборка ONNX-модели из сохранённых весов (.pt)...", AmberBrush);
+
+        SafeUnloadOnnxModel();
+        var exitCode = await RunStreamingProcessAsync(py.Executable, args, GetMlWorkDir());
+        SafeReloadOnnxModel();
+
+        if (exitCode == 0 && File.Exists(outPath))
+        {
+            var deleted = TryDeleteCheckpoint(ckptPath);
+            SetTrainProgress(100, "Модель собрана и установлена", GreenBrush);
+            ShowStatus(
+                deleted
+                    ? "Модель успешно собрана из обученных весов, файл recon-model.pt удалён."
+                    : "Модель собрана и установлена, но не удалось удалить recon-model.pt (удалите вручную).",
+                deleted ? GreenBrush : AmberBrush);
+            RefreshStatus();
+            ModelBuilt?.Invoke();
+        }
+        else if (_stopRequested)
+        {
+            SetTrainProgress(0, "Сборка остановлена", AmberBrush);
+            ShowStatus("Сборка модели остановлена (файл .pt сохранён).", AmberBrush);
+            RefreshStatus();
+        }
+        else
+        {
+            SetTrainProgress(0, $"Ошибка сборки (код {exitCode})", RedBrush);
+            ShowStatus($"Не удалось собрать модель (код {exitCode}). Файл .pt сохранён — проверьте консоль.", RedBrush);
             RefreshStatus();
         }
     }
@@ -954,11 +1128,21 @@ public partial class ModelBuilderControl : UserControl
         }
     }
 
-    private async Task<int> RunStreamingProcessAsync(string fileName, string arguments, string workingDir)
+    private async Task<int> RunStreamingProcessAsync(
+        string fileName,
+        string arguments,
+        string workingDir,
+        bool prependVenvToPath = false)
     {
         _stopRequested = false;
         _isProcessRunning = true;
         UpdateTrainingButtonsState();
+
+        try
+        {
+            Directory.CreateDirectory(workingDir);
+        }
+        catch { }
 
         try
         {
@@ -968,7 +1152,7 @@ public partial class ModelBuilderControl : UserControl
                 {
                     FileName = fileName,
                     Arguments = arguments,
-                    WorkingDirectory = workingDir,
+                    WorkingDirectory = Directory.Exists(workingDir) ? workingDir : Environment.CurrentDirectory,
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
@@ -978,6 +1162,20 @@ public partial class ModelBuilderControl : UserControl
                 };
                 psi.Environment["PYTHONUNBUFFERED"] = "1";
                 psi.Environment["PYTHONIOENCODING"] = "utf-8";
+
+                if (prependVenvToPath)
+                {
+                    var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    if (!string.IsNullOrWhiteSpace(local))
+                    {
+                        var venvScripts = Path.Combine(local, "UrbexT", "ml-venv", "Scripts");
+                        if (Directory.Exists(venvScripts))
+                        {
+                            var currentPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+                            psi.Environment["PATH"] = $"{venvScripts};{currentPath}";
+                        }
+                    }
+                }
 
                 using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
                 proc.OutputDataReceived += (_, ev) =>
@@ -1020,7 +1218,11 @@ public partial class ModelBuilderControl : UserControl
         finally
         {
             _isProcessRunning = false;
-            _ = Dispatcher.BeginInvoke(() => UpdateTrainingButtonsState());
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                UpdateCheckpointButtonVisibility();
+                UpdateTrainingButtonsState();
+            });
         }
     }
 
@@ -1034,6 +1236,14 @@ public partial class ModelBuilderControl : UserControl
     private static void SafeReloadOnnxModel()
     {
         try { OnnxReconScorer.Instance.ReloadModel(); } catch { }
+    }
+
+    private void OnToggleConsoleExpandClick(object sender, RoutedEventArgs e)
+    {
+        _isConsoleExpanded = !_isConsoleExpanded;
+        TrainConsoleBox.Height = _isConsoleExpanded ? 540 : 220;
+        ExpandConsoleBtn.Content = _isConsoleExpanded ? "Свернуть" : "Развернуть";
+        TrainConsoleBox.ScrollToEnd();
     }
 
     private void OnCopyConsoleClick(object sender, RoutedEventArgs e)
@@ -1053,6 +1263,130 @@ public partial class ModelBuilderControl : UserControl
     {
         ResetConsole(string.Empty);
         SetTrainProgress(0, "Ожидание запуска", MutedBrush);
+    }
+
+    private void OnConsoleCommandKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            _ = ExecuteConsoleCommandAsync(ConsoleCommandBox.Text);
+        }
+        else if (e.Key == Key.Up)
+        {
+            if (_commandHistory.Count == 0) return;
+            e.Handled = true;
+            if (_commandHistoryIndex < 0)
+                _commandHistoryIndex = _commandHistory.Count - 1;
+            else if (_commandHistoryIndex > 0)
+                _commandHistoryIndex--;
+            ConsoleCommandBox.Text = _commandHistory[_commandHistoryIndex];
+            ConsoleCommandBox.CaretIndex = ConsoleCommandBox.Text.Length;
+        }
+        else if (e.Key == Key.Down)
+        {
+            if (_commandHistory.Count == 0 || _commandHistoryIndex < 0) return;
+            e.Handled = true;
+            if (_commandHistoryIndex < _commandHistory.Count - 1)
+            {
+                _commandHistoryIndex++;
+                ConsoleCommandBox.Text = _commandHistory[_commandHistoryIndex];
+                ConsoleCommandBox.CaretIndex = ConsoleCommandBox.Text.Length;
+            }
+            else
+            {
+                _commandHistoryIndex = -1;
+                ConsoleCommandBox.Text = string.Empty;
+            }
+        }
+    }
+
+    private void OnConsoleCommandRunClick(object sender, RoutedEventArgs e)
+    {
+        _ = ExecuteConsoleCommandAsync(ConsoleCommandBox.Text);
+    }
+
+    private async Task ExecuteConsoleCommandAsync(string? rawCommand)
+    {
+        var cmd = (rawCommand ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cmd)) return;
+
+        if (_isProcessRunning)
+        {
+            ShowStatus("Дождитесь завершения текущего процесса или нажмите «Стоп».", AmberBrush);
+            return;
+        }
+
+        if (_commandHistory.Count == 0 || !string.Equals(_commandHistory[^1], cmd, StringComparison.Ordinal))
+            _commandHistory.Add(cmd);
+        _commandHistoryIndex = -1;
+        ConsoleCommandBox.Text = string.Empty;
+
+        if (string.Equals(cmd, "cls", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(cmd, "clear", StringComparison.OrdinalIgnoreCase))
+        {
+            ResetConsole(string.Empty);
+            return;
+        }
+
+        if (cmd.StartsWith("cd ", StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = cmd[3..].Trim();
+            if (rest.StartsWith("/d ", StringComparison.OrdinalIgnoreCase))
+                rest = rest[3..].Trim();
+            rest = rest.Trim('"');
+            try
+            {
+                var expanded = Environment.ExpandEnvironmentVariables(rest);
+                if (expanded == "~")
+                    expanded = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var target = Path.IsPathRooted(expanded)
+                    ? Path.GetFullPath(expanded)
+                    : Path.GetFullPath(Path.Combine(_consoleWorkingDir, expanded));
+                if (Directory.Exists(target))
+                {
+                    _consoleWorkingDir = target;
+                    UpdateConsoleDirLabel();
+                    AppendConsoleLine($"> {cmd}");
+                    AppendConsoleLine(_consoleWorkingDir);
+                }
+                else
+                {
+                    AppendConsoleLine($"> {cmd}");
+                    AppendConsoleLine($"[Urbex-T] Каталог не найден: {target}");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendConsoleLine($"> {cmd}");
+                AppendConsoleLine($"[Urbex-T] Ошибка cd: {ex.Message}");
+            }
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_consoleWorkingDir))
+            _consoleWorkingDir = GetMlWorkDir();
+
+        AppendConsoleLine($"> {cmd}");
+        var cmdArgs = $"/d /s /c \"chcp 65001 >nul & {cmd}\"";
+        var exitCode = await RunStreamingProcessAsync("cmd.exe", cmdArgs, _consoleWorkingDir, prependVenvToPath: true);
+
+        if (_stopRequested)
+        {
+            AppendConsoleLine("[Urbex-T] Команда остановлена.");
+        }
+        else
+        {
+            AppendConsoleLine($"[Urbex-T] Код завершения: {exitCode}");
+            if (exitCode == 0 && (
+                cmd.Contains("pip", StringComparison.OrdinalIgnoreCase)
+                || cmd.Contains("install", StringComparison.OrdinalIgnoreCase)
+                || cmd.Contains("uninstall", StringComparison.OrdinalIgnoreCase)
+                || cmd.Contains("conda", StringComparison.OrdinalIgnoreCase)))
+            {
+                _ = ProbePythonAsync(updateUi: true);
+            }
+        }
     }
 
     private async void OnInstallOnnxClick(object sender, RoutedEventArgs e)
@@ -1079,8 +1413,9 @@ public partial class ModelBuilderControl : UserControl
         var arch = GetSelectedArchId();
         var epochs = GetSelectedEpochs();
         var folds = GetSelectedFolds();
+        var device = GetSelectedDeviceId();
         var refitArg = TrainRefitAllCheck.IsChecked == true ? string.Empty : " --no-refit-all";
-        var cmd = $"python desktop/ml/train_recon_classifier.py --arch {arch} --epochs {epochs} --folds {folds}{refitArg}";
+        var cmd = $"python desktop/ml/train_recon_classifier.py --arch {arch} --epochs {epochs} --folds {folds} --device {device}{refitArg}";
         try
         {
             Clipboard.SetText(cmd);

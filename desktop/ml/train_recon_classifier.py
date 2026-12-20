@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
+import inspect
 import json
 import math
 import os
@@ -522,7 +524,80 @@ def convert_existing_two_file_model(model_path: Path, img_size: int) -> bool:
         cleanup_tmp_files([tmp_single, tmp_single_data])
 
 
-def export_onnx(model: nn.Module, out_path: Path, img_size: int, device: torch.device) -> None:
+def has_onnxscript() -> bool:
+    return importlib.util.find_spec("onnxscript") is not None
+
+
+def torch_onnx_supports_dynamo_arg() -> bool:
+    try:
+        return "dynamo" in inspect.signature(torch.onnx.export).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def ensure_onnx_export_dependency(allow_legacy_onnx: bool) -> None:
+    if has_onnxscript():
+        return
+    if allow_legacy_onnx and torch_onnx_supports_dynamo_arg():
+        print("Warning: 'onnxscript' is missing; using legacy ONNX exporter (dynamo=False).")
+        return
+    raise SystemExit(
+        "Missing required dependency 'onnxscript' for ONNX export.\n"
+        "Install it before training: pip install onnxscript\n"
+        "(or click «Зависимости» in Urbex-T, or pass --allow-legacy-onnx to use legacy dynamo=False export)."
+    )
+
+
+def resolve_device(requested: str) -> torch.device:
+    choice = (requested or "auto").strip().lower()
+    if choice == "cpu":
+        return torch.device("cpu")
+    if choice == "cuda":
+        if not torch.cuda.is_available():
+            raise SystemExit(
+                "Requested device 'cuda', but torch.cuda.is_available() is False. "
+                "Install CUDA-enabled PyTorch or switch device to 'cpu' / 'auto'."
+            )
+        return torch.device("cuda")
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def describe_device(device: torch.device) -> str:
+    if device.type == "cuda":
+        try:
+            name = torch.cuda.get_device_name(device.index or 0)
+            return f"cuda ({name})"
+        except Exception:
+            return "cuda"
+    return "cpu"
+
+
+def _invoke_torch_onnx_export(
+    model: nn.Module,
+    dummy: torch.Tensor,
+    tmp_raw: Path,
+    force_legacy_dynamo_false: bool,
+) -> None:
+    kwargs: Dict[str, object] = {
+        "export_params": True,
+        "opset_version": 17,
+        "do_constant_folding": True,
+        "input_names": ["input"],
+        "output_names": ["logits"],
+        "dynamic_axes": {"input": {0: "batch"}, "logits": {0: "batch"}},
+    }
+    if force_legacy_dynamo_false and torch_onnx_supports_dynamo_arg():
+        kwargs["dynamo"] = False
+    torch.onnx.export(model, dummy, str(tmp_raw), **kwargs)
+
+
+def export_onnx(
+    model: nn.Module,
+    out_path: Path,
+    img_size: int,
+    device: torch.device,
+    prefer_legacy: bool = False,
+) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     model.eval()
     dummy = torch.randn(1, 3, img_size, img_size, device=device)
@@ -534,17 +609,18 @@ def export_onnx(model: nn.Module, out_path: Path, img_size: int, device: torch.d
     legacy_data = Path(f"{out_path}.data")
 
     try:
-        torch.onnx.export(
-            model,
-            dummy,
-            str(tmp_raw),
-            export_params=True,
-            opset_version=17,
-            do_constant_folding=True,
-            input_names=["input"],
-            output_names=["logits"],
-            dynamic_axes={"input": {0: "batch"}, "logits": {0: "batch"}},
-        )
+        use_legacy = prefer_legacy or (not has_onnxscript() and torch_onnx_supports_dynamo_arg())
+        try:
+            if use_legacy:
+                print("Exporting ONNX using legacy exporter (dynamo=False)...")
+            _invoke_torch_onnx_export(model, dummy, tmp_raw, force_legacy_dynamo_false=use_legacy)
+        except Exception as export_ex:
+            if not use_legacy and torch_onnx_supports_dynamo_arg():
+                print(f"Warning: default ONNX export failed ({export_ex}). Retrying with dynamo=False...")
+                cleanup_tmp_files([tmp_raw, tmp_raw_data])
+                _invoke_torch_onnx_export(model, dummy, tmp_raw, force_legacy_dynamo_false=True)
+            else:
+                raise
 
         # Explicitly re-save as one self-contained ONNX file (no external .data sidecar)
         resave_single_file_onnx(tmp_raw, tmp_single)
@@ -561,12 +637,73 @@ def export_onnx(model: nn.Module, out_path: Path, img_size: int, device: torch.d
         cleanup_tmp_files([tmp_raw, tmp_raw_data, tmp_single, tmp_single_data])
 
 
+def save_checkpoint(
+    ckpt_path: Path,
+    backbone: nn.Module,
+    metadata: Dict[str, object],
+) -> Path:
+    ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = ckpt_path.with_suffix(".pt.tmp")
+    state_cpu = {k: v.detach().cpu() for k, v in backbone.state_dict().items()}
+    payload = {
+        "format": "urbext_recon_checkpoint_v1",
+        "model_state_dict": state_cpu,
+        "metadata": metadata,
+    }
+    torch.save(payload, str(tmp_path))
+    tmp_path.replace(ckpt_path)
+    return ckpt_path
+
+
 def write_metadata(out_path: Path, meta: Dict[str, object]) -> Path:
     meta_path = out_path.with_suffix(".json")
     tmp_path = out_path.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp_path.replace(meta_path)
     return meta_path
+
+
+def export_from_checkpoint_file(
+    ckpt_path: Path,
+    out_path: Path,
+    allow_legacy_onnx: bool = False,
+) -> None:
+    if not ckpt_path.exists():
+        raise SystemExit(f"Checkpoint file not found: {ckpt_path}")
+
+    ensure_onnx_export_dependency(allow_legacy_onnx=allow_legacy_onnx)
+    print(f"Loading checkpoint: {ckpt_path}")
+    payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+    if not isinstance(payload, dict) or "model_state_dict" not in payload:
+        raise SystemExit(f"Invalid checkpoint format in {ckpt_path} (missing 'model_state_dict').")
+
+    meta = dict(payload.get("metadata") or {})
+    arch = str(meta.get("arch", "efficientnet_b0"))
+    img_size = int(meta.get("img_size", 224))
+    temperature = float(meta.get("temperature", 1.0))
+    threshold = float(meta.get("threshold", 0.5))
+    model_version = str(meta.get("model_version", arch))
+
+    backbone = timm.create_model(arch, pretrained=False, num_classes=1)
+    backbone.load_state_dict(payload["model_state_dict"])
+    model_cpu = TemperatureScaledClassifier(backbone, temperature)
+
+    export_onnx(
+        model_cpu,
+        out_path,
+        img_size,
+        torch.device("cpu"),
+        prefer_legacy=(allow_legacy_onnx and not has_onnxscript()),
+    )
+    meta_path = write_metadata(out_path, meta)
+    try:
+        if ckpt_path.exists():
+            ckpt_path.unlink()
+            print(f"Removed checkpoint after successful build -> {ckpt_path}")
+    except OSError as rm_ex:
+        print(f"Warning: could not delete checkpoint {ckpt_path}: {rm_ex}")
+    print(f"Exported single-file ONNX -> {out_path}")
+    print(f"Wrote metadata -> {meta_path} (version={model_version}, th={threshold:.3f}, T={temperature:.3f})")
 
 
 def main() -> None:
@@ -588,6 +725,30 @@ def main() -> None:
     parser.add_argument("--folds", type=int, default=5)
     parser.add_argument("--img-size", type=int, default=224)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--device",
+        type=str,
+        default="auto",
+        choices=["auto", "cuda", "cpu"],
+        help="Training device: auto (CUDA if available else CPU), cuda, or cpu.",
+    )
+    parser.add_argument(
+        "--checkpoint-out",
+        type=Path,
+        default=None,
+        help="Path to save PyTorch .pt checkpoint BEFORE ONNX export (defaults to <out>.pt).",
+    )
+    parser.add_argument(
+        "--export-from-checkpoint",
+        type=Path,
+        default=None,
+        help="Skip training and export ONNX + metadata from an existing .pt checkpoint.",
+    )
+    parser.add_argument(
+        "--allow-legacy-onnx",
+        action="store_true",
+        help="Allow legacy dynamo=False ONNX export if onnxscript is not installed.",
+    )
     parser.add_argument("--no-refit-all", action="store_true", help="Export model trained only on the 85% dev split.")
     parser.add_argument(
         "--convert-existing-only",
@@ -601,6 +762,14 @@ def main() -> None:
         if not ok:
             raise SystemExit("No legacy 2-file model found or conversion failed (existing files preserved).")
         return
+
+    if args.export_from_checkpoint is not None:
+        export_from_checkpoint_file(args.export_from_checkpoint, args.out, allow_legacy_onnx=args.allow_legacy_onnx)
+        return
+
+    # Fail fast before spending time training if required ONNX export dependency is missing
+    ensure_onnx_export_dependency(allow_legacy_onnx=args.allow_legacy_onnx)
+    device = resolve_device(args.device)
 
     seed_everything(args.seed)
     paths, labels, groups = collect_samples(args.dataset_dir)
@@ -636,8 +805,10 @@ def main() -> None:
         f"frozen_test={len(test_idx)} (pos={sum(test_labels)}, neg={len(test_labels)-sum(test_labels)})"
     )
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Training {args.arch} on {device} | resize=bilinear(align_corners=False, antialias=False) | BN=eval()")
+    print(
+        f"Training {args.arch} on {describe_device(device)} (requested={args.device}) "
+        f"| resize=bilinear(align_corners=False, antialias=False) | BN=eval()"
+    )
 
     dev_y_np = np.array(dev_labels)
     dev_g_np = np.array(dev_groups)
@@ -749,17 +920,14 @@ def main() -> None:
         tag="final",
     )
 
-    # 6. Export verified single-file ONNX & write recon-model.json sidecar
-    # Keep existing 2-file model safe until the new verified file replaces it atomically
-    model_cpu = TemperatureScaledClassifier(final_model.to(torch.device("cpu")), best_t)
-    export_onnx(model_cpu, args.out, args.img_size, torch.device("cpu"))
-
+    # 6. Prepare metadata & ALWAYS save PyTorch .pt checkpoint BEFORE attempting ONNX export
     now_utc = dt.datetime.now(dt.timezone.utc)
     model_version = f"{args.arch}-{now_utc.strftime('%Y%m%d-%H%M%S')}"
-    metadata = {
+    metadata: Dict[str, object] = {
         "model_version": model_version,
         "trained_at_utc": now_utc.isoformat(),
         "arch": args.arch,
+        "device_used": device.type,
         "img_size": args.img_size,
         "tta": "d4_8",
         "resize": "bilinear_align_corners_false_no_antialias",
@@ -784,7 +952,40 @@ def main() -> None:
         "oof_metrics": oof_metrics,
         "test_metrics": test_metrics,
     }
+
+    final_cpu = final_model.to(torch.device("cpu"))
+    ckpt_path = args.checkpoint_out if args.checkpoint_out is not None else args.out.with_suffix(".pt")
+    saved_ckpt = save_checkpoint(ckpt_path, final_cpu, metadata)
+    print(f"Saved PyTorch checkpoint -> {saved_ckpt} (training weights are safe before ONNX export)")
+
+    # 7. Export verified single-file ONNX & write recon-model.json sidecar
+    # Keep existing 2-file model safe until the new verified file replaces it atomically
+    model_cpu = TemperatureScaledClassifier(final_cpu, best_t)
+    try:
+        export_onnx(
+            model_cpu,
+            args.out,
+            args.img_size,
+            torch.device("cpu"),
+            prefer_legacy=(args.allow_legacy_onnx and not has_onnxscript()),
+        )
+    except Exception as export_ex:
+        script_path = Path(__file__).resolve()
+        print(f"ERROR: ONNX export failed: {export_ex}")
+        print(f"Your trained weights are preserved at: {saved_ckpt}")
+        print(
+            f'To retry ONNX export without retraining, click «Собрать модель» in Urbex-T or run:\n'
+            f'  python -u "{script_path}" --export-from-checkpoint "{saved_ckpt}" --out "{args.out}"'
+        )
+        raise SystemExit(2)
+
     meta_path = write_metadata(args.out, metadata)
+    try:
+        if saved_ckpt.exists():
+            saved_ckpt.unlink()
+            print(f"Removed checkpoint after successful build -> {saved_ckpt}")
+    except OSError as rm_ex:
+        print(f"Warning: could not delete checkpoint {saved_ckpt}: {rm_ex}")
     print(f"Exported single-file ONNX -> {args.out}")
     print(f"Wrote metadata -> {meta_path} (version={model_version}, th={best_th:.3f}, T={best_t:.3f})")
 
