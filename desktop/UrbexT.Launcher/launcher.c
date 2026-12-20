@@ -1,4 +1,6 @@
+#ifndef _CRT_SECURE_NO_WARNINGS
 #define _CRT_SECURE_NO_WARNINGS
+#endif
 #define WIN32_LEAN_AND_MEAN
 #define UNICODE
 #define _UNICODE
@@ -130,6 +132,7 @@ typedef struct LaunchContext {
 } LaunchContext;
 
 static LaunchContext g_ctx;
+static void EnterDiagnosticView(const wchar_t *reason);
 
 typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
 
