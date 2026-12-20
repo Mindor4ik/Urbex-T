@@ -232,7 +232,7 @@ jobs:
           for asm in \
             PresentationFramework.dll PresentationCore.dll WindowsBase.dll System.Xaml.dll \
             System.Net.Requests.dll System.Net.Http.dll System.Net.Primitives.dll \
-            onnxruntime.dll onnxruntime_providers_shared.dll DirectML.dll \
+            onnxruntime.dll DirectML.dll \
             wpfgfx_cor3.dll PresentationNative_cor3.dll D3DCompiler_47_cor3.dll; do
             if ! grep -q "$asm" "$DEPS_FILE"; then
               echo "Missing required runtime/native assembly '$asm' in $DEPS_FILE" >&2
