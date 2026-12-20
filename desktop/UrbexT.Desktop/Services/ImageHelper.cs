@@ -28,9 +28,20 @@ public static class ImageHelper
                 return bmp;
             }
 
+            if (File.Exists(trimmed))
+            {
+                using var fs = File.OpenRead(trimmed);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.StreamSource = fs;
+                bmp.EndInit();
+                if (bmp.CanFreeze && !bmp.IsFrozen) bmp.Freeze();
+                return bmp;
+            }
+
             if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-                File.Exists(trimmed))
+                trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
                 var bmp = new BitmapImage();
                 bmp.BeginInit();

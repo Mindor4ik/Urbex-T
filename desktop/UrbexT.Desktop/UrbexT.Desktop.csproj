@@ -15,9 +15,8 @@
     <Description>Нативный полевой цифровой PDA Urbex-T для Windows</Description>
     <PublishTrimmed>false</PublishTrimmed>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
-    <NoWarn>$(NoWarn);NETSDK1244</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

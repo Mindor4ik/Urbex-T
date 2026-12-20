@@ -17,10 +17,17 @@ public partial class ModelBuilderControl : UserControl
 {
     private const int MaxConsoleChars = 64_000;
 
-    private static readonly Brush GreenBrush = new SolidColorBrush(Color.FromRgb(0x6D, 0xB3, 0x86));
-    private static readonly Brush AmberBrush = new SolidColorBrush(Color.FromRgb(0xDF, 0x9E, 0x43));
-    private static readonly Brush RedBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0x68, 0x60));
-    private static readonly Brush MutedBrush = new SolidColorBrush(Color.FromRgb(0x98, 0xA4, 0x9E));
+    private static readonly Brush GreenBrush = CreateFrozenBrush(0x6D, 0xB3, 0x86);
+    private static readonly Brush AmberBrush = CreateFrozenBrush(0xDF, 0x9E, 0x43);
+    private static readonly Brush RedBrush = CreateFrozenBrush(0xDC, 0x68, 0x60);
+    private static readonly Brush MutedBrush = CreateFrozenBrush(0x98, 0xA4, 0x9E);
+
+    private static Brush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     private static readonly Regex FoldEpochRegex = new(
         @"\[fold\s+(?<fold>\d+)/(?<folds>\d+)\]\s+Epoch\s+(?<epoch>\d+)/(?<epochs>\d+)\s*\((?<phase>\w+)\)\s*\|\s*train_loss=(?<tloss>[0-9.]+)(?:\s*\|\s*val_loss=(?<vloss>[0-9.]+))?",

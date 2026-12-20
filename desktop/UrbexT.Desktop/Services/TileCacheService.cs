@@ -35,7 +35,14 @@ public sealed class TileCacheService
     public TileCacheService(string cacheDirectory)
     {
         _cacheDir = cacheDirectory;
-        Directory.CreateDirectory(_cacheDir);
+        try
+        {
+            Directory.CreateDirectory(_cacheDir);
+        }
+        catch
+        {
+            // Non-fatal: tile caching will degrade gracefully if directory is unavailable.
+        }
         var handler = new SocketsHttpHandler
         {
             MaxConnectionsPerServer = AdaptiveNetConcurrency,

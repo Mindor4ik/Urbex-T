@@ -55,27 +55,40 @@ public partial class MainWindow : Window
         TryApplyWindowIcon();
         ClampInitialWindowToWorkArea();
         WindowThemeHelper.ApplyDarkTitleBar(this);
+        Program.ReportStage(7, "MAINWINDOW_XAML", "Разметка MainWindow загружена");
 
         Program.WriteStartupBreadcrumb("stage: WorkspaceStore.Initialize");
         try
         {
             _store.Initialize();
+            Program.ReportStage(8, "STORE_INIT", "Хранилище WorkspaceStore готово");
         }
         catch (Exception ex)
         {
             Program.WriteCrashLog("WorkspaceStore.Initialize", ex);
             var recoveryDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "UrbexT-Recovery");
             _store = new WorkspaceStore(recoveryDir);
-            _store.Initialize();
+            try
+            {
+                _store.Initialize();
+                Program.ReportStage(8, "STORE_INIT", "Хранилище восстановлено во временной папке");
+            }
+            catch (Exception recoveryEx)
+            {
+                Program.WriteCrashLog("WorkspaceStore.RecoveryInitialize", recoveryEx);
+                Program.ReportStage(8, "STORE_INIT", "Хранилище запущено с предупреждением");
+            }
         }
 
         _tiles = new TileCacheService(_store.TilesDirectory);
         MapView.AttachTileService(_tiles);
         ReconView.AttachTileService(_tiles);
+        Program.ReportStage(9, "TILE_CACHE", "Кэш тайлов подготовлен");
 
         WireEvents();
         RefreshAllViews(deferHeavyProbes: true);
         SwitchTab("map", animate: false);
+        Program.ReportStage(10, "VIEWS_BIND", "Модули и вкладки подключены");
 
         PreviewKeyDown += OnMainPreviewKeyDown;
         UpdateClock();

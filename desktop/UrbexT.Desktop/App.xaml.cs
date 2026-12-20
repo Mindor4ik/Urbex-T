@@ -19,6 +19,7 @@ public partial class App : Application
             return;
         }
 
+        Program.ReportStageError("DispatcherUnhandledException", e.Exception);
         e.Handled = true;
         Program.ShowFatalErrorOnce("Ошибка запуска Urbex-T", e.Exception);
         try
@@ -38,23 +39,24 @@ public partial class App : Application
 
         try
         {
-            Program.WriteStartupBreadcrumb("stage: App.OnStartup creating MainWindow");
+            Program.ReportStage(6, "MAINWINDOW_CREATE", "Создание главного окна");
             var window = new MainWindow();
             Program.WriteStartupBreadcrumb("stage: MainWindow constructed");
 
             window.ContentRendered += (_, _) =>
             {
-                Program.WriteStartupBreadcrumb("stage: MainWindow ContentRendered");
+                Program.ReportStage(12, "FIRST_FRAME_OK", "Первый кадр отрисован — запуск завершён");
                 window.OnFirstFrameRendered();
             };
 
             MainWindow = window;
             window.Show();
             window.Activate();
-            Program.WriteStartupBreadcrumb("stage: MainWindow.Show completed");
+            Program.ReportStage(11, "MAINWINDOW_SHOW", "Главное окно отображено");
         }
         catch (Exception ex)
         {
+            Program.ReportStageError("App.OnStartup", ex);
             Program.WriteCrashLog("App.OnStartup", ex);
             Program.ShowFatalErrorOnce("Не удалось запустить Urbex-T", ex);
             try
